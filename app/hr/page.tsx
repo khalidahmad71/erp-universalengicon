@@ -12,11 +12,6 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import {
-  getClientErpRole,
-  setClientErpRole,
-  type ActiveErpUserProfile,
-} from '@/lib/erp-session';
 
 type OnboardingStage = 'SENT_TO_DEPT_HEAD' | 'SENT_TO_IT' | 'ACTIVE';
 type RoleCode =
@@ -44,6 +39,8 @@ interface EmployeeOnboardingRow {
 }
 
 const ONBOARDING_CACHE_KEY = 'ue_employee_onboarding_v1';
+const ROLE_STORAGE_KEY = 'ue_erp_active_role';
+const USER_PROFILE_KEY = 'ue_erp_active_user_profile';
 
 const DESIGNATION_ROLE_MAP: Record<
   string,
@@ -154,6 +151,41 @@ function writeLocalOnboarding(rows: EmployeeOnboardingRow[]) {
   } catch {}
 }
 
+function readActiveRole(): string | null {
+  try {
+    const stored = localStorage.getItem(ROLE_STORAGE_KEY);
+    if (stored) return stored;
+    const match = document.cookie.match(
+      new RegExp(`(^| )${ROLE_STORAGE_KEY}=([^;]+)`)
+    );
+    return match ? decodeURIComponent(match[2]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function applyActiveRoleSession(
+  roleCode: RoleCode,
+  profile: {
+    name: string;
+    email: string;
+    department: string;
+    designation: string;
+    jobProfile: string;
+  }
+) {
+  try {
+    localStorage.setItem(ROLE_STORAGE_KEY, roleCode);
+    localStorage.setItem(
+      USER_PROFILE_KEY,
+      JSON.stringify({ ...profile, role: roleCode })
+    );
+    document.cookie = `${ROLE_STORAGE_KEY}=${encodeURIComponent(
+      roleCode
+    )}; path=/; max-age=86400`;
+  } catch {}
+}
+
 export default function HrOnboardingPage() {
   const [currentRole, setCurrentRole] = useState<string | null>(null);
   const [rows, setRows] = useState<EmployeeOnboardingRow[]>([]);
@@ -204,7 +236,7 @@ export default function HrOnboardingPage() {
   }, []);
 
   useEffect(() => {
-    setCurrentRole(getClientErpRole() as string | null);
+    setCurrentRole(readActiveRole());
     loadEmployees();
   }, [loadEmployees]);
 
@@ -389,11 +421,11 @@ export default function HrOnboardingPage() {
   };
 
   const handleActivateProfileSession = (row: EmployeeOnboardingRow) => {
-    const mappedRole =
-      (row.erp_role as RoleCode) ||
+    const mappedRole = ((row.erp_role ||
       DESIGNATION_ROLE_MAP[row.designation]?.role ||
-      'SITE_ENGINEER';
-    const profilePayload: ActiveErpUserProfile = {
+      'SITE_ENGINEER') as RoleCode);
+
+    applyActiveRoleSession(mappedRole, {
       name: row.employee_name,
       email:
         row.official_email ||
@@ -401,9 +433,7 @@ export default function HrOnboardingPage() {
       department: row.department,
       designation: row.designation,
       jobProfile: row.job_profile,
-      role: mappedRole as ActiveErpUserProfile['role'],
-    };
-    setClientErpRole(mappedRole as ActiveErpUserProfile['role'], profilePayload);
+    });
     setCurrentRole(mappedRole);
     setStatusMsg(
       `Switched active session to ${row.employee_name} (${row.designation}).`
