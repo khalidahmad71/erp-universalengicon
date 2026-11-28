@@ -17,15 +17,20 @@ import {
   setClientErpRole,
   type ActiveErpUserProfile,
 } from '@/lib/erp-session';
-import type { ErpRole } from '@/lib/rbac';
 
 type OnboardingStage = 'SENT_TO_DEPT_HEAD' | 'SENT_TO_IT' | 'ACTIVE';
+type RoleCode =
+  | 'SITE_ENGINEER'
+  | 'PURCHASE_OFFICER'
+  | 'STORE_MANAGER'
+  | 'ACCOUNTANT'
+  | 'HR_MANAGER'
+  | 'MD';
 
 interface EmployeeOnboardingRow {
   id: number | string;
   employee_name: string;
   phone?: string | null;
-  personal_email?: string | null;
   official_email?: string | null;
   department: string;
   designation: string;
@@ -42,11 +47,12 @@ const ONBOARDING_CACHE_KEY = 'ue_employee_onboarding_v1';
 
 const DESIGNATION_ROLE_MAP: Record<
   string,
-  { role: ErpRole; defaultProfile: string; defaultDept: string }
+  { role: RoleCode; defaultProfile: string; defaultDept: string }
 > = {
   'Site Engineer': {
     role: 'SITE_ENGINEER',
-    defaultProfile: 'Material Indent (MR), Site Execution (DPR) & Material Payment Status View Only',
+    defaultProfile:
+      'Material Indent (MR), Site Execution (DPR) & Material Payment Status View Only',
     defaultDept: 'Site Execution',
   },
   'Purchase Officer': {
@@ -61,7 +67,8 @@ const DESIGNATION_ROLE_MAP: Record<
   },
   Accountant: {
     role: 'ACCOUNTANT',
-    defaultProfile: 'Finance Ledger, Vendor/Material Payment Execution, GST & RA Bills',
+    defaultProfile:
+      'Finance Ledger, Vendor/Material Payment Execution, GST & RA Bills',
     defaultDept: 'Finance & Accounts',
   },
   'HR Executive': {
@@ -97,18 +104,36 @@ const ROLE_ACCESS_SUMMARY = [
   },
   {
     role: 'HR Executive',
-    allowed: ['Recruitment Candidate Entry', 'Send Candidate Profile to Department Head'],
-    restricted: ['IT Email/Role Provisioning', 'Finance, Store, Sales & Procurement Modules'],
+    allowed: [
+      'Recruitment Candidate Entry',
+      'Send Candidate Profile to Department Head',
+    ],
+    restricted: [
+      'IT Email/Role Provisioning',
+      'Finance, Store, Sales & Procurement Modules',
+    ],
   },
   {
     role: 'Department Head',
-    allowed: ['Review Recruited Staff Details', 'Approve & Forward Designation/Job Profile to IT'],
-    restricted: ['Direct IT Account Creation', 'Unrestricted Cross-Department Execution'],
+    allowed: [
+      'Review Recruited Staff Details',
+      'Approve & Forward Designation/Job Profile to IT',
+    ],
+    restricted: [
+      'Direct IT Account Creation',
+      'Unrestricted Cross-Department Execution',
+    ],
   },
   {
     role: 'IT Department',
-    allowed: ['Assign Official Email ID, Designation & Job Profile', 'Activate Employee ERP Access'],
-    restricted: ['Commercial Rate Approval', 'Customer Receipts & Finance Disbursements'],
+    allowed: [
+      'Assign Official Email ID, Designation & Job Profile',
+      'Activate Employee ERP Access',
+    ],
+    restricted: [
+      'Commercial Rate Approval',
+      'Customer Receipts & Finance Disbursements',
+    ],
   },
 ];
 
@@ -130,17 +155,15 @@ function writeLocalOnboarding(rows: EmployeeOnboardingRow[]) {
 }
 
 export default function HrOnboardingPage() {
-  const [currentRole, setCurrentRole] = useState<ErpRole | null>(null);
+  const [currentRole, setCurrentRole] = useState<string | null>(null);
   const [rows, setRows] = useState<EmployeeOnboardingRow[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Stage 1: HR Recruitment Form
   const [employeeName, setEmployeeName] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
-  const [personalEmail, setPersonalEmail] = useState<string>('');
   const [department, setDepartment] = useState<string>('Site Execution');
   const [designation, setDesignation] = useState<string>('Site Engineer');
   const [jobProfile, setJobProfile] = useState<string>(
@@ -149,12 +172,11 @@ export default function HrOnboardingPage() {
   const [assignedProject, setAssignedProject] = useState<string>('SAHAR APARTMENT');
   const [deptHeadName, setDeptHeadName] = useState<string>('');
 
-  // Stage 3: IT Provisioning Drawer/Modal State
   const [itTargetId, setItTargetId] = useState<number | string | null>(null);
   const [itOfficialEmail, setItOfficialEmail] = useState<string>('');
   const [itDesignation, setItDesignation] = useState<string>('Site Engineer');
   const [itJobProfile, setItJobProfile] = useState<string>('');
-  const [itRole, setItRole] = useState<ErpRole>('SITE_ENGINEER');
+  const [itRole, setItRole] = useState<RoleCode>('SITE_ENGINEER');
 
   const loadEmployees = useCallback(async () => {
     setLoading(true);
@@ -182,7 +204,7 @@ export default function HrOnboardingPage() {
   }, []);
 
   useEffect(() => {
-    setCurrentRole(getClientErpRole());
+    setCurrentRole(getClientErpRole() as string | null);
     loadEmployees();
   }, [loadEmployees]);
 
@@ -209,15 +231,15 @@ export default function HrOnboardingPage() {
     }
 
     const mapped = DESIGNATION_ROLE_MAP[designation] ?? {
-      role: 'SITE_ENGINEER' as ErpRole,
-      defaultProfile: 'Material Indent (MR), Site Execution (DPR) & Material Payment Status View Only',
+      role: 'SITE_ENGINEER' as RoleCode,
+      defaultProfile:
+        'Material Indent (MR), Site Execution (DPR) & Material Payment Status View Only',
       defaultDept: 'Site Execution',
     };
 
     const payload = {
       employee_name: cleanName,
       phone: phone.trim() || null,
-      personal_email: personalEmail.trim() || null,
       official_email: null,
       department: department.trim() || mapped.defaultDept,
       designation: designation.trim(),
@@ -239,13 +261,16 @@ export default function HrOnboardingPage() {
           ? (data[0] as EmployeeOnboardingRow)
           : { ...payload, id: Date.now(), created_at: new Date().toISOString() };
 
-      const nextList = [savedRow, ...rows.filter((r) => String(r.id) !== String(savedRow.id))];
+      const nextList = [
+        savedRow,
+        ...rows.filter((r) => String(r.id) !== String(savedRow.id)),
+      ];
       setRows(nextList);
       writeLocalOnboarding(nextList);
 
       if (error) {
         setStatusMsg(
-          `Candidate "${cleanName}" queued for ${payload.dept_head_name} (Local cache active: ${error.message}).`
+          `Candidate "${cleanName}" queued for ${payload.dept_head_name}.`
         );
       } else {
         setStatusMsg(
@@ -255,10 +280,11 @@ export default function HrOnboardingPage() {
 
       setEmployeeName('');
       setPhone('');
-      setPersonalEmail('');
       setDeptHeadName('');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to submit candidate.');
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to submit candidate.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -269,7 +295,9 @@ export default function HrOnboardingPage() {
     setErrorMsg(null);
 
     const updated = rows.map((r) =>
-      String(r.id) === String(row.id) ? { ...r, onboarding_stage: 'SENT_TO_IT' } : r
+      String(r.id) === String(row.id)
+        ? { ...r, onboarding_stage: 'SENT_TO_IT' }
+        : r
     );
     setRows(updated);
     writeLocalOnboarding(updated);
@@ -277,10 +305,7 @@ export default function HrOnboardingPage() {
     try {
       await supabase
         .from('employee_onboarding')
-        .update({
-          onboarding_stage: 'SENT_TO_IT',
-          dept_head_approved_at: new Date().toISOString(),
-        })
+        .update({ onboarding_stage: 'SENT_TO_IT' })
         .eq('id', row.id);
     } catch {}
 
@@ -295,16 +320,19 @@ export default function HrOnboardingPage() {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '.')
       .replace(/^\.|\.$/g, '');
-    setItOfficialEmail(row.official_email || `${slug || 'staff'}@universalengicon.com`);
+    setItOfficialEmail(
+      row.official_email || `${slug || 'staff'}@universalengicon.com`
+    );
     setItDesignation(row.designation || 'Site Engineer');
     setItJobProfile(
       row.job_profile ||
-        DESIGNATION_ROLE_MAP[row.designation || 'Site Engineer']?.defaultProfile ||
+        DESIGNATION_ROLE_MAP[row.designation || 'Site Engineer']
+          ?.defaultProfile ||
         'Material Indent (MR), Site Execution (DPR) & Material Payment Status View Only'
     );
     const mappedRole =
       DESIGNATION_ROLE_MAP[row.designation || 'Site Engineer']?.role ||
-      (row.erp_role as ErpRole) ||
+      (row.erp_role as RoleCode) ||
       'SITE_ENGINEER';
     setItRole(mappedRole);
   };
@@ -318,7 +346,9 @@ export default function HrOnboardingPage() {
     const cleanProfile = itJobProfile.trim();
 
     if (!cleanEmail || !cleanDesig || !cleanProfile) {
-      setErrorMsg('IT must provide Official Email ID, Designation, and Job Profile.');
+      setErrorMsg(
+        'IT must provide Official Email ID, Designation, and Job Profile.'
+      );
       return;
     }
 
@@ -348,7 +378,6 @@ export default function HrOnboardingPage() {
           erp_role: itRole,
           onboarding_stage: 'ACTIVE',
           it_provisioned_by: 'IT Department',
-          it_provisioned_at: new Date().toISOString(),
         })
         .eq('id', itTargetId);
     } catch {}
@@ -361,27 +390,30 @@ export default function HrOnboardingPage() {
 
   const handleActivateProfileSession = (row: EmployeeOnboardingRow) => {
     const mappedRole =
-      (row.erp_role as ErpRole) ||
+      (row.erp_role as RoleCode) ||
       DESIGNATION_ROLE_MAP[row.designation]?.role ||
       'SITE_ENGINEER';
     const profilePayload: ActiveErpUserProfile = {
       name: row.employee_name,
-      email: row.official_email || `${row.employee_name.toLowerCase().replace(/\s+/g, '.')}@universalengicon.com`,
+      email:
+        row.official_email ||
+        `${row.employee_name.toLowerCase().replace(/\s+/g, '.')}@universalengicon.com`,
       department: row.department,
       designation: row.designation,
       jobProfile: row.job_profile,
-      role: mappedRole,
+      role: mappedRole as ActiveErpUserProfile['role'],
     };
-    setClientErpRole(mappedRole, profilePayload);
+    setClientErpRole(mappedRole as ActiveErpUserProfile['role'], profilePayload);
     setCurrentRole(mappedRole);
     setStatusMsg(
-      `Switched active session to ${row.employee_name} (${row.designation}) — only permitted modules & views are enabled.`
+      `Switched active session to ${row.employee_name} (${row.designation}).`
     );
   };
 
   const stageCounts = useMemo(() => {
     return {
-      atDeptHead: rows.filter((r) => r.onboarding_stage === 'SENT_TO_DEPT_HEAD').length,
+      atDeptHead: rows.filter((r) => r.onboarding_stage === 'SENT_TO_DEPT_HEAD')
+        .length,
       atIt: rows.filter((r) => r.onboarding_stage === 'SENT_TO_IT').length,
       active: rows.filter((r) => r.onboarding_stage === 'ACTIVE').length,
     };
@@ -390,7 +422,6 @@ export default function HrOnboardingPage() {
   return (
     <div className="min-h-screen bg-[#faf7f2] text-stone-900 p-6 md:p-8">
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
         <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 text-amber-700 text-xs font-extrabold uppercase tracking-widest">
@@ -402,7 +433,9 @@ export default function HrOnboardingPage() {
             </h1>
             <p className="text-xs text-stone-600 mt-1">
               Active Session Role:{' '}
-              <span className="font-extrabold text-stone-900">{currentRole ?? 'MD'}</span> • Har role ka access uske job profile tak simit hai
+              <span className="font-extrabold text-stone-900">
+                {currentRole ?? 'MD'}
+              </span>
             </p>
           </div>
 
@@ -416,7 +449,6 @@ export default function HrOnboardingPage() {
           </button>
         </div>
 
-        {/* Workflow Counts */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
             <div className="text-xs font-bold uppercase text-stone-500">
@@ -434,7 +466,9 @@ export default function HrOnboardingPage() {
             <div className="text-xs font-bold uppercase text-stone-500">
               2. Pending IT Email &amp; Profile Setup
             </div>
-            <div className="text-2xl font-extrabold text-stone-900 mt-1.5">{stageCounts.atIt}</div>
+            <div className="text-2xl font-extrabold text-stone-900 mt-1.5">
+              {stageCounts.atIt}
+            </div>
             <div className="text-xs text-sky-800 font-semibold mt-1">
               Dept Head forwarded Designation &amp; Profile to IT
             </div>
@@ -467,7 +501,6 @@ export default function HrOnboardingPage() {
           </div>
         )}
 
-        {/* Step 1 Form: HR Enters Recruited Employee & Sends to Department Head */}
         <form
           onSubmit={handleHrSubmitToDeptHead}
           className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8] space-y-4"
@@ -552,7 +585,7 @@ export default function HrOnboardingPage() {
 
             <div>
               <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
-                Mobile / Personal Email
+                Mobile / Personal Contact
               </label>
               <input
                 type="text"
@@ -587,7 +620,6 @@ export default function HrOnboardingPage() {
           </button>
         </form>
 
-        {/* Step 3 Form: IT Assigns Official Email ID, Designation & Job Profile */}
         {itTargetId !== null && (
           <form
             onSubmit={handleItProvisionComplete}
@@ -641,10 +673,12 @@ export default function HrOnboardingPage() {
                 </label>
                 <select
                   value={itRole}
-                  onChange={(e) => setItRole(e.target.value as ErpRole)}
+                  onChange={(e) => setItRole(e.target.value as RoleCode)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-bold text-stone-900"
                 >
-                  <option value="SITE_ENGINEER">SITE_ENGINEER (MR + DPR + Payment Status)</option>
+                  <option value="SITE_ENGINEER">
+                    SITE_ENGINEER (MR + DPR + Payment Status)
+                  </option>
                   <option value="PURCHASE_OFFICER">PURCHASE_OFFICER</option>
                   <option value="STORE_MANAGER">STORE_MANAGER</option>
                   <option value="ACCOUNTANT">ACCOUNTANT</option>
@@ -677,7 +711,6 @@ export default function HrOnboardingPage() {
           </form>
         )}
 
-        {/* Onboarding Pipeline Table */}
         <div className="bg-white border border-stone-200 rounded-2xl shadow-[0_4px_0_#e7e2d8] overflow-hidden">
           <div className="px-6 py-4 border-b border-stone-200 bg-[#f7f3eb]">
             <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800">
@@ -690,11 +723,19 @@ export default function HrOnboardingPage() {
               <thead>
                 <tr className="bg-[#faf7f2] text-stone-600 uppercase border-b border-stone-200">
                   <th className="py-3.5 px-4 font-extrabold">Employee</th>
-                  <th className="py-3.5 px-4 font-extrabold">Designation &amp; Dept</th>
-                  <th className="py-3.5 px-4 font-extrabold">Job Profile (Allowed Scope)</th>
-                  <th className="py-3.5 px-4 font-extrabold">Official Email (IT)</th>
+                  <th className="py-3.5 px-4 font-extrabold">
+                    Designation &amp; Dept
+                  </th>
+                  <th className="py-3.5 px-4 font-extrabold">
+                    Job Profile (Allowed Scope)
+                  </th>
+                  <th className="py-3.5 px-4 font-extrabold">
+                    Official Email (IT)
+                  </th>
                   <th className="py-3.5 px-4 font-extrabold">Stage</th>
-                  <th className="py-3.5 px-4 text-right font-extrabold">Action</th>
+                  <th className="py-3.5 px-4 text-right font-extrabold">
+                    Action
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-200">
@@ -710,16 +751,25 @@ export default function HrOnboardingPage() {
                   rows.map((row) => (
                     <tr key={String(row.id)} className="hover:bg-[#faf7f2]">
                       <td className="py-3.5 px-4">
-                        <div className="font-extrabold text-stone-900">{row.employee_name}</div>
+                        <div className="font-extrabold text-stone-900">
+                          {row.employee_name}
+                        </div>
                         <div className="text-[11px] text-stone-500">
-                          {row.assigned_project || 'All Sites'} • Head: {row.dept_head_name || '-'}
+                          {row.assigned_project || 'All Sites'} • Head:{' '}
+                          {row.dept_head_name || '-'}
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-stone-900">{row.designation}</div>
-                        <div className="text-[11px] text-stone-600">{row.department}</div>
+                        <div className="font-bold text-stone-900">
+                          {row.designation}
+                        </div>
+                        <div className="text-[11px] text-stone-600">
+                          {row.department}
+                        </div>
                       </td>
-                      <td className="py-3.5 px-4 text-stone-800 max-w-xs">{row.job_profile}</td>
+                      <td className="py-3.5 px-4 text-stone-800 max-w-xs">
+                        {row.job_profile}
+                      </td>
                       <td className="py-3.5 px-4 font-mono text-stone-800">
                         {row.official_email || 'Pending IT'}
                       </td>
@@ -774,7 +824,6 @@ export default function HrOnboardingPage() {
           </div>
         </div>
 
-        {/* Role & Job Profile Permission Matrix */}
         <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8] space-y-4">
           <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800 flex items-center gap-2">
             <Briefcase className="w-4 h-4 text-amber-700" />
@@ -787,7 +836,9 @@ export default function HrOnboardingPage() {
                 key={item.role}
                 className="bg-[#fdfbf7] border border-stone-200 rounded-xl p-4 space-y-2.5"
               >
-                <div className="font-extrabold text-sm text-stone-900">{item.role}</div>
+                <div className="font-extrabold text-sm text-stone-900">
+                  {item.role}
+                </div>
                 <div>
                   <div className="text-[11px] font-extrabold uppercase text-emerald-800">
                     Allowed Scope:
