@@ -32,10 +32,12 @@ interface MaterialRequestRow {
   site_name?: string | null;
   project?: string | { name?: string | null; title?: string | null } | null;
   projects?: { name?: string | null; title?: string | null; site_name?: string | null } | null;
+  material_desc?: string | null;
   material_name?: string | null;
   item_name?: string | null;
   quantity?: number | null;
   unit?: string | null;
+  requested_by?: string | null;
   needed_by?: string | null;
   required_by?: string | null;
   status?: string | null;
@@ -222,7 +224,8 @@ export default function MaterialRequestsPage() {
           const cProj = resolveRowProjectName(c, lookup);
           if (cProj) {
             cacheMap.set(String(c.id), cProj);
-            if (c.mr_no) cacheMap.set(String(c.mr_no), cProj);
+            const code = c.mr_number || c.mr_no;
+            if (code) cacheMap.set(String(code), cProj);
           }
         }
 
@@ -236,10 +239,11 @@ export default function MaterialRequestsPage() {
         } else {
           const mergedRows = (mrData as MaterialRequestRow[]).map((row) => {
             const resolved = resolveRowProjectName(row, lookup);
+            const code = row.mr_number || row.mr_no;
             const fallbackProj =
               resolved ||
               cacheMap.get(String(row.id)) ||
-              (row.mr_no ? cacheMap.get(String(row.mr_no)) : '') ||
+              (code ? cacheMap.get(String(code)) : '') ||
               '';
             return {
               ...row,
@@ -292,7 +296,6 @@ export default function MaterialRequestsPage() {
         .insert([
           {
             name: cleanName,
-            site_name: cleanName,
             client_name: 'UNIVERSAL ENGICON PVT LTD',
             status: 'ACTIVE',
           },
@@ -307,7 +310,7 @@ export default function MaterialRequestsPage() {
       const savedProj: ProjectOption =
         Array.isArray(data) && data.length > 0
           ? (data[0] as ProjectOption)
-          : { id: cleanName, name: cleanName, site_name: cleanName };
+          : { id: cleanName, name: cleanName };
 
       const nextProjects = [savedProj, ...projects];
       setProjects(nextProjects);
@@ -395,7 +398,7 @@ export default function MaterialRequestsPage() {
         setErrorMsg(`Project link update warning: ${error.message}`);
       } else {
         setStatusMsg(
-          `MR ${targetRow.mr_no ?? targetRow.mr_number ?? `#${targetRow.id}`} linked to "${cleanProj}".`
+          `MR ${targetRow.mr_number ?? targetRow.mr_no ?? `#${targetRow.id}`} linked to "${cleanProj}".`
         );
       }
     } catch {}
@@ -409,7 +412,9 @@ export default function MaterialRequestsPage() {
 
     const qtyNum = Number(quantity);
     const cleanProject = selectedProject.trim();
-    if (!cleanProject || !materialName.trim() || !Number.isFinite(qtyNum) || qtyNum <= 0) {
+    const cleanMaterial = materialName.trim();
+
+    if (!cleanProject || !cleanMaterial || !Number.isFinite(qtyNum) || qtyNum <= 0) {
       setErrorMsg(
         'Please select or add a Project/Site, Material Item, and Quantity greater than 0.'
       );
@@ -423,39 +428,37 @@ export default function MaterialRequestsPage() {
         ? Number(rawProjId)
         : null;
 
-    const basePayload: Record<string, unknown> = {
-      mr_no: mrNo,
+    // Primary payload matching your exact Supabase table columns (mr_number, project_name, material_desc, quantity, unit, requested_by, status)
+    const primaryPayload: Record<string, unknown> = {
       mr_number: mrNo,
-      project_id: numericProjId,
       project_name: cleanProject,
-      material_name: materialName.trim(),
+      material_desc: cleanMaterial,
       quantity: qtyNum,
       unit,
-      needed_by: neededBy || null,
-      required_by: neededBy || null,
+      requested_by: role ?? 'SITE_ENGINEER',
       status: 'PENDING_APPROVAL',
-      remarks: remarks.trim() || '-',
     };
 
     try {
       let { data: insertedData, error } = await supabase
         .from('material_requests')
-        .insert([basePayload])
+        .insert([primaryPayload])
         .select('*');
 
-      // Fallback if table has subset of columns (e.g., without mr_no or needed_by)
+      // Fallback if table uses material_name / mr_no instead
       if (error) {
-        const minimalPayload: Record<string, unknown> = {
+        const altPayload: Record<string, unknown> = {
+          mr_no: mrNo,
           project_id: numericProjId,
           project_name: cleanProject,
-          material_name: materialName.trim(),
+          material_name: cleanMaterial,
           quantity: qtyNum,
           unit,
           status: 'PENDING_APPROVAL',
         };
         const retry = await supabase
           .from('material_requests')
-          .insert([minimalPayload])
+          .insert([altPayload])
           .select('*');
         insertedData = retry.data;
         error = retry.error;
@@ -480,7 +483,7 @@ export default function MaterialRequestsPage() {
             module: 'MATERIAL_REQUEST',
             performed_by: `Role: ${role ?? 'SITE_ENGINEER'}`,
             role_used: role ?? 'SITE_ENGINEER',
-            details: `${mrNo} | Project: ${cleanProject} | ${materialName.trim()}: ${qtyNum} ${unit}`,
+            details: `${mrNo} | Project: ${cleanProject} | ${cleanMaterial}: ${qtyNum} ${unit}`,
           },
         ]);
       } catch {}
@@ -488,11 +491,12 @@ export default function MaterialRequestsPage() {
       const persistedRow: MaterialRequestRow = {
         ...(realRow ?? {}),
         id: realId,
-        mr_no: realRow?.mr_no ?? mrNo,
         mr_number: realRow?.mr_number ?? mrNo,
+        mr_no: realRow?.mr_no ?? mrNo,
         project_id: numericProjId,
         project_name: cleanProject,
-        material_name: materialName.trim(),
+        material_desc: realRow?.material_desc ?? cleanMaterial,
+        material_name: realRow?.material_name ?? cleanMaterial,
         quantity: qtyNum,
         unit,
         needed_by: neededBy || '-',
@@ -551,7 +555,7 @@ export default function MaterialRequestsPage() {
             <button
               type="button"
               onClick={() => loadEmptyOrLiveData()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#f4efe6] hover:bg-stone-200 text-stone-800 border border-stone-300 text-xs font-bold uppercase shadow-[0_3px_0_#d6cfc2] transition-all"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#f4efe6] hover:bg-stone-200 text-stone-800 border border-stone-300 text-xs font-bold uppercase shadow-[0_3px_0_#d6cfc2] transition-all cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -570,7 +574,7 @@ export default function MaterialRequestsPage() {
             </p>
             <p className="text-xs text-stone-600 mt-0.5">
               {activeMr
-                ? `Selected MR: ${activeMr.mr_no ?? activeMr.mr_number ?? `#${activeMr.id}`}`
+                ? `Selected MR: ${activeMr.mr_number ?? activeMr.mr_no ?? `#${activeMr.id}`}`
                 : 'Select or add a project below, then submit your MR'}
             </p>
           </div>
@@ -585,7 +589,7 @@ export default function MaterialRequestsPage() {
                   key={proj}
                   type="button"
                   onClick={() => handleAssignProjectToMr(activeMr, proj)}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition ${
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
                     activeMrProject === proj
                       ? 'bg-stone-900 text-[#faf7f2] border-stone-900'
                       : 'bg-[#f4efe6] hover:bg-amber-100 text-stone-900 border-stone-300'
@@ -643,7 +647,7 @@ export default function MaterialRequestsPage() {
                 <button
                   type="button"
                   onClick={() => setShowQuickProjectBox((prev) => !prev)}
-                  className="text-[11px] font-extrabold text-amber-700 hover:underline"
+                  className="text-[11px] font-extrabold text-amber-700 hover:underline cursor-pointer"
                 >
                   {showQuickProjectBox ? 'Cancel' : '+ Quick Add Project'}
                 </button>
@@ -662,7 +666,7 @@ export default function MaterialRequestsPage() {
                     type="button"
                     disabled={savingQuickProj}
                     onClick={handleQuickAddProject}
-                    className="px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold"
+                    className="px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
                   >
                     {savingQuickProj ? '...' : 'Save'}
                   </button>
@@ -779,7 +783,7 @@ export default function MaterialRequestsPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-[#faf7f2] font-extrabold text-sm shadow-[0_4px_0_#44403c] transition-all"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-[#faf7f2] font-extrabold text-sm shadow-[0_4px_0_#44403c] transition-all cursor-pointer"
           >
             <PlusCircle className="w-4 h-4" />
             {submitting ? 'Submitting MR...' : 'Submit Material Request'}
@@ -838,7 +842,7 @@ export default function MaterialRequestsPage() {
                         }`}
                       >
                         <td className="py-3.5 px-4 font-extrabold text-stone-900">
-                          {row.mr_no ?? row.mr_number ?? `#${row.id}`}
+                          {row.mr_number ?? row.mr_no ?? `#${row.id}`}
                         </td>
                         <td
                           className="py-3.5 px-4 font-bold text-stone-900"
@@ -862,7 +866,7 @@ export default function MaterialRequestsPage() {
                           )}
                         </td>
                         <td className="py-3.5 px-4 text-stone-800 font-medium">
-                          {row.material_name ?? row.item_name ?? '-'}
+                          {row.material_desc ?? row.material_name ?? row.item_name ?? '-'}
                         </td>
                         <td className="py-3.5 px-4 text-right font-extrabold text-stone-900">
                           {row.quantity ?? 0} {row.unit ?? ''}
