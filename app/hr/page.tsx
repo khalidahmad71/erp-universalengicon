@@ -1,183 +1,817 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
-import { createClient } from '@supabase/supabase-js';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  UserPlus,
+  Send,
+  CheckCircle2,
+  ShieldAlert,
+  Mail,
+  Briefcase,
+  RefreshCw,
+  KeyRound,
+} from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import {
+  getClientErpRole,
+  setClientErpRole,
+  type ActiveErpUserProfile,
+} from '@/lib/erp-session';
+import type { ErpRole } from '@/lib/rbac';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://jvorxidiigvdznnpgxrj.supabase.co';
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-let supabase: any = null;
-try { if (supabaseUrl && supabaseKey) { supabase = createClient(supabaseUrl, supabaseKey); } } catch (e) {}
+type OnboardingStage = 'SENT_TO_DEPT_HEAD' | 'SENT_TO_IT' | 'ACTIVE';
 
-const initialStaffPayroll = [
-  { id: 1, employee_name: 'Er. Rakesh Ranjan', designation: 'Senior Site Engineer', department: 'Construction', monthly_salary: 65000, advance_taken: 10000, net_payable: 55000, payment_status: 'Disbursed' },
-  { id: 2, employee_name: 'Amit Kumar', designation: 'Billing & Quantity Surveyor', department: 'Accounts', monthly_salary: 45000, advance_taken: 5000, net_payable: 40000, payment_status: 'Disbursed' },
-  { id: 3, employee_name: 'Suresh Prasad', designation: 'Store In-Charge', department: 'Warehouse', monthly_salary: 30000, advance_taken: 0, net_payable: 30000, payment_status: 'Pending Disbursement' },
-  { id: 4, employee_name: 'Manish Sharma', designation: 'Junior Site Supervisor', department: 'Construction', monthly_salary: 28000, advance_taken: 4000, net_payable: 24000, payment_status: 'Pending Disbursement' }
+interface EmployeeOnboardingRow {
+  id: number | string;
+  employee_name: string;
+  phone?: string | null;
+  personal_email?: string | null;
+  official_email?: string | null;
+  department: string;
+  designation: string;
+  erp_role: string;
+  job_profile: string;
+  assigned_project?: string | null;
+  onboarding_stage: OnboardingStage | string;
+  dept_head_name?: string | null;
+  it_provisioned_by?: string | null;
+  created_at?: string | null;
+}
+
+const ONBOARDING_CACHE_KEY = 'ue_employee_onboarding_v1';
+
+const DESIGNATION_ROLE_MAP: Record<
+  string,
+  { role: ErpRole; defaultProfile: string; defaultDept: string }
+> = {
+  'Site Engineer': {
+    role: 'SITE_ENGINEER',
+    defaultProfile: 'Material Indent (MR), Site Execution (DPR) & Material Payment Status View Only',
+    defaultDept: 'Site Execution',
+  },
+  'Purchase Officer': {
+    role: 'PURCHASE_OFFICER',
+    defaultProfile: 'MR Review, Vendor Quotations, PO Creation & Stock Check',
+    defaultDept: 'Procurement',
+  },
+  'Store Manager': {
+    role: 'STORE_MANAGER',
+    defaultProfile: 'GRN Entry, Inventory Stock & Site Material Issue',
+    defaultDept: 'Store & Warehouse',
+  },
+  Accountant: {
+    role: 'ACCOUNTANT',
+    defaultProfile: 'Finance Ledger, Vendor/Material Payment Execution, GST & RA Bills',
+    defaultDept: 'Finance & Accounts',
+  },
+  'HR Executive': {
+    role: 'HR_MANAGER',
+    defaultProfile: 'Recruitment Entry & Handover to Department Head',
+    defaultDept: 'Human Resources',
+  },
+  'Department Head': {
+    role: 'MD',
+    defaultProfile: 'Departmental Approval & Handover to IT Provisioning',
+    defaultDept: 'Operations',
+  },
+  'Managing Director': {
+    role: 'MD',
+    defaultProfile: 'Full ERP Command, Final Approvals & Executive Oversight',
+    defaultDept: 'Management',
+  },
+};
+
+const ROLE_ACCESS_SUMMARY = [
+  {
+    role: 'Site Engineer',
+    allowed: [
+      'Material Indent / Requisition (/mr)',
+      'Site Execution & Daily Progress (/dpr)',
+      'Finance Material Payment Status (Paid / Pending / Partial view)',
+    ],
+    restricted: [
+      'Full Finance Ledger / Bank Transfers',
+      'MD Approvals / PO Rate Modification',
+      'HR / System Audit / All-Module Admin Access',
+    ],
+  },
+  {
+    role: 'HR Executive',
+    allowed: ['Recruitment Candidate Entry', 'Send Candidate Profile to Department Head'],
+    restricted: ['IT Email/Role Provisioning', 'Finance, Store, Sales & Procurement Modules'],
+  },
+  {
+    role: 'Department Head',
+    allowed: ['Review Recruited Staff Details', 'Approve & Forward Designation/Job Profile to IT'],
+    restricted: ['Direct IT Account Creation', 'Unrestricted Cross-Department Execution'],
+  },
+  {
+    role: 'IT Department',
+    allowed: ['Assign Official Email ID, Designation & Job Profile', 'Activate Employee ERP Access'],
+    restricted: ['Commercial Rate Approval', 'Customer Receipts & Finance Disbursements'],
+  },
 ];
 
-export default function HRPayrollModule() {
-  const [payrollList, setPayrollList] = useState(initialStaffPayroll);
-  const [empName, setEmpName] = useState('Rahul Verma');
-  const [designation, setDesignation] = useState('Safety Officer');
-  const [department, setDepartment] = useState('Safety & QC');
-  const [salary, setSalary] = useState<number>(35000);
-  const [advance, setAdvance] = useState<number>(5000);
-  const [status, setStatus] = useState('Pending Disbursement');
-  const [isSaving, setIsSaving] = useState(false);
-  const [successMsg, setSuccessMsg] = useState('');
+function readLocalOnboarding(): EmployeeOnboardingRow[] {
+  try {
+    const raw = localStorage.getItem(ONBOARDING_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as EmployeeOnboardingRow[]) : [];
+  } catch {
+    return [];
+  }
+}
 
-  const netPayableAmt = salary - advance;
+function writeLocalOnboarding(rows: EmployeeOnboardingRow[]) {
+  try {
+    localStorage.setItem(ONBOARDING_CACHE_KEY, JSON.stringify(rows));
+  } catch {}
+}
 
-  const handleAddPayroll = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSaving(true);
-    const newRecord = {
-      id: payrollList.length + 1,
-      employee_name: empName,
-      designation: designation,
-      department: department,
-      monthly_salary: salary,
-      advance_taken: advance,
-      net_payable: netPayableAmt,
-      payment_status: status
-    };
+export default function HrOnboardingPage() {
+  const [currentRole, setCurrentRole] = useState<ErpRole | null>(null);
+  const [rows, setRows] = useState<EmployeeOnboardingRow[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Stage 1: HR Recruitment Form
+  const [employeeName, setEmployeeName] = useState<string>('');
+  const [phone, setPhone] = useState<string>('');
+  const [personalEmail, setPersonalEmail] = useState<string>('');
+  const [department, setDepartment] = useState<string>('Site Execution');
+  const [designation, setDesignation] = useState<string>('Site Engineer');
+  const [jobProfile, setJobProfile] = useState<string>(
+    DESIGNATION_ROLE_MAP['Site Engineer'].defaultProfile
+  );
+  const [assignedProject, setAssignedProject] = useState<string>('SAHAR APARTMENT');
+  const [deptHeadName, setDeptHeadName] = useState<string>('');
+
+  // Stage 3: IT Provisioning Drawer/Modal State
+  const [itTargetId, setItTargetId] = useState<number | string | null>(null);
+  const [itOfficialEmail, setItOfficialEmail] = useState<string>('');
+  const [itDesignation, setItDesignation] = useState<string>('Site Engineer');
+  const [itJobProfile, setItJobProfile] = useState<string>('');
+  const [itRole, setItRole] = useState<ErpRole>('SITE_ENGINEER');
+
+  const loadEmployees = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    const cached = readLocalOnboarding();
 
     try {
-      if (supabase) {
-        await supabase.from('corporate_hr_payroll').insert([newRecord]);
+      const { data, error } = await supabase
+        .from('employee_onboarding')
+        .select('*')
+        .order('id', { ascending: false });
+
+      if (error) {
+        setRows(cached);
+      } else if (Array.isArray(data)) {
+        const list = data as EmployeeOnboardingRow[];
+        setRows(list);
+        writeLocalOnboarding(list);
       }
-      setPayrollList([newRecord, ...payrollList]);
-      setSuccessMsg('Employee payroll record added successfully!');
-    } catch (err) {
-      console.error(err);
+    } catch {
+      setRows(cached);
     } finally {
-      setIsSaving(false);
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setCurrentRole(getClientErpRole());
+    loadEmployees();
+  }, [loadEmployees]);
+
+  const handleDesignationChange = (nextDesig: string) => {
+    setDesignation(nextDesig);
+    const mapped = DESIGNATION_ROLE_MAP[nextDesig];
+    if (mapped) {
+      setDepartment(mapped.defaultDept);
+      setJobProfile(mapped.defaultProfile);
     }
   };
 
-  const totalPayrollOutflow = payrollList.reduce((acc, p) => acc + p.net_payable, 0);
+  const handleHrSubmitToDeptHead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+
+    const cleanName = employeeName.trim();
+    if (!cleanName) {
+      setErrorMsg('Please enter recruited employee full name.');
+      setSubmitting(false);
+      return;
+    }
+
+    const mapped = DESIGNATION_ROLE_MAP[designation] ?? {
+      role: 'SITE_ENGINEER' as ErpRole,
+      defaultProfile: 'Material Indent (MR), Site Execution (DPR) & Material Payment Status View Only',
+      defaultDept: 'Site Execution',
+    };
+
+    const payload = {
+      employee_name: cleanName,
+      phone: phone.trim() || null,
+      personal_email: personalEmail.trim() || null,
+      official_email: null,
+      department: department.trim() || mapped.defaultDept,
+      designation: designation.trim(),
+      erp_role: mapped.role,
+      job_profile: jobProfile.trim() || mapped.defaultProfile,
+      assigned_project: assignedProject.trim() || null,
+      onboarding_stage: 'SENT_TO_DEPT_HEAD' as OnboardingStage,
+      dept_head_name: deptHeadName.trim() || 'Department Head',
+    };
+
+    try {
+      const { data, error } = await supabase
+        .from('employee_onboarding')
+        .insert([payload])
+        .select('*');
+
+      const savedRow: EmployeeOnboardingRow =
+        Array.isArray(data) && data.length > 0
+          ? (data[0] as EmployeeOnboardingRow)
+          : { ...payload, id: Date.now(), created_at: new Date().toISOString() };
+
+      const nextList = [savedRow, ...rows.filter((r) => String(r.id) !== String(savedRow.id))];
+      setRows(nextList);
+      writeLocalOnboarding(nextList);
+
+      if (error) {
+        setStatusMsg(
+          `Candidate "${cleanName}" queued for ${payload.dept_head_name} (Local cache active: ${error.message}).`
+        );
+      } else {
+        setStatusMsg(
+          `HR sent "${cleanName}" (${payload.designation}) to ${payload.dept_head_name} for review.`
+        );
+      }
+
+      setEmployeeName('');
+      setPhone('');
+      setPersonalEmail('');
+      setDeptHeadName('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to submit candidate.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeptHeadApproveToIt = async (row: EmployeeOnboardingRow) => {
+    setStatusMsg(null);
+    setErrorMsg(null);
+
+    const updated = rows.map((r) =>
+      String(r.id) === String(row.id) ? { ...r, onboarding_stage: 'SENT_TO_IT' } : r
+    );
+    setRows(updated);
+    writeLocalOnboarding(updated);
+
+    try {
+      await supabase
+        .from('employee_onboarding')
+        .update({
+          onboarding_stage: 'SENT_TO_IT',
+          dept_head_approved_at: new Date().toISOString(),
+        })
+        .eq('id', row.id);
+    } catch {}
+
+    setStatusMsg(
+      `Department Head approved "${row.employee_name}" and sent Designation + Job Profile to IT Department.`
+    );
+  };
+
+  const openItProvisionBox = (row: EmployeeOnboardingRow) => {
+    setItTargetId(row.id);
+    const slug = row.employee_name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '.')
+      .replace(/^\.|\.$/g, '');
+    setItOfficialEmail(row.official_email || `${slug || 'staff'}@universalengicon.com`);
+    setItDesignation(row.designation || 'Site Engineer');
+    setItJobProfile(
+      row.job_profile ||
+        DESIGNATION_ROLE_MAP[row.designation || 'Site Engineer']?.defaultProfile ||
+        'Material Indent (MR), Site Execution (DPR) & Material Payment Status View Only'
+    );
+    const mappedRole =
+      DESIGNATION_ROLE_MAP[row.designation || 'Site Engineer']?.role ||
+      (row.erp_role as ErpRole) ||
+      'SITE_ENGINEER';
+    setItRole(mappedRole);
+  };
+
+  const handleItProvisionComplete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (itTargetId === null) return;
+
+    const cleanEmail = itOfficialEmail.trim().toLowerCase();
+    const cleanDesig = itDesignation.trim();
+    const cleanProfile = itJobProfile.trim();
+
+    if (!cleanEmail || !cleanDesig || !cleanProfile) {
+      setErrorMsg('IT must provide Official Email ID, Designation, and Job Profile.');
+      return;
+    }
+
+    const updated = rows.map((r) =>
+      String(r.id) === String(itTargetId)
+        ? {
+            ...r,
+            official_email: cleanEmail,
+            designation: cleanDesig,
+            job_profile: cleanProfile,
+            erp_role: itRole,
+            onboarding_stage: 'ACTIVE',
+            it_provisioned_by: 'IT Department',
+          }
+        : r
+    );
+    setRows(updated);
+    writeLocalOnboarding(updated);
+
+    try {
+      await supabase
+        .from('employee_onboarding')
+        .update({
+          official_email: cleanEmail,
+          designation: cleanDesig,
+          job_profile: cleanProfile,
+          erp_role: itRole,
+          onboarding_stage: 'ACTIVE',
+          it_provisioned_by: 'IT Department',
+          it_provisioned_at: new Date().toISOString(),
+        })
+        .eq('id', itTargetId);
+    } catch {}
+
+    setStatusMsg(
+      `IT provisioned ${cleanEmail} (${cleanDesig}) with restricted job profile access.`
+    );
+    setItTargetId(null);
+  };
+
+  const handleActivateProfileSession = (row: EmployeeOnboardingRow) => {
+    const mappedRole =
+      (row.erp_role as ErpRole) ||
+      DESIGNATION_ROLE_MAP[row.designation]?.role ||
+      'SITE_ENGINEER';
+    const profilePayload: ActiveErpUserProfile = {
+      name: row.employee_name,
+      email: row.official_email || `${row.employee_name.toLowerCase().replace(/\s+/g, '.')}@universalengicon.com`,
+      department: row.department,
+      designation: row.designation,
+      jobProfile: row.job_profile,
+      role: mappedRole,
+    };
+    setClientErpRole(mappedRole, profilePayload);
+    setCurrentRole(mappedRole);
+    setStatusMsg(
+      `Switched active session to ${row.employee_name} (${row.designation}) — only permitted modules & views are enabled.`
+    );
+  };
+
+  const stageCounts = useMemo(() => {
+    return {
+      atDeptHead: rows.filter((r) => r.onboarding_stage === 'SENT_TO_DEPT_HEAD').length,
+      atIt: rows.filter((r) => r.onboarding_stage === 'SENT_TO_IT').length,
+      active: rows.filter((r) => r.onboarding_stage === 'ACTIVE').length,
+    };
+  }, [rows]);
 
   return (
-    <div className="p-8 pb-20">
-      
-      {/* Top Header */}
-      <div className="max-w-6xl mx-auto mb-6 flex justify-between items-center bg-slate-900 text-white px-6 py-4 rounded-xl shadow-md">
-        <div>
-          <span className="text-xs uppercase tracking-widest text-blue-400 font-bold">Universal Engicon ERP</span>
-          <h2 className="text-xl font-bold">HR, Staff Payroll & Salary Disbursement</h2>
-        </div>
-        <Link href="/" className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold py-2 px-4 rounded border border-slate-700 transition">
-          ← Dashboard
-        </Link>
-      </div>
-
-      {successMsg && (
-        <div className="max-w-6xl mx-auto mb-6 bg-emerald-50 border border-emerald-300 text-emerald-900 p-4 rounded-xl font-bold text-center">
-          ✓ {successMsg}
-        </div>
-      )}
-
-      {/* Summary Stat Card */}
-      <div className="max-w-6xl mx-auto bg-teal-900 text-white p-6 rounded-2xl shadow-lg mb-8 flex justify-between items-center">
-        <div>
-          <span className="text-xs uppercase tracking-widest text-teal-300 font-bold">Monthly HR Outflow</span>
-          <h3 className="text-2xl font-black mt-1">Total Net Salary Payable</h3>
-        </div>
-        <div className="text-right">
-          <p className="text-xs text-teal-300 uppercase font-bold">Disbursement Sum</p>
-          <p className="text-2xl font-black text-emerald-300">₹ {totalPayrollOutflow.toLocaleString('en-IN')}</p>
-        </div>
-      </div>
-
-      {/* Form & Table Container */}
-      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        {/* Register Payroll Form */}
-        <div className="bg-white p-6 rounded-2xl shadow-xl border border-slate-200 h-fit">
-          <h3 className="text-lg font-black text-slate-900 mb-4 pb-2 border-b">Add Staff Payroll Record</h3>
-          <form onSubmit={handleAddPayroll} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Employee Full Name</label>
-              <input type="text" className="w-full p-3 border rounded-lg font-bold bg-slate-50" value={empName} onChange={(e) => setEmpName(e.target.value)} required />
+    <div className="min-h-screen bg-[#faf7f2] text-stone-900 p-6 md:p-8">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Header */}
+        <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-2 text-amber-700 text-xs font-extrabold uppercase tracking-widest">
+              <UserPlus className="w-4 h-4" />
+              HR → Department Head → IT Provisioning &amp; Role Access
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Designation</label>
-              <input type="text" className="w-full p-3 border rounded-lg font-bold bg-slate-50" value={designation} onChange={(e) => setDesignation(e.target.value)} required />
+            <h1 className="text-2xl font-extrabold text-stone-900 tracking-tight mt-1">
+              Recruitment Onboarding &amp; Role Access — UNIVERSAL ENGICON PVT LTD
+            </h1>
+            <p className="text-xs text-stone-600 mt-1">
+              Active Session Role:{' '}
+              <span className="font-extrabold text-stone-900">{currentRole ?? 'MD'}</span> • Har role ka access uske job profile tak simit hai
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={loadEmployees}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#f4efe6] hover:bg-stone-200 text-stone-900 border border-stone-300 text-xs font-extrabold uppercase shadow-[0_3px_0_#d6cfc2] transition-all cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+
+        {/* Workflow Counts */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
+            <div className="text-xs font-bold uppercase text-stone-500">
+              1. Pending Dept Head Review
             </div>
+            <div className="text-2xl font-extrabold text-stone-900 mt-1.5">
+              {stageCounts.atDeptHead}
+            </div>
+            <div className="text-xs text-amber-700 font-semibold mt-1">
+              HR sent details to Department Head
+            </div>
+          </div>
+
+          <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
+            <div className="text-xs font-bold uppercase text-stone-500">
+              2. Pending IT Email &amp; Profile Setup
+            </div>
+            <div className="text-2xl font-extrabold text-stone-900 mt-1.5">{stageCounts.atIt}</div>
+            <div className="text-xs text-sky-800 font-semibold mt-1">
+              Dept Head forwarded Designation &amp; Profile to IT
+            </div>
+          </div>
+
+          <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
+            <div className="text-xs font-bold uppercase text-stone-500">
+              3. Active Provisioned Staff
+            </div>
+            <div className="text-2xl font-extrabold text-stone-900 mt-1.5">
+              {stageCounts.active}
+            </div>
+            <div className="text-xs text-emerald-700 font-semibold mt-1">
+              Official Email &amp; Scoped Role Active
+            </div>
+          </div>
+        </div>
+
+        {statusMsg && (
+          <div className="flex items-center gap-2 p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+            <span>{statusMsg}</span>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="flex items-center gap-2 p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-xs font-semibold">
+            <ShieldAlert className="w-4 h-4 shrink-0 text-red-700" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* Step 1 Form: HR Enters Recruited Employee & Sends to Department Head */}
+        <form
+          onSubmit={handleHrSubmitToDeptHead}
+          className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8] space-y-4"
+        >
+          <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800">
+            Step 1 (HR): Enter Recruited Employee Details &amp; Send to Department Head
+          </h2>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Department</label>
-              <select className="w-full p-3 border rounded-lg font-bold bg-white" value={department} onChange={(e) => setDepartment(e.target.value)}>
-                <option value="Construction">Construction</option>
-                <option value="Accounts">Accounts</option>
-                <option value="Warehouse">Warehouse</option>
-                <option value="Safety & QC">Safety & QC</option>
-                <option value="Management">Management</option>
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Employee Full Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={employeeName}
+                onChange={(e) => setEmployeeName(e.target.value)}
+                placeholder="e.g. Rajesh Kumar"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900 focus:outline-none focus:border-amber-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Designation *
+              </label>
+              <select
+                value={designation}
+                onChange={(e) => handleDesignationChange(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900 focus:outline-none focus:border-amber-600"
+              >
+                {Object.keys(DESIGNATION_ROLE_MAP).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
               </select>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Monthly Salary (₹)</label>
-                <input type="number" className="w-full p-3 border rounded-lg font-bold text-blue-900" value={salary} onChange={(e) => setSalary(Number(e.target.value))} required />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Advance Taken (₹)</label>
-                <input type="number" className="w-full p-3 border rounded-lg font-bold text-rose-700" value={advance} onChange={(e) => setAdvance(Number(e.target.value))} required />
-              </div>
-            </div>
-            <div className="bg-slate-50 p-3 rounded-lg border text-xs font-bold flex justify-between">
-              <span>Net Payable Salary:</span>
-              <span className="text-emerald-700">₹ {netPayableAmt.toLocaleString('en-IN')}</span>
-            </div>
+
             <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Payment Status</label>
-              <select className="w-full p-3 border rounded-lg font-bold bg-white" value={status} onChange={(e) => setStatus(e.target.value)}>
-                <option value="Pending Disbursement">Pending Disbursement</option>
-                <option value="Disbursed">Disbursed</option>
-              </select>
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Department *
+              </label>
+              <input
+                type="text"
+                required
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
+              />
             </div>
-            <button type="submit" disabled={isSaving} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-3.5 rounded-xl shadow transition uppercase tracking-wider text-sm">
-              {isSaving ? 'Saving...' : '+ Save Payroll Record'}
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Department Head Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={deptHeadName}
+                onChange={(e) => setDeptHeadName(e.target.value)}
+                placeholder="e.g. Project Head / Civil Head"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Assigned Site / Project
+              </label>
+              <input
+                type="text"
+                value={assignedProject}
+                onChange={(e) => setAssignedProject(e.target.value)}
+                placeholder="e.g. SAHAR APARTMENT"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Mobile / Personal Email
+              </label>
+              <input
+                type="text"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="Mobile no. or personal email"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Job Profile &amp; Scope *
+              </label>
+              <input
+                type="text"
+                required
+                value={jobProfile}
+                onChange={(e) => setJobProfile(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-[#faf7f2] font-extrabold text-sm shadow-[0_4px_0_#44403c] transition-all cursor-pointer"
+          >
+            <Send className="w-4 h-4" />
+            {submitting ? 'Sending...' : 'Send Candidate to Department Head'}
+          </button>
+        </form>
+
+        {/* Step 3 Form: IT Assigns Official Email ID, Designation & Job Profile */}
+        {itTargetId !== null && (
+          <form
+            onSubmit={handleItProvisionComplete}
+            className="bg-white border-2 border-amber-600 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8] space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-extrabold uppercase tracking-wider text-amber-800 flex items-center gap-2">
+                <Mail className="w-4 h-4" />
+                Step 3 (IT Department): Assign Official Email ID, Designation &amp; Job Profile
+              </h2>
+              <button
+                type="button"
+                onClick={() => setItTargetId(null)}
+                className="text-xs font-bold text-stone-600 hover:text-stone-900 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                  Official Company Email ID *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={itOfficialEmail}
+                  onChange={(e) => setItOfficialEmail(e.target.value)}
+                  placeholder="name@universalengicon.com"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                  Confirmed Designation *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={itDesignation}
+                  onChange={(e) => setItDesignation(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                  System Access Role *
+                </label>
+                <select
+                  value={itRole}
+                  onChange={(e) => setItRole(e.target.value as ErpRole)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-bold text-stone-900"
+                >
+                  <option value="SITE_ENGINEER">SITE_ENGINEER (MR + DPR + Payment Status)</option>
+                  <option value="PURCHASE_OFFICER">PURCHASE_OFFICER</option>
+                  <option value="STORE_MANAGER">STORE_MANAGER</option>
+                  <option value="ACCOUNTANT">ACCOUNTANT</option>
+                  <option value="HR_MANAGER">HR_MANAGER</option>
+                  <option value="MD">MD (Full Access)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                  Job Profile Scope *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={itJobProfile}
+                  onChange={(e) => setItJobProfile(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-sm shadow-[0_3px_0_#92400e] cursor-pointer"
+            >
+              <KeyRound className="w-4 h-4" />
+              Issue Email ID &amp; Activate Job Profile
             </button>
           </form>
-        </div>
+        )}
 
-        {/* Payroll Master Table */}
-        <div className="lg:col-span-2 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
-          <div className="bg-slate-900 text-white p-4 font-bold text-sm uppercase tracking-wider">
-            Universal Engicon — Staff Salary & Disbursement Register
+        {/* Onboarding Pipeline Table */}
+        <div className="bg-white border border-stone-200 rounded-2xl shadow-[0_4px_0_#e7e2d8] overflow-hidden">
+          <div className="px-6 py-4 border-b border-stone-200 bg-[#f7f3eb]">
+            <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800">
+              Employee Onboarding &amp; Provisioning Pipeline ({rows.length})
+            </h2>
           </div>
-          <table className="w-full text-left border-collapse text-sm">
-            <thead className="bg-slate-100 text-slate-700 border-b">
-              <tr>
-                <th className="py-3 px-4">Employee Details</th>
-                <th className="py-3 px-4 text-right">Gross (₹)</th>
-                <th className="py-3 px-4 text-right text-rose-700">Adv (₹)</th>
-                <th className="py-3 px-4 text-right text-emerald-700">Net Pay (₹)</th>
-                <th className="py-3 px-4 text-center">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payrollList.map((p) => (
-                <tr key={p.id} className="border-b hover:bg-slate-50">
-                  <td className="py-3 px-4">
-                    <span className="font-bold text-slate-900 block">{p.employee_name}</span>
-                    <span className="text-[11px] text-slate-500 font-medium">{p.designation} ({p.department})</span>
-                  </td>
-                  <td className="py-3 px-4 text-right font-semibold text-slate-700">₹ {p.monthly_salary.toLocaleString('en-IN')}</td>
-                  <td className="py-3 px-4 text-right font-semibold text-rose-700">₹ {p.advance_taken.toLocaleString('en-IN')}</td>
-                  <td className="py-3 px-4 text-right font-black text-emerald-700">₹ {p.net_payable.toLocaleString('en-IN')}</td>
-                  <td className="py-3 px-4 text-center">
-                    <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${p.payment_status === 'Disbursed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                      {p.payment_status}
-                    </span>
-                  </td>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#faf7f2] text-stone-600 uppercase border-b border-stone-200">
+                  <th className="py-3.5 px-4 font-extrabold">Employee</th>
+                  <th className="py-3.5 px-4 font-extrabold">Designation &amp; Dept</th>
+                  <th className="py-3.5 px-4 font-extrabold">Job Profile (Allowed Scope)</th>
+                  <th className="py-3.5 px-4 font-extrabold">Official Email (IT)</th>
+                  <th className="py-3.5 px-4 font-extrabold">Stage</th>
+                  <th className="py-3.5 px-4 text-right font-extrabold">Action</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-stone-200">
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-stone-500">
+                      {loading
+                        ? 'Loading onboarding records...'
+                        : 'No recruitment onboarding entries yet. Add a candidate above.'}
+                    </td>
+                  </tr>
+                ) : (
+                  rows.map((row) => (
+                    <tr key={String(row.id)} className="hover:bg-[#faf7f2]">
+                      <td className="py-3.5 px-4">
+                        <div className="font-extrabold text-stone-900">{row.employee_name}</div>
+                        <div className="text-[11px] text-stone-500">
+                          {row.assigned_project || 'All Sites'} • Head: {row.dept_head_name || '-'}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold text-stone-900">{row.designation}</div>
+                        <div className="text-[11px] text-stone-600">{row.department}</div>
+                      </td>
+                      <td className="py-3.5 px-4 text-stone-800 max-w-xs">{row.job_profile}</td>
+                      <td className="py-3.5 px-4 font-mono text-stone-800">
+                        {row.official_email || 'Pending IT'}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`px-2.5 py-1 rounded-md font-extrabold ${
+                            row.onboarding_stage === 'ACTIVE'
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : row.onboarding_stage === 'SENT_TO_IT'
+                              ? 'bg-sky-100 text-sky-900'
+                              : 'bg-amber-100 text-amber-900'
+                          }`}
+                        >
+                          {row.onboarding_stage}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right space-x-2 whitespace-nowrap">
+                        {row.onboarding_stage === 'SENT_TO_DEPT_HEAD' && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeptHeadApproveToIt(row)}
+                            className="px-3 py-1.5 rounded-lg bg-stone-900 text-[#faf7f2] font-bold text-[11px] cursor-pointer"
+                          >
+                            Dept Head → Send to IT
+                          </button>
+                        )}
+                        {(row.onboarding_stage === 'SENT_TO_IT' ||
+                          row.onboarding_stage === 'ACTIVE') && (
+                          <button
+                            type="button"
+                            onClick={() => openItProvisionBox(row)}
+                            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold text-[11px] cursor-pointer"
+                          >
+                            {row.onboarding_stage === 'ACTIVE'
+                              ? 'Update IT Profile'
+                              : 'IT: Assign Email & Role'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleActivateProfileSession(row)}
+                          className="px-3 py-1.5 rounded-lg bg-[#f4efe6] border border-stone-300 text-stone-900 font-bold text-[11px] hover:bg-stone-200 cursor-pointer"
+                        >
+                          Test Access
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
 
+        {/* Role & Job Profile Permission Matrix */}
+        <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8] space-y-4">
+          <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800 flex items-center gap-2">
+            <Briefcase className="w-4 h-4 text-amber-700" />
+            Role-Based Access Control (No Universal Full Access)
+          </h2>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {ROLE_ACCESS_SUMMARY.map((item) => (
+              <div
+                key={item.role}
+                className="bg-[#fdfbf7] border border-stone-200 rounded-xl p-4 space-y-2.5"
+              >
+                <div className="font-extrabold text-sm text-stone-900">{item.role}</div>
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase text-emerald-800">
+                    Allowed Scope:
+                  </div>
+                  <ul className="list-disc list-inside text-xs text-stone-800 mt-1 space-y-0.5">
+                    {item.allowed.map((a) => (
+                      <li key={a}>{a}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase text-rose-800">
+                    Restricted (Not Accessible):
+                  </div>
+                  <ul className="list-disc list-inside text-xs text-stone-600 mt-1 space-y-0.5">
+                    {item.restricted.map((r) => (
+                      <li key={r}>{r}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
