@@ -1,430 +1,657 @@
-"use client";
+'use client';
 
-import React, { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { createClient } from "@supabase/supabase-js";
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  ShoppingCart,
+  PlusCircle,
+  RefreshCw,
+  CheckCircle2,
+  AlertTriangle,
+  ShieldCheck,
+  ArrowUpRight,
+} from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { getClientErpRole } from '@/lib/erp-session';
 
-const supabaseUrl =
-  process.env.NEXT_PUBLIC_SUPABASE_URL || "https://jvorxidiigvdznnpgxrj.supabase.co";
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-const supabase =
-  supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
-
-export interface MrRecord {
-  id: string;
-  mr_number?: string;
-  title?: string;
-  project_id?: string | null;
+interface PurchaseOrderRow {
+  id: number | string;
+  po_number?: string | null;
+  mr_number?: string | null;
   project_name?: string | null;
-  project_site?: string | null;
-  site_name?: string | null;
-  project?: string | { name?: string; title?: string } | null;
-  projects?: { name?: string; title?: string; site_name?: string } | null;
-  item_name?: string | null;
+  vendor_name?: string | null;
+  material_desc?: string | null;
   quantity?: number | null;
   unit?: string | null;
-  requested_by?: string | null;
+  rate?: number | null;
+  total_amount?: number | null;
+  amount?: number | null;
+  approval_tier?: string | null;
+  required_approver_role?: string | null;
+  approved_by_role?: string | null;
+  approval_remarks?: string | null;
   status?: string | null;
+  created_at?: string | null;
 }
 
-export interface PoRecord {
-  id: string;
-  po_number: string;
-  mr_id: string;
-  mr_number: string;
-  project_name: string;
-  vendor_name: string;
-  item_name: string;
-  quantity: number;
-  rate: number;
-  gst_percent: number;
-  total_amount: number;
-  status: string;
-  created_at: string;
+interface ApprovedMrOption {
+  id: number | string;
+  mr_number?: string | null;
+  mr_no?: string | null;
+  project_name?: string | null;
+  material_desc?: string | null;
+  material_name?: string | null;
+  quantity?: number | null;
+  unit?: string | null;
 }
 
-const PO_STORAGE_KEY = "ue_purchase_orders_v1";
+const PO_CACHE_KEY = 'ue_purchase_orders_cache_v1';
 
-function extractMrProjectName(mr?: MrRecord | null): string {
-  if (!mr) return "";
-
-  if (typeof mr.project === "string" && mr.project.trim()) {
-    return mr.project.trim();
+function readLocalPos(): PurchaseOrderRow[] {
+  try {
+    const raw = localStorage.getItem(PO_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PurchaseOrderRow[]) : [];
+  } catch {
+    return [];
   }
-  if (typeof mr.project === "object" && mr.project?.name) {
-    return mr.project.name.trim();
-  }
-  if (typeof mr.project === "object" && mr.project?.title) {
-    return mr.project.title.trim();
-  }
-
-  const candidates = [
-    mr.project_name,
-    mr.project_site,
-    mr.site_name,
-    mr.projects?.name,
-    mr.projects?.title,
-    mr.projects?.site_name,
-  ];
-
-  const found = candidates.find(
-    (val) => typeof val === "string" && val.trim().length > 0
-  );
-  return found ? found.trim() : "";
 }
 
-function formatINR(num: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(Number.isFinite(num) ? num : 0);
+function saveLocalPos(rows: PurchaseOrderRow[]) {
+  try {
+    localStorage.setItem(PO_CACHE_KEY, JSON.stringify(rows));
+  } catch {}
+}
+
+function getApprovalRuleByValue(value: number) {
+  if (value <= 20000) {
+    return {
+      tier: 'UP_TO_20000',
+      approverRole: 'PURCHASE_OFFICER / MATERIAL_ENGINEER',
+      status: 'APPROVED',
+      remarks: 'Direct Approved (Value up to INR 20,000)',
+    };
+  }
+  if (value <= 500000) {
+    return {
+      tier: '20001_TO_500000',
+      approverRole: 'PURCHASE_MANAGER',
+      status: 'APPROVED',
+      remarks: 'Direct Approved by Purchase Manager (INR 20,001 - 5,00,000)',
+    };
+  }
+  return {
+    tier: 'ABOVE_500000',
+    approverRole: 'VP_PROCUREMENT',
+    status: 'PENDING_VP_PROCUREMENT',
+    remarks: 'Above INR 5,00,000 — Routed to VP Procurement',
+  };
 }
 
 export default function PurchaseOrdersPage() {
-  const [mrList, setMrList] = useState<MrRecord[]>([]);
-  const [loadingMrs, setLoadingMrs] = useState<boolean>(true);
-  const [selectedMrId, setSelectedMrId] = useState<string>("");
-  const [selectedProject, setSelectedProject] = useState<string>("");
+  const [role, setRole] = useState<string>('MD');
+  const [pos, setPos] = useState<PurchaseOrderRow[]>([]);
+  const [mrs, setMrs] = useState<ApprovedMrOption[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [vendorName, setVendorName] = useState<string>("");
-  const [itemName, setItemName] = useState<string>("");
-  const [quantity, setQuantity] = useState<string>("1");
-  const [rate, setRate] = useState<string>("0");
-  const [gstPercent, setGstPercent] = useState<string>("18");
-  const [poList, setPoList] = useState<PoRecord[]>([]);
-  const [statusMsg, setStatusMsg] = useState<string>("");
+  const [poNumber, setPoNumber] = useState<string>('');
+  const [selectedMrId, setSelectedMrId] = useState<string>('');
+  const [projectName, setProjectName] = useState<string>('SAHAR APARTMENT');
+  const [vendorName, setVendorName] = useState<string>('');
+  const [materialDesc, setMaterialDesc] = useState<string>('');
+  const [quantity, setQuantity] = useState<string>('');
+  const [unit, setUnit] = useState<string>('Bags');
+  const [rate, setRate] = useState<string>('');
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(PO_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setPoList(parsed);
-      }
-    } catch {}
-  }, []);
+  const generatePoNumber = () => {
+    const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, '');
+    const rand = Math.floor(100 + Math.random() * 900);
+    return `PO-UEPL-${stamp}-${rand}`;
+  };
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(PO_STORAGE_KEY, JSON.stringify(poList));
-    } catch {}
-  }, [poList]);
+  const calculatedTotal = useMemo(() => {
+    const q = Number(quantity);
+    const r = Number(rate);
+    if (!Number.isFinite(q) || !Number.isFinite(r) || q <= 0 || r <= 0) return 0;
+    return Number((q * r).toFixed(2));
+  }, [quantity, rate]);
 
-  useEffect(() => {
-    let active = true;
-
-    const loadMrs = async () => {
-      setLoadingMrs(true);
-      try {
-        if (!supabase) {
-          if (active) setLoadingMrs(false);
-          return;
-        }
-
-        const { data, error } = await supabase
-          .from("material_requests")
-          .select("*, projects(id, name, site_name)")
-          .order("created_at", { ascending: false });
-
-        if (!active) return;
-
-        if (!error && Array.isArray(data)) {
-          setMrList(data as MrRecord[]);
-        }
-      } catch {
-        // Ignore network errors if offline
-      } finally {
-        if (active) setLoadingMrs(false);
-      }
-    };
-
-    loadMrs();
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const selectedMr = useMemo(
-    () => mrList.find((mr) => String(mr.id) === String(selectedMrId)) || null,
-    [mrList, selectedMrId]
+  const liveRulePreview = useMemo(
+    () => getApprovalRuleByValue(calculatedTotal),
+    [calculatedTotal]
   );
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    const cached = readLocalPos();
+
+    try {
+      const [poRes, mrRes] = await Promise.all([
+        supabase
+          .from('purchase_orders')
+          .select('*')
+          .order('id', { ascending: false }),
+        supabase
+          .from('material_requests')
+          .select('*')
+          .order('id', { ascending: false }),
+      ]);
+
+      if (!poRes.error && Array.isArray(poRes.data)) {
+        const list = poRes.data as PurchaseOrderRow[];
+        setPos(list);
+        saveLocalPos(list);
+      } else {
+        setPos(cached);
+      }
+
+      if (!mrRes.error && Array.isArray(mrRes.data)) {
+        setMrs(mrRes.data as ApprovedMrOption[]);
+      }
+    } catch {
+      setPos(cached);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const active = getClientErpRole();
+    if (active) setRole(String(active));
+    setPoNumber(generatePoNumber());
+    loadData();
+  }, [loadData]);
 
   const handleSelectMr = (mrId: string) => {
     setSelectedMrId(mrId);
-    const matched = mrList.find((mr) => String(mr.id) === String(mrId)) || null;
-    const projectTitle = extractMrProjectName(matched);
-    setSelectedProject(projectTitle);
-
-    if (matched?.item_name && !itemName.trim()) {
-      setItemName(String(matched.item_name));
-    }
-    if (matched?.quantity && Number(matched.quantity) > 0) {
-      setQuantity(String(matched.quantity));
+    const found = mrs.find((m) => String(m.id) === mrId);
+    if (found) {
+      if (found.project_name) setProjectName(found.project_name);
+      setMaterialDesc(found.material_desc || found.material_name || '');
+      if (found.quantity) setQuantity(String(found.quantity));
+      if (found.unit) setUnit(found.unit);
     }
   };
-
-  const baseAmount = useMemo(() => {
-    const qty = parseFloat(quantity) || 0;
-    const unitRate = parseFloat(rate) || 0;
-    return qty * unitRate;
-  }, [quantity, rate]);
-
-  const gstAmount = useMemo(() => {
-    const gst = parseFloat(gstPercent) || 0;
-    return (baseAmount * gst) / 100;
-  }, [baseAmount, gstPercent]);
-
-  const totalAmount = useMemo(() => baseAmount + gstAmount, [baseAmount, gstAmount]);
 
   const handleCreatePo = async (e: React.FormEvent) => {
     e.preventDefault();
-    setStatusMsg("");
+    setSubmitting(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
 
-    if (!selectedMrId) {
-      setStatusMsg("Please select a Material Request (MR) first.");
+    const qtyNum = Number(quantity);
+    const rateNum = Number(rate);
+    const totalNum = Number((qtyNum * rateNum).toFixed(2));
+
+    if (
+      !vendorName.trim() ||
+      !materialDesc.trim() ||
+      !Number.isFinite(totalNum) ||
+      totalNum <= 0
+    ) {
+      setErrorMsg('Please enter Vendor Name, Material Item, Quantity, and Rate.');
+      setSubmitting(false);
       return;
     }
 
-    const finalProject = selectedProject.trim() || extractMrProjectName(selectedMr) || "General Site";
-    const qtyNum = parseFloat(quantity) || 0;
-    const rateNum = parseFloat(rate) || 0;
-    const gstNum = parseFloat(gstPercent) || 0;
+    const rule = getApprovalRuleByValue(totalNum);
+    const linkedMr = mrs.find((m) => String(m.id) === selectedMrId);
+    const linkedMrCode = linkedMr?.mr_number || linkedMr?.mr_no || null;
 
-    if (!vendorName.trim() || !itemName.trim() || qtyNum <= 0) {
-      setStatusMsg("Please enter Vendor Name, Item Name, and valid Quantity.");
-      return;
-    }
-
-    const newPo: PoRecord = {
-      id: `PO-${Date.now()}`,
-      po_number: `UE/PO/${new Date().getFullYear()}/${String(poList.length + 1).padStart(3, "0")}`,
-      mr_id: selectedMrId,
-      mr_number: selectedMr?.mr_number || selectedMr?.title || selectedMrId,
-      project_name: finalProject,
+    const payload: Record<string, unknown> = {
+      po_number: poNumber.trim(),
+      mr_number: linkedMrCode,
+      project_name: projectName.trim() || 'SAHAR APARTMENT',
       vendor_name: vendorName.trim(),
-      item_name: itemName.trim(),
+      material_desc: materialDesc.trim(),
       quantity: qtyNum,
+      unit,
       rate: rateNum,
-      gst_percent: gstNum,
-      total_amount: qtyNum * rateNum + ((qtyNum * rateNum) * gstNum) / 100,
-      status: "Draft",
-      created_at: new Date().toISOString().split("T")[0],
+      total_amount: totalNum,
+      amount: totalNum,
+      approval_tier: rule.tier,
+      required_approver_role: rule.approverRole,
+      approved_by_role: rule.approverRole,
+      approval_remarks: rule.remarks,
+      status: rule.status,
     };
 
-    setPoList((prev) => [newPo, ...prev]);
-    setVendorName("");
-    setItemName("");
-    setRate("0");
-    setStatusMsg(`PO ${newPo.po_number} created for Project: ${finalProject}`);
+    try {
+      let { data, error } = await supabase
+        .from('purchase_orders')
+        .insert([payload])
+        .select('*');
 
-    if (supabase) {
-      try {
-        await supabase.from("purchase_orders").insert([
-          {
-            po_number: newPo.po_number,
-            mr_id: newPo.mr_id,
-            project_name: newPo.project_name,
-            vendor_name: newPo.vendor_name,
-            item_name: newPo.item_name,
-            quantity: newPo.quantity,
-            rate: newPo.rate,
-            gst_percent: newPo.gst_percent,
-            total_amount: newPo.total_amount,
-            status: newPo.status,
-          },
-        ]);
-      } catch {}
+      if (error && error.message.includes('column')) {
+        const minimalPayload = {
+          po_number: poNumber.trim(),
+          vendor_name: vendorName.trim(),
+          total_amount: totalNum,
+          status: rule.status,
+        };
+        const retry = await supabase
+          .from('purchase_orders')
+          .insert([minimalPayload])
+          .select('*');
+        data = retry.data;
+        error = retry.error;
+      }
+
+      if (error) {
+        setErrorMsg(`Database save failed: ${error.message}`);
+        return;
+      }
+
+      const savedRow: PurchaseOrderRow =
+        Array.isArray(data) && data.length > 0
+          ? (data[0] as PurchaseOrderRow)
+          : ({ ...payload, id: Date.now() } as PurchaseOrderRow);
+
+      const nextList = [
+        savedRow,
+        ...pos.filter((p) => String(p.id) !== String(savedRow.id)),
+      ];
+      setPos(nextList);
+      saveLocalPos(nextList);
+
+      setStatusMsg(
+        `PO ${poNumber} (INR ${totalNum.toLocaleString('en-IN')}) saved — Approver: ${
+          savedRow.approved_by_role || rule.approverRole
+        } (${savedRow.status || rule.status}).`
+      );
+      setVendorName('');
+      setMaterialDesc('');
+      setQuantity('');
+      setRate('');
+      setSelectedMrId('');
+      setPoNumber(generatePoNumber());
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create PO.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
+  const handleVpApprove = async (row: PurchaseOrderRow) => {
+    setStatusMsg(null);
+    const updated = pos.map((p) =>
+      String(p.id) === String(row.id)
+        ? {
+            ...p,
+            status: 'APPROVED',
+            approved_by_role: 'VP_PROCUREMENT',
+            approval_remarks: 'Approved by VP Procurement',
+          }
+        : p
+    );
+    setPos(updated);
+    saveLocalPos(updated);
+
+    try {
+      await supabase
+        .from('purchase_orders')
+        .update({
+          status: 'APPROVED',
+          approved_by_role: 'VP_PROCUREMENT',
+          approval_remarks: 'Approved by VP Procurement',
+        })
+        .eq('id', row.id);
+    } catch {}
+
+    setStatusMsg(
+      `PO ${row.po_number || `#${row.id}`} approved by VP Procurement.`
+    );
+  };
+
+  const formatINR = (val?: number | null) =>
+    new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: 'INR',
+      maximumFractionDigits: 0,
+    }).format(Number(val || 0));
+
   return (
-    <div className="min-h-screen bg-[#F8F7F4] text-slate-900 p-4 md:p-6">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div className="bg-[#0B1F3A] text-white rounded-2xl p-5 border-b-4 border-[#C59B27] shadow flex flex-wrap items-center justify-between gap-3">
+    <div className="min-h-screen bg-[#faf7f2] text-stone-900 p-6 md:p-8">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Header */}
+        <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <p className="text-[11px] uppercase tracking-widest text-[#E6C567] font-semibold">
-              Universal Engicon Pvt. Ltd.
-            </p>
-            <h1 className="text-xl font-bold mt-1">Purchase Orders (PO)</h1>
-            <p className="text-xs text-slate-300 mt-1">
-              Select an MR to automatically display and link the indenting Project / Site.
+            <div className="inline-flex items-center gap-2 text-amber-700 text-xs font-extrabold uppercase tracking-widest">
+              <ShoppingCart className="w-4 h-4" />
+              Procurement &amp; Value-Based Approval Trigger
+            </div>
+            <h1 className="text-2xl font-extrabold text-stone-900 tracking-tight mt-1">
+              Purchase Orders (PO) — UNIVERSAL ENGICON PVT LTD
+            </h1>
+            <p className="text-xs text-stone-600 mt-1">
+              Active Role: <span className="font-extrabold text-stone-900">{role}</span> •
+              ≤ ₹20,000: Purchase Officer / Material Engineer • ₹20,001–₹5,00,000: Purchase Manager • &gt; ₹5,00,000: VP Procurement
             </p>
           </div>
-          <Link
-            href="/mr"
-            className="px-4 py-2 rounded-xl bg-[#C59B27] text-[#0B1F3A] text-xs font-extrabold uppercase"
-          >
-            Open MR Module
-          </Link>
+
+          <div className="flex items-center gap-2.5">
+            <Link
+              href="/mr"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold uppercase shadow-[0_3px_0_#92400e]"
+            >
+              View MRs
+              <ArrowUpRight className="w-4 h-4" />
+            </Link>
+            <button
+              type="button"
+              onClick={loadData}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#f4efe6] hover:bg-stone-200 text-stone-900 border border-stone-300 text-xs font-extrabold uppercase shadow-[0_3px_0_#d6cfc2] cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
         </div>
 
-        {statusMsg && (
-          <div className="bg-white border border-[#C59B27] rounded-xl px-4 py-3 text-xs font-bold text-[#0B1F3A] shadow-sm">
-            {statusMsg}
+        {/* Approval Slab Summary Strip */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="bg-white border border-stone-200 rounded-2xl p-4 shadow-[0_3px_0_#e7e2d8]">
+            <div className="text-[11px] font-extrabold uppercase text-emerald-800">
+              Slab 1: Up to INR 20,000
+            </div>
+            <div className="text-sm font-extrabold text-stone-900 mt-1">
+              Purchase Officer / Material Engineer
+            </div>
+            <div className="text-xs text-stone-600 mt-0.5">
+              Direct Auto-Approved at PO creation
+            </div>
           </div>
-        )}
 
+          <div className="bg-white border border-stone-200 rounded-2xl p-4 shadow-[0_3px_0_#e7e2d8]">
+            <div className="text-[11px] font-extrabold uppercase text-amber-800">
+              Slab 2: INR 20,001 to INR 5,00,000
+            </div>
+            <div className="text-sm font-extrabold text-stone-900 mt-1">
+              Purchase Manager
+            </div>
+            <div className="text-xs text-stone-600 mt-0.5">
+              Direct Auto-Approved by Purchase Manager
+            </div>
+          </div>
+
+          <div className="bg-white border border-stone-200 rounded-2xl p-4 shadow-[0_3px_0_#e7e2d8]">
+            <div className="text-[11px] font-extrabold uppercase text-rose-800">
+              Slab 3: Above INR 5,00,000
+            </div>
+            <div className="text-sm font-extrabold text-stone-900 mt-1">
+              VP Procurement
+            </div>
+            <div className="text-xs text-stone-600 mt-0.5">
+              Routed to VP Procurement for sign-off
+            </div>
+          </div>
+        </div>
+
+        {/* Create PO Form */}
         <form
           onSubmit={handleCreatePo}
-          className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4"
+          className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8] space-y-4"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800">
+              Generate Purchase Order (Auto-Routed by Value)
+            </h2>
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#f4efe6] border border-stone-300 text-xs font-extrabold text-stone-900">
+              <ShieldCheck className="w-4 h-4 text-amber-700" />
+              Total: {formatINR(calculatedTotal)} → {liveRulePreview.approverRole} (
+              {liveRulePreview.status})
+            </div>
+          </div>
+
+          {statusMsg && (
+            <div className="flex items-center gap-2 p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+              <span>{statusMsg}</span>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="flex items-center gap-2 p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-xs font-semibold">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-700" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1.5">
-                Select Material Request (MR)
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                PO Number *
+              </label>
+              <input
+                type="text"
+                required
+                value={poNumber}
+                onChange={(e) => setPoNumber(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Link Material Indent (MR)
               </label>
               <select
                 value={selectedMrId}
                 onChange={(e) => handleSelectMr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-[#FAF9F6] px-3.5 py-3 text-sm font-bold text-slate-900 focus:border-[#0B1F3A] focus:outline-none"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900"
               >
-                <option value="">
-                  {loadingMrs ? "Loading MRs..." : "-- Choose MR Indent --"}
-                </option>
-                {mrList.map((mr) => {
-                  const mrProj = extractMrProjectName(mr);
-                  return (
-                    <option key={mr.id} value={mr.id}>
-                      {mr.mr_number || mr.title || mr.id}
-                      {mrProj ? ` — ${mrProj}` : ""}
-                    </option>
-                  );
-                })}
+                <option value="">-- Optional: Pick MR --</option>
+                {mrs.map((m) => (
+                  <option key={String(m.id)} value={String(m.id)}>
+                    {m.mr_number || m.mr_no || `#${m.id}`} —{' '}
+                    {m.material_desc || m.material_name || 'Material'} ({m.project_name || 'Site'})
+                  </option>
+                ))}
               </select>
             </div>
 
-            <div className="rounded-xl border border-[#C59B27]/60 bg-[#0B1F3A] text-white px-4 py-3 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-[#E6C567]">
-                  Indenting Project / Site
-                </p>
-                <p className="text-sm font-extrabold text-white mt-0.5">
-                  {selectedMrId
-                    ? selectedProject || "Project not specified on this MR"
-                    : "Select an MR to display Project / Site"}
-                </p>
-              </div>
-              {selectedMrId && (
-                <span className="px-2.5 py-1 rounded-lg bg-[#C59B27] text-[#0B1F3A] text-[11px] font-extrabold shrink-0">
-                  Auto-Linked
-                </span>
-              )}
+            <div>
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Project / Site *
+              </label>
+              <input
+                type="text"
+                required
+                value={projectName}
+                onChange={(e) => setProjectName(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Vendor / Supplier Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={vendorName}
+                onChange={(e) => setVendorName(e.target.value)}
+                placeholder="e.g. UltraTech Cement Agency"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900"
+              />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                Vendor Name
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Material Description *
               </label>
               <input
                 type="text"
-                value={vendorName}
-                onChange={(e) => setVendorName(e.target.value)}
-                placeholder="Supplier / Vendor"
-                className="w-full rounded-xl border border-slate-300 bg-[#FAF9F6] px-3.5 py-2.5 text-sm font-semibold"
+                required
+                value={materialDesc}
+                onChange={(e) => setMaterialDesc(e.target.value)}
+                placeholder="e.g. OPC 43 Grade Cement"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                Material / Item
-              </label>
-              <input
-                type="text"
-                value={itemName}
-                onChange={(e) => setItemName(e.target.value)}
-                placeholder="Cement / Steel / Aggregate"
-                className="w-full rounded-xl border border-slate-300 bg-[#FAF9F6] px-3.5 py-2.5 text-sm font-semibold"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                Quantity
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Quantity *
               </label>
               <input
                 type="number"
                 step="any"
+                min="0.01"
+                required
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-[#FAF9F6] px-3.5 py-2.5 text-sm font-semibold"
+                placeholder="100"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                Rate (₹) &amp; GST (%)
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Unit (UOM)
               </label>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="number"
-                  step="any"
-                  value={rate}
-                  onChange={(e) => setRate(e.target.value)}
-                  placeholder="Rate"
-                  className="w-full rounded-xl border border-slate-300 bg-[#FAF9F6] px-2.5 py-2.5 text-sm font-semibold"
-                />
-                <input
-                  type="number"
-                  step="any"
-                  value={gstPercent}
-                  onChange={(e) => setGstPercent(e.target.value)}
-                  placeholder="GST %"
-                  className="w-full rounded-xl border border-slate-300 bg-[#FAF9F6] px-2.5 py-2.5 text-sm font-semibold"
-                />
-              </div>
+              <select
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900"
+              >
+                <option value="Bags">Bags</option>
+                <option value="MT">MT</option>
+                <option value="Cum">Cum</option>
+                <option value="Sqft">Sqft</option>
+                <option value="Nos">Nos</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Unit Rate (INR) *
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="0.01"
+                required
+                value={rate}
+                onChange={(e) => setRate(e.target.value)}
+                placeholder="380"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900"
+              />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-            <p className="text-sm font-extrabold text-[#0B1F3A]">
-              Total PO Value: {formatINR(totalAmount)}
-            </p>
-            <button
-              type="submit"
-              className="px-5 py-3 rounded-xl bg-[#0B1F3A] hover:bg-[#143159] text-[#E6C567] text-xs font-extrabold uppercase tracking-wide"
-            >
-              Save Purchase Order
-            </button>
-          </div>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-[#faf7f2] font-extrabold text-sm shadow-[0_4px_0_#44403c] cursor-pointer"
+          >
+            <PlusCircle className="w-4 h-4" />
+            {submitting ? 'Creating PO...' : 'Create PO & Apply Approval Trigger'}
+          </button>
         </form>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
-          <h2 className="text-base font-extrabold text-[#0B1F3A]">Created Purchase Orders</h2>
-          {poList.length === 0 ? (
-            <p className="text-xs text-slate-500">No purchase orders created yet.</p>
-          ) : (
-            <div className="space-y-2.5">
-              {poList.map((po) => (
-                <div
-                  key={po.id}
-                  className="rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2 bg-[#FAF9F6]"
-                >
-                  <div>
-                    <p className="text-xs font-extrabold text-[#0B1F3A]">
-                      {po.po_number} • MR: {po.mr_number}
-                    </p>
-                    <p className="text-xs font-bold text-[#C59B27] mt-0.5">
-                      Project / Site: {po.project_name}
-                    </p>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      {po.item_name} — {po.quantity} × {formatINR(po.rate)} (+{po.gst_percent}% GST)
-                      • {po.vendor_name}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-extrabold text-[#0B1F3A]">
-                      {formatINR(po.total_amount)}
-                    </p>
-                    <p className="text-[11px] text-slate-500">{po.created_at}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+        {/* PO Register Table */}
+        <div className="bg-white border border-stone-200 rounded-2xl shadow-[0_4px_0_#e7e2d8] overflow-hidden">
+          <div className="px-6 py-4 border-b border-stone-200 bg-[#f7f3eb]">
+            <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800">
+              Purchase Orders &amp; Approval Authority ({pos.length})
+            </h2>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#faf7f2] text-stone-600 uppercase border-b border-stone-200">
+                  <th className="py-3.5 px-4 font-extrabold">PO No.</th>
+                  <th className="py-3.5 px-4 font-extrabold">Project &amp; Vendor</th>
+                  <th className="py-3.5 px-4 font-extrabold">Material</th>
+                  <th className="py-3.5 px-4 text-right font-extrabold">PO Value</th>
+                  <th className="py-3.5 px-4 font-extrabold">Approval Authority</th>
+                  <th className="py-3.5 px-4 font-extrabold">Status</th>
+                  <th className="py-3.5 px-4 text-right font-extrabold">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-200">
+                {pos.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-stone-500">
+                      {loading
+                        ? 'Loading purchase orders...'
+                        : 'No Purchase Orders yet. Create your first PO above.'}
+                    </td>
+                  </tr>
+                ) : (
+                  pos.map((row) => {
+                    const val = Number(row.total_amount ?? row.amount ?? 0);
+                    const fallbackRule = getApprovalRuleByValue(val);
+                    const approver =
+                      row.approved_by_role ||
+                      row.required_approver_role ||
+                      fallbackRule.approverRole;
+                    const st = row.status || fallbackRule.status;
+                    return (
+                      <tr key={String(row.id)} className="hover:bg-[#faf7f2]">
+                        <td className="py-3.5 px-4 font-extrabold text-stone-900">
+                          {row.po_number || `#${row.id}`}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="font-bold text-stone-900">
+                            {row.vendor_name || '-'}
+                          </div>
+                          <div className="text-[11px] text-stone-500">
+                            {row.project_name || 'SAHAR APARTMENT'}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-stone-800">
+                          {row.material_desc || '-'}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-extrabold text-stone-900">
+                          {formatINR(val)}
+                        </td>
+                        <td className="py-3.5 px-4 font-bold text-stone-800">
+                          {approver}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span
+                            className={`px-2.5 py-1 rounded-md font-extrabold ${
+                              st === 'APPROVED'
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            {st}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          {st !== 'APPROVED' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleVpApprove(row)}
+                              className="px-3 py-1.5 rounded-lg bg-stone-900 text-[#faf7f2] font-bold text-[11px] cursor-pointer"
+                            >
+                              VP Procurement Approve
+                            </button>
+                          ) : (
+                            <span className="text-[11px] font-semibold text-emerald-800">
+                              Signed Off
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
