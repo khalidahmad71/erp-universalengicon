@@ -16,7 +16,6 @@ interface ProjectRow {
   id: string | number;
   project_name?: string | null;
   name?: string | null;
-  site_name?: string | null;
   location?: string | null;
   client_name?: string | null;
   project_type?: string | null;
@@ -108,19 +107,32 @@ export default function ProjectsMasterPage() {
     }
 
     try {
-      const payload: Record<string, string | null> = {
+      const primaryPayload: Record<string, string | null> = {
         name: cleanName,
-        site_name: cleanLocation || cleanName,
         location: cleanLocation || null,
         client_name: cleanClient,
         project_type: projectType,
         status,
       };
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('projects')
-        .insert([payload])
+        .insert([primaryPayload])
         .select('*');
+
+      if (error && error.message.includes('column')) {
+        const minimalPayload: Record<string, string | null> = {
+          name: cleanName,
+          location: cleanLocation || null,
+          status,
+        };
+        const retry = await supabase
+          .from('projects')
+          .insert([minimalPayload])
+          .select('*');
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         setErrorMsg(`Database save failed: ${error.message}`);
@@ -151,7 +163,6 @@ export default function ProjectsMasterPage() {
   return (
     <div className="min-h-screen bg-[#faf7f2] text-stone-900 p-6 md:p-8">
       <div className="max-w-6xl mx-auto space-y-6">
-        {/* Header Card */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)]">
           <div>
             <div className="inline-flex items-center gap-2 text-amber-700 text-xs font-extrabold uppercase tracking-widest">
@@ -177,7 +188,7 @@ export default function ProjectsMasterPage() {
             <button
               type="button"
               onClick={loadProjects}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#f4efe6] hover:bg-stone-200 text-stone-800 border border-stone-300 text-xs font-bold uppercase shadow-[0_3px_0_#d6cfc2] transition-all"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#f4efe6] hover:bg-stone-200 text-stone-800 border border-stone-300 text-xs font-bold uppercase shadow-[0_3px_0_#d6cfc2] transition-all cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -185,7 +196,6 @@ export default function ProjectsMasterPage() {
           </div>
         </div>
 
-        {/* Add New Project Form Card */}
         <form
           onSubmit={handleAddProject}
           className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] space-y-4"
@@ -218,7 +228,7 @@ export default function ProjectsMasterPage() {
                 required
                 value={projectName}
                 onChange={(e) => setProjectName(e.target.value)}
-                placeholder="e.g. Sahar Apartment / NH-31 Package"
+                placeholder="e.g. SAHAR APARTMENT"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
               />
             </div>
@@ -231,7 +241,7 @@ export default function ProjectsMasterPage() {
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                placeholder="e.g. Patna / Lucknow / Kolkata"
+                placeholder="e.g. PATNA"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
               />
             </div>
@@ -276,7 +286,7 @@ export default function ProjectsMasterPage() {
                 type="text"
                 value={clientName}
                 onChange={(e) => setClientName(e.target.value)}
-                placeholder="UNIVERSAL ENGICON PVT LTD"
+                placeholder="LANDOWNER 50% BUILDER 50%"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
               />
             </div>
@@ -285,14 +295,13 @@ export default function ProjectsMasterPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-[#faf7f2] font-extrabold text-sm shadow-[0_4px_0_#44403c] transition-all"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-[#faf7f2] font-extrabold text-sm shadow-[0_4px_0_#44403c] transition-all cursor-pointer"
           >
             <PlusCircle className="w-4 h-4" />
             {submitting ? 'Saving Project...' : 'Save New Project'}
           </button>
         </form>
 
-        {/* Active Projects Table Card */}
         <div className="bg-white border border-stone-200 rounded-2xl shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] overflow-hidden">
           <div className="px-6 py-4 border-b border-stone-200 bg-[#f7f3eb]">
             <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800">
@@ -322,12 +331,12 @@ export default function ProjectsMasterPage() {
                   </tr>
                 ) : (
                   projects.map((p) => {
-                    const title = p.name || p.project_name || p.site_name || `#${p.id}`;
+                    const title = p.name || p.project_name || `#${p.id}`;
                     return (
                       <tr key={String(p.id)} className="hover:bg-[#faf7f2]">
                         <td className="py-3.5 px-4 font-bold text-stone-900">{title}</td>
                         <td className="py-3.5 px-4 text-stone-700">{p.project_type || 'Real Estate'}</td>
-                        <td className="py-3.5 px-4 text-stone-700">{p.location || p.site_name || '-'}</td>
+                        <td className="py-3.5 px-4 text-stone-700">{p.location || '-'}</td>
                         <td className="py-3.5 px-4 text-stone-700">{p.client_name || '-'}</td>
                         <td className="py-3.5 px-4">
                           <span className="px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-900 font-extrabold">
