@@ -7,6 +7,7 @@ import {
   PlusCircle,
   RefreshCw,
   CheckCircle2,
+  AlertTriangle,
   Building2,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -36,6 +37,7 @@ interface MaterialRequestRow {
   quantity?: number | null;
   unit?: string | null;
   needed_by?: string | null;
+  required_by?: string | null;
   status?: string | null;
   remarks?: string | null;
   created_at?: string | null;
@@ -46,7 +48,7 @@ const PROJECTS_LOCAL_KEY = 'ue_projects_master_v1';
 
 function getProjectLabel(p?: ProjectOption | null): string {
   if (!p) return '';
-  const vals = [p.project_name, p.name, p.site_name, p.title];
+  const vals = [p.name, p.project_name, p.site_name, p.title];
   const hit = vals.find((v) => typeof v === 'string' && v.trim().length > 0);
   return hit ? hit.trim() : '';
 }
@@ -127,6 +129,12 @@ function readLocalProjects(): ProjectOption[] {
   }
 }
 
+function saveLocalProjects(rows: ProjectOption[]) {
+  try {
+    localStorage.setItem(PROJECTS_LOCAL_KEY, JSON.stringify(rows));
+  } catch {}
+}
+
 export default function MaterialRequestsPage() {
   const [role, setRole] = useState<ErpRole | null>(null);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -134,6 +142,7 @@ export default function MaterialRequestsPage() {
   const [selectedMrId, setSelectedMrId] = useState<string | number | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [savingQuickProj, setSavingQuickProj] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -185,12 +194,19 @@ export default function MaterialRequestsPage() {
       try {
         const { data: projData, error: projErr } = await supabase
           .from('projects')
-          .select('*');
+          .select('*')
+          .order('id', { ascending: false });
 
         const dbProjects: ProjectOption[] =
-          !projErr && Array.isArray(projData) ? (projData as ProjectOption[]) : [];
+          !projErr && Array.isArray(projData)
+            ? (projData as ProjectOption[]).filter(
+                (p) => !getProjectLabel(p).toLowerCase().includes('godrej zen')
+              )
+            : [];
+
         const loadedProjects = dbProjects.length > 0 ? dbProjects : localProjects;
         setProjects(loadedProjects);
+        if (dbProjects.length > 0) saveLocalProjects(dbProjects);
 
         const lookup = new Map<string, string>();
         for (const p of loadedProjects) {
@@ -213,7 +229,7 @@ export default function MaterialRequestsPage() {
         const { data: mrData, error: mrErr } = await supabase
           .from('material_requests')
           .select('*')
-          .order('created_at', { ascending: false });
+          .order('id', { ascending: false });
 
         if (mrErr || !Array.isArray(mrData)) {
           setMrs(cachedRows);
@@ -243,10 +259,6 @@ export default function MaterialRequestsPage() {
 
             const activeRow = matchedRow ?? mergedRows[0];
             setSelectedMrId(activeRow.id);
-            const activeProj = resolveRowProjectName(activeRow, lookup);
-            if (activeProj) {
-              setSelectedProject(activeProj);
-            }
           }
         }
       } catch {
@@ -270,46 +282,56 @@ export default function MaterialRequestsPage() {
     const cleanName = quickProjectName.trim();
     if (!cleanName) return;
 
-    const newProj: ProjectOption = {
-      id: Date.now(),
-      name: cleanName,
-      project_name: cleanName,
-      site_name: cleanName,
-    };
-
-    const nextProjects = [newProj, ...projects];
-    setProjects(nextProjects);
-    setSelectedProject(cleanName);
-    setQuickProjectName('');
-    setShowQuickProjectBox(false);
-    setStatusMsg(`New project "${cleanName}" added and selected.`);
+    setSavingQuickProj(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
 
     try {
-      const existingLocal = readLocalProjects();
-      localStorage.setItem(PROJECTS_LOCAL_KEY, JSON.stringify([newProj, ...existingLocal]));
-    } catch {}
-
-    try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('projects')
-        .insert([{ name: cleanName, site_name: cleanName, status: 'ACTIVE' }]);
+        .insert([
+          {
+            name: cleanName,
+            site_name: cleanName,
+            client_name: 'UNIVERSAL ENGICON PVT LTD',
+            status: 'ACTIVE',
+          },
+        ])
+        .select('*');
+
       if (error) {
-        await supabase
-          .from('projects')
-          .insert([{ project_name: cleanName, status: 'ACTIVE' }]);
+        setErrorMsg(`Project save failed: ${error.message}`);
+        return;
       }
-    } catch {}
+
+      const savedProj: ProjectOption =
+        Array.isArray(data) && data.length > 0
+          ? (data[0] as ProjectOption)
+          : { id: cleanName, name: cleanName, site_name: cleanName };
+
+      const nextProjects = [savedProj, ...projects];
+      setProjects(nextProjects);
+      saveLocalProjects(nextProjects);
+      setSelectedProject(cleanName);
+      setQuickProjectName('');
+      setShowQuickProjectBox(false);
+      setStatusMsg(`New project "${cleanName}" saved to Supabase and selected.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save new project.');
+    } finally {
+      setSavingQuickProj(false);
+    }
   };
 
   const projectSuggestions = useMemo(() => {
     const set = new Set<string>();
     for (const p of projects) {
       const label = getProjectLabel(p);
-      if (label) set.add(label);
+      if (label && !label.toLowerCase().includes('godrej zen')) set.add(label);
     }
     for (const row of mrs) {
       const proj = resolveRowProjectName(row, projectLookup);
-      if (proj) set.add(proj);
+      if (proj && !proj.toLowerCase().includes('godrej zen')) set.add(proj);
     }
     return Array.from(set);
   }, [projects, mrs, projectLookup]);
@@ -339,7 +361,11 @@ export default function MaterialRequestsPage() {
     const cleanProj = projName.trim();
     if (!cleanProj) return;
 
-    const matchedProjectId = projectIdByName.get(cleanProj.toLowerCase()) ?? null;
+    const rawProjId = projectIdByName.get(cleanProj.toLowerCase()) ?? null;
+    const numericProjId =
+      rawProjId !== null && Number.isInteger(Number(rawProjId))
+        ? Number(rawProjId)
+        : null;
 
     setSelectedMrId(targetRow.id);
     setSelectedProject(cleanProj);
@@ -349,7 +375,7 @@ export default function MaterialRequestsPage() {
         ? {
             ...r,
             project_name: cleanProj,
-            project_id: matchedProjectId ?? r.project_id ?? null,
+            project_id: numericProjId ?? r.project_id ?? null,
           }
         : r
     );
@@ -357,13 +383,21 @@ export default function MaterialRequestsPage() {
     saveLocalCache(updated);
 
     try {
-      await supabase
+      const { error } = await supabase
         .from('material_requests')
         .update({
           project_name: cleanProj,
-          ...(matchedProjectId !== null ? { project_id: matchedProjectId } : {}),
+          ...(numericProjId !== null ? { project_id: numericProjId } : {}),
         })
         .eq('id', targetRow.id);
+
+      if (error) {
+        setErrorMsg(`Project link update warning: ${error.message}`);
+      } else {
+        setStatusMsg(
+          `MR ${targetRow.mr_no ?? targetRow.mr_number ?? `#${targetRow.id}`} linked to "${cleanProj}".`
+        );
+      }
     } catch {}
   };
 
@@ -377,76 +411,102 @@ export default function MaterialRequestsPage() {
     const cleanProject = selectedProject.trim();
     if (!cleanProject || !materialName.trim() || !Number.isFinite(qtyNum) || qtyNum <= 0) {
       setErrorMsg(
-        'Please select/enter Project/Site, Material Name, and a valid Quantity greater than 0.'
+        'Please select or add a Project/Site, Material Item, and Quantity greater than 0.'
       );
       setSubmitting(false);
       return;
     }
 
-    const matchedProjectId = projectIdByName.get(cleanProject.toLowerCase()) ?? null;
+    const rawProjId = projectIdByName.get(cleanProject.toLowerCase()) ?? null;
+    const numericProjId =
+      rawProjId !== null && Number.isInteger(Number(rawProjId))
+        ? Number(rawProjId)
+        : null;
 
-    const newRow: MaterialRequestRow = {
-      id: Date.now(),
+    const basePayload: Record<string, unknown> = {
       mr_no: mrNo,
-      project_id: matchedProjectId,
+      mr_number: mrNo,
+      project_id: numericProjId,
       project_name: cleanProject,
       material_name: materialName.trim(),
       quantity: qtyNum,
       unit,
-      needed_by: neededBy || '-',
+      needed_by: neededBy || null,
+      required_by: neededBy || null,
       status: 'PENDING_APPROVAL',
       remarks: remarks.trim() || '-',
-      created_at: new Date().toISOString(),
     };
 
     try {
-      const { data: insertedData, error } = await supabase
+      let { data: insertedData, error } = await supabase
         .from('material_requests')
-        .insert([
-          {
-            mr_no: newRow.mr_no,
-            project_id: matchedProjectId,
-            project_name: newRow.project_name,
-            material_name: newRow.material_name,
-            quantity: newRow.quantity,
-            unit: newRow.unit,
-            needed_by: neededBy || null,
-            status: newRow.status,
-            remarks: newRow.remarks,
-          },
-        ])
+        .insert([basePayload])
         .select('*');
 
-      const realId =
-        Array.isArray(insertedData) && insertedData[0]?.id !== undefined
-          ? insertedData[0].id
-          : newRow.id;
+      // Fallback if table has subset of columns (e.g., without mr_no or needed_by)
+      if (error) {
+        const minimalPayload: Record<string, unknown> = {
+          project_id: numericProjId,
+          project_name: cleanProject,
+          material_name: materialName.trim(),
+          quantity: qtyNum,
+          unit,
+          status: 'PENDING_APPROVAL',
+        };
+        const retry = await supabase
+          .from('material_requests')
+          .insert([minimalPayload])
+          .select('*');
+        insertedData = retry.data;
+        error = retry.error;
+      }
+
+      if (error) {
+        setErrorMsg(`Database save failed: ${error.message}`);
+        return;
+      }
+
+      const realRow =
+        Array.isArray(insertedData) && insertedData.length > 0
+          ? (insertedData[0] as MaterialRequestRow)
+          : null;
+
+      const realId = realRow?.id ?? Date.now();
 
       try {
         await supabase.from('erp_audit_logs').insert([
           {
             action: 'MR_CREATED',
             module: 'MATERIAL_REQUEST',
-            performed_by: `Role: ${role ?? 'Unauthenticated'}`,
+            performed_by: `Role: ${role ?? 'SITE_ENGINEER'}`,
             role_used: role ?? 'SITE_ENGINEER',
-            details: `${newRow.mr_no} | Project: ${newRow.project_name} | ${newRow.material_name}: ${qtyNum} ${unit}`,
+            details: `${mrNo} | Project: ${cleanProject} | ${materialName.trim()}: ${qtyNum} ${unit}`,
           },
         ]);
       } catch {}
 
-      const persistedRow: MaterialRequestRow = { ...newRow, id: realId };
+      const persistedRow: MaterialRequestRow = {
+        ...(realRow ?? {}),
+        id: realId,
+        mr_no: realRow?.mr_no ?? mrNo,
+        mr_number: realRow?.mr_number ?? mrNo,
+        project_id: numericProjId,
+        project_name: cleanProject,
+        material_name: materialName.trim(),
+        quantity: qtyNum,
+        unit,
+        needed_by: neededBy || '-',
+        status: realRow?.status ?? 'PENDING_APPROVAL',
+        remarks: remarks.trim() || '-',
+        created_at: realRow?.created_at ?? new Date().toISOString(),
+      };
+
       const nextList = [persistedRow, ...mrs.filter((r) => String(r.id) !== String(realId))];
       saveLocalCache(nextList);
-
-      if (error) {
-        setMrs(nextList);
-        setSelectedMrId(realId);
-      } else {
-        await loadEmptyOrLiveData(realId);
-      }
+      await loadEmptyOrLiveData(realId);
 
       setSelectedProject(cleanProject);
-      setStatusMsg(`Material Request ${newRow.mr_no} created for ${cleanProject}.`);
+      setStatusMsg(`Material Request ${mrNo} created for "${cleanProject}".`);
       setMaterialName('');
       setQuantity('');
       setNeededBy('');
@@ -460,38 +520,38 @@ export default function MaterialRequestsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 md:p-8">
+    <div className="min-h-screen bg-[#faf7f2] text-stone-900 p-6 md:p-8">
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-xl">
+        {/* Header Card */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)]">
           <div>
-            <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-widest">
+            <div className="inline-flex items-center gap-2 text-amber-700 text-xs font-extrabold uppercase tracking-widest">
               <ClipboardList className="w-4 h-4" />
               Material Indent &amp; Requisition
             </div>
-            <h1 className="text-2xl font-extrabold text-white tracking-tight mt-0.5">
-              Material Requests (MR) — UNIVERSAL ENGICON PVT. LTD.
+            <h1 className="text-2xl font-extrabold text-stone-900 tracking-tight mt-1">
+              Material Requests (MR) — UNIVERSAL ENGICON PVT LTD
             </h1>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-stone-600 mt-1">
               Active Role:{' '}
-              <span className="font-semibold text-amber-300">
-                {role ?? 'Not Authenticated'}
+              <span className="font-bold text-stone-900">
+                {role ?? 'SITE_ENGINEER'}
               </span>
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Link
               href="/projects"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold uppercase tracking-wider transition-all"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold uppercase tracking-wide shadow-[0_3px_0_#92400e] transition-all"
             >
               <PlusCircle className="w-4 h-4" />
-              + Add New Project
+              + Manage / Add Projects
             </Link>
             <button
               type="button"
               onClick={() => loadEmptyOrLiveData()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-bold uppercase tracking-wider transition-all"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#f4efe6] hover:bg-stone-200 text-stone-800 border border-stone-300 text-xs font-bold uppercase shadow-[0_3px_0_#d6cfc2] transition-all"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -499,31 +559,37 @@ export default function MaterialRequestsPage() {
           </div>
         </div>
 
-        {/* Selected MR -> Indenting Project / Site Display */}
-        <div className="bg-slate-900 border border-amber-500/40 rounded-xl p-4 shadow-lg flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        {/* Selected MR -> Indenting Project / Site Display Card */}
+        <div className="bg-white border-2 border-amber-500/60 rounded-2xl p-5 shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-amber-400">
+            <p className="text-[11px] font-extrabold uppercase tracking-widest text-amber-700">
               Indenting Project / Site Against MR
             </p>
-            <p className="text-lg font-extrabold text-white mt-0.5">
+            <p className="text-lg font-extrabold text-stone-900 mt-0.5">
               {activeMrProject || selectedProject || 'No project linked yet'}
             </p>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-stone-600 mt-0.5">
               {activeMr
                 ? `Selected MR: ${activeMr.mr_no ?? activeMr.mr_number ?? `#${activeMr.id}`}`
-                : 'Enter or add a project below, then submit your MR'}
+                : 'Select or add a project below, then submit your MR'}
             </p>
           </div>
 
           {projectSuggestions.length > 0 && activeMr && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-slate-400">Link Project to Selected MR:</span>
+              <span className="text-xs font-semibold text-stone-600">
+                Link Project to Selected MR:
+              </span>
               {projectSuggestions.map((proj) => (
                 <button
                   key={proj}
                   type="button"
                   onClick={() => handleAssignProjectToMr(activeMr, proj)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 border border-slate-700 text-xs font-bold text-amber-300 transition"
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition ${
+                    activeMrProject === proj
+                      ? 'bg-stone-900 text-[#faf7f2] border-stone-900'
+                      : 'bg-[#f4efe6] hover:bg-amber-100 text-stone-900 border-stone-300'
+                  }`}
                 >
                   {proj}
                 </button>
@@ -532,51 +598,52 @@ export default function MaterialRequestsPage() {
           )}
         </div>
 
-        {/* Create MR Form */}
+        {/* Create MR Form Card */}
         <form
           onSubmit={handleCreateMr}
-          className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl space-y-4"
+          className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] space-y-4"
         >
-          <h2 className="text-sm font-bold uppercase tracking-wider text-amber-400">
+          <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800">
             Generate New Material Request
           </h2>
 
           {statusMsg && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-emerald-950/70 border border-emerald-700 text-emerald-200 text-xs font-semibold">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <div className="flex items-center gap-2 p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
               <span>{statusMsg}</span>
             </div>
           )}
 
           {errorMsg && (
-            <div className="p-3 rounded-lg bg-red-950/70 border border-red-700 text-red-200 text-xs font-semibold">
-              {errorMsg}
+            <div className="flex items-center gap-2 p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-xs font-semibold">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-red-700" />
+              <span>{errorMsg}</span>
             </div>
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
-                MR Number
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                MR Number *
               </label>
               <input
                 type="text"
                 required
                 value={mrNo}
                 onChange={(e) => setMrNo(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900 focus:outline-none focus:border-amber-600"
               />
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-bold uppercase text-slate-300">
-                  Project / Site Name
+                <label className="block text-xs font-bold uppercase text-stone-700">
+                  Indenting Project / Site *
                 </label>
                 <button
                   type="button"
                   onClick={() => setShowQuickProjectBox((prev) => !prev)}
-                  className="text-[11px] font-bold text-amber-400 hover:underline"
+                  className="text-[11px] font-extrabold text-amber-700 hover:underline"
                 >
                   {showQuickProjectBox ? 'Cancel' : '+ Quick Add Project'}
                 </button>
@@ -588,69 +655,70 @@ export default function MaterialRequestsPage() {
                     type="text"
                     value={quickProjectName}
                     onChange={(e) => setQuickProjectName(e.target.value)}
-                    placeholder="New project name..."
-                    className="flex-1 px-3 py-2.5 rounded-lg bg-slate-950 border border-amber-400 text-sm text-white focus:outline-none"
+                    placeholder="Enter new project name..."
+                    className="flex-1 px-3 py-2.5 rounded-xl bg-[#fdfbf7] border-2 border-amber-500 text-sm text-stone-900 focus:outline-none"
                   />
                   <button
                     type="button"
+                    disabled={savingQuickProj}
                     onClick={handleQuickAddProject}
-                    className="px-3 py-2.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-extrabold"
+                    className="px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold"
                   >
-                    Add
+                    {savingQuickProj ? '...' : 'Save'}
                   </button>
                 </div>
+              ) : projectSuggestions.length > 0 ? (
+                <select
+                  required
+                  value={selectedProject}
+                  onChange={(e) => {
+                    if (e.target.value === '__ADD_NEW__') {
+                      setShowQuickProjectBox(true);
+                    } else {
+                      setSelectedProject(e.target.value);
+                    }
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900 focus:outline-none focus:border-amber-600"
+                >
+                  <option value="">-- Select Indenting Project --</option>
+                  {projectSuggestions.map((label) => (
+                    <option key={label} value={label}>
+                      {label}
+                    </option>
+                  ))}
+                  <option value="__ADD_NEW__">+ Add New Project...</option>
+                </select>
               ) : (
                 <input
                   type="text"
-                  list="erp-projects-list"
                   required
                   value={selectedProject}
                   onChange={(e) => setSelectedProject(e.target.value)}
-                  placeholder="Enter or select project/site"
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                  placeholder="Enter project/site or click + Quick Add Project"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
                 />
-              )}
-
-              <datalist id="erp-projects-list">
-                {projectSuggestions.map((label) => (
-                  <option key={label} value={label} />
-                ))}
-              </datalist>
-              {projectSuggestions.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {projectSuggestions.map((label) => (
-                    <button
-                      key={label}
-                      type="button"
-                      onClick={() => setSelectedProject(label)}
-                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-[11px] font-semibold text-amber-300 border border-slate-700 transition"
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
               )}
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
-                Material Item
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Material Item *
               </label>
               <input
                 type="text"
                 required
                 value={materialName}
                 onChange={(e) => setMaterialName(e.target.value)}
-                placeholder="Material description"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                placeholder="e.g. OPC 43 Grade Cement / Fe-550D TMT"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
-                Required Quantity
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
+                Required Quantity *
               </label>
               <input
                 type="number"
@@ -660,18 +728,18 @@ export default function MaterialRequestsPage() {
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
                 placeholder="0"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
                 Unit (UOM)
               </label>
               <select
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
               >
                 <option value="MT">MT</option>
                 <option value="Bags">Bags</option>
@@ -683,19 +751,19 @@ export default function MaterialRequestsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
                 Needed By Date
               </label>
               <input
                 type="date"
                 value={neededBy}
                 onChange={(e) => setNeededBy(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
+              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
                 Site Remarks
               </label>
               <input
@@ -703,7 +771,7 @@ export default function MaterialRequestsPage() {
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
                 placeholder="Activity / BOQ reference"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
               />
             </div>
           </div>
@@ -711,41 +779,41 @@ export default function MaterialRequestsPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-extrabold text-sm shadow-lg transition-all"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-[#faf7f2] font-extrabold text-sm shadow-[0_4px_0_#44403c] transition-all"
           >
             <PlusCircle className="w-4 h-4" />
             {submitting ? 'Submitting MR...' : 'Submit Material Request'}
           </button>
         </form>
 
-        {/* MR List */}
-        <div className="bg-slate-900 border border-slate-800 rounded-xl shadow-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-amber-400">
+        {/* MR List Table Card */}
+        <div className="bg-white border border-stone-200 rounded-2xl shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] overflow-hidden">
+          <div className="px-6 py-4 border-b border-stone-200 bg-[#f7f3eb] flex items-center justify-between">
+            <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800">
               Material Requests ({mrs.length})
             </h2>
-            <span className="text-xs text-slate-400 flex items-center gap-1">
-              <Building2 className="w-3.5 h-3.5 text-amber-400" />
-              Select MR row or pick project directly in row
+            <span className="text-xs text-stone-600 flex items-center gap-1.5 font-medium">
+              <Building2 className="w-3.5 h-3.5 text-amber-700" />
+              Click any MR row or assign its Project directly in the table
             </span>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-950 text-slate-400 uppercase border-b border-slate-800">
-                  <th className="py-3 px-4">MR No.</th>
-                  <th className="py-3 px-4">Project / Site</th>
-                  <th className="py-3 px-4">Material</th>
-                  <th className="py-3 px-4 text-right">Qty</th>
-                  <th className="py-3 px-4">Needed By</th>
-                  <th className="py-3 px-4">Status</th>
+                <tr className="bg-[#faf7f2] text-stone-600 uppercase border-b border-stone-200">
+                  <th className="py-3.5 px-4 font-extrabold">MR No.</th>
+                  <th className="py-3.5 px-4 font-extrabold">Indenting Project / Site</th>
+                  <th className="py-3.5 px-4 font-extrabold">Material</th>
+                  <th className="py-3.5 px-4 text-right font-extrabold">Qty</th>
+                  <th className="py-3.5 px-4 font-extrabold">Needed By</th>
+                  <th className="py-3.5 px-4 font-extrabold">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-stone-200">
                 {mrs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                    <td colSpan={6} className="py-8 text-center text-stone-500">
                       {loading
                         ? 'Checking material requests...'
                         : 'No Material Requests yet. Use the form above to create your first MR.'}
@@ -765,22 +833,22 @@ export default function MaterialRequestsPage() {
                         onClick={() => handleSelectMrRow(row)}
                         className={`cursor-pointer transition-colors ${
                           isSelected
-                            ? 'bg-amber-500/15 border-l-4 border-amber-400'
-                            : 'hover:bg-slate-800/40'
+                            ? 'bg-amber-50 border-l-4 border-amber-600'
+                            : 'hover:bg-[#faf7f2]'
                         }`}
                       >
-                        <td className="py-3 px-4 font-bold text-white">
+                        <td className="py-3.5 px-4 font-extrabold text-stone-900">
                           {row.mr_no ?? row.mr_number ?? `#${row.id}`}
                         </td>
                         <td
-                          className="py-3 px-4 font-bold text-amber-300"
+                          className="py-3.5 px-4 font-bold text-stone-900"
                           onClick={(e) => e.stopPropagation()}
                         >
                           {rowOptions.length > 0 ? (
                             <select
                               value={rowProj}
                               onChange={(e) => handleAssignProjectToMr(row, e.target.value)}
-                              className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-bold text-xs focus:outline-none focus:border-amber-400"
+                              className="px-2.5 py-1.5 rounded-lg bg-[#fdfbf7] border border-stone-300 text-stone-900 font-bold text-xs focus:outline-none focus:border-amber-600"
                             >
                               <option value="">-- Select Project --</option>
                               {rowOptions.map((proj) => (
@@ -793,15 +861,17 @@ export default function MaterialRequestsPage() {
                             <span>{rowProj || 'Unlinked'}</span>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-slate-200">
+                        <td className="py-3.5 px-4 text-stone-800 font-medium">
                           {row.material_name ?? row.item_name ?? '-'}
                         </td>
-                        <td className="py-3 px-4 text-right font-bold text-amber-300">
+                        <td className="py-3.5 px-4 text-right font-extrabold text-stone-900">
                           {row.quantity ?? 0} {row.unit ?? ''}
                         </td>
-                        <td className="py-3 px-4 text-slate-300">{row.needed_by ?? '-'}</td>
-                        <td className="py-3 px-4">
-                          <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">
+                        <td className="py-3.5 px-4 text-stone-600">
+                          {row.needed_by ?? row.required_by ?? '-'}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span className="px-2.5 py-1 rounded-md bg-amber-100 text-amber-900 font-extrabold">
                             {row.status ?? 'PENDING'}
                           </span>
                         </td>

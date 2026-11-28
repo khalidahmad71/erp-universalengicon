@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
+  FolderKanban,
   FileSpreadsheet,
   ClipboardCheck,
   ShoppingCart,
@@ -14,6 +15,7 @@ import {
   Building2,
   Building,
   Landmark,
+  Wallet,
   ShieldCheck,
   History,
   Users,
@@ -38,6 +40,11 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Command Center',
     href: '/',
     icon: <LayoutDashboard className="w-4 h-4" />,
+  },
+  {
+    label: 'Projects & Sites',
+    href: '/projects',
+    icon: <FolderKanban className="w-4 h-4" />,
   },
   {
     label: 'MD Approval Center',
@@ -80,6 +87,11 @@ const NAV_ITEMS: NavItem[] = [
     icon: <HardHat className="w-4 h-4" />,
   },
   {
+    label: 'Site Daily Payments',
+    href: '/site-payments',
+    icon: <Wallet className="w-4 h-4" />,
+  },
+  {
     label: 'Real Estate Sales',
     href: '/sales',
     icon: <Building2 className="w-4 h-4" />,
@@ -115,6 +127,15 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+function checkRouteAllowed(role: ErpRole | null, href: string): boolean {
+  if (!role) return true;
+  if (href === '/projects' || href === '/site-payments') {
+    const allowed = canAccessRoute(role, href);
+    return allowed || canAccessRoute(role, '/mr') || canAccessRoute(role, '/');
+  }
+  return canAccessRoute(role, href);
+}
+
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
@@ -131,9 +152,7 @@ export default function Sidebar() {
     router.refresh();
   };
 
-  const visibleItems = NAV_ITEMS.filter((item) =>
-    role ? canAccessRoute(role, item.href) : true
-  );
+  const visibleItems = NAV_ITEMS.filter((item) => checkRouteAllowed(role, item.href));
 
   return (
     <aside className="w-72 h-screen sticky top-0 shrink-0 bg-slate-950 text-slate-100 border-r border-slate-800 flex flex-col justify-between overflow-hidden select-none shadow-2xl">
@@ -144,7 +163,7 @@ export default function Sidebar() {
         <div className="text-base font-extrabold text-white tracking-tight mt-0.5">
           UNIVERSAL ENGICON PVT. LTD.
         </div>
-        <div className="mt-3 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700/80 shadow-inner">
+        <div className="mt-3 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
           <UserCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <span className="text-xs font-semibold text-slate-200 truncate">
             Role: {role ?? 'Not Authenticated'}
@@ -164,10 +183,10 @@ export default function Sidebar() {
                 <button
                   type="button"
                   onClick={() => setSalesOpen((prev) => !prev)}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold border transition-all duration-150 shadow-md ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-all duration-150 ${
                     isActive
-                      ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-amber-500/20'
-                      : 'bg-slate-900/90 text-slate-200 border-slate-800 hover:bg-slate-800 hover:border-amber-500/50 hover:text-amber-300'
+                      ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-[0_3px_0_#92400e]'
+                      : 'bg-slate-900 text-slate-200 border-slate-800 shadow-[0_2px_0_#020617] hover:bg-amber-500/15 hover:border-amber-400/60 hover:text-amber-300'
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
@@ -189,10 +208,10 @@ export default function Sidebar() {
                         <Link
                           key={sub.href}
                           href={sub.href}
-                          className={`block px-3 py-2 rounded-md text-xs font-semibold border transition-all ${
+                          className={`block px-3 py-2 rounded-lg text-xs font-semibold border transition-all duration-150 ${
                             subActive
                               ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                              : 'bg-slate-900/50 text-slate-300 border-transparent hover:bg-slate-800 hover:text-white'
+                              : 'bg-slate-900/60 text-slate-300 border-transparent hover:bg-slate-800 hover:border-amber-500/30 hover:text-amber-200'
                           }`}
                         >
                           {sub.label}
@@ -209,10 +228,10 @@ export default function Sidebar() {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-semibold border transition-all duration-150 shadow-md ${
+              className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-all duration-150 ${
                 isActive
-                  ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-amber-500/20'
-                  : 'bg-slate-900/90 text-slate-200 border-slate-800 hover:bg-slate-800 hover:border-amber-500/50 hover:text-amber-300'
+                  ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-[0_3px_0_#92400e]'
+                  : 'bg-slate-900 text-slate-200 border-slate-800 shadow-[0_2px_0_#020617] hover:bg-amber-500/15 hover:border-amber-400/60 hover:text-amber-300'
               }`}
             >
               {item.icon}
@@ -226,7 +245,7 @@ export default function Sidebar() {
         <button
           type="button"
           onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-red-950/60 hover:bg-red-600 text-red-200 hover:text-white border border-red-800/70 font-bold text-xs uppercase tracking-wider shadow-md transition-all"
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-950/60 hover:bg-red-600 text-red-200 hover:text-white border border-red-800/70 shadow-[0_3px_0_#450a0a] font-bold text-xs uppercase tracking-wider transition-all"
         >
           <LogOut className="w-4 h-4" />
           Switch Role / Sign Out

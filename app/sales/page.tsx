@@ -6,7 +6,6 @@ import { supabase } from '@/lib/supabase';
 import {
   Home,
   Store,
-  Briefcase,
   Phone,
   User,
   IndianRupee,
@@ -18,6 +17,7 @@ import {
   PlusCircle,
   CheckCircle2,
   Building2,
+  ReceiptText,
 } from 'lucide-react';
 
 type ShareOwner = 'BUILDER' | 'LANDOWNER';
@@ -25,7 +25,7 @@ type OwnershipMode = 'JDA_SHARE' | 'SELF_PURCHASE';
 
 interface RealEstateUnit {
   id: string;
-  project_id?: string | null;
+  project_id?: string | number | null;
   project_name: string;
   floor_no: string;
   unit_number: string;
@@ -77,6 +77,11 @@ function getOrdinalFloorLabel(floorNum: number): string {
     default:
       return `${floorNum}th Floor`;
   }
+}
+
+function extractFloorNumber(label: string): number {
+  const match = String(label || '').match(/(\d+)/);
+  return match ? Number(match[1]) : 999;
 }
 
 function parseFloorNumbers(input: string, maxFloors: number): number[] {
@@ -137,39 +142,47 @@ function RealEstateSalesContent() {
       supabase
         .from('real_estate_units')
         .select('*')
-        .order('floor_no', { ascending: true })
         .order('unit_number', { ascending: true }),
       supabase
         .from('customer_receipts')
         .select('*')
         .order('created_at', { ascending: false }),
-      supabase.from('projects').select('*').order('created_at', { ascending: false }),
+      supabase.from('projects').select('*').order('id', { ascending: false }),
     ]);
 
     const dbProjectNames: string[] = [];
     if (!projectsRes.error && Array.isArray(projectsRes.data)) {
       for (const p of projectsRes.data as Record<string, unknown>[]) {
-        const label = String(p.project_name ?? p.name ?? p.site_name ?? '').trim();
-        if (label) dbProjectNames.push(label);
+        const label = String(p.name ?? p.project_name ?? p.site_name ?? '').trim();
+        if (label && !label.toLowerCase().includes('godrej zen')) {
+          dbProjectNames.push(label);
+        }
       }
     }
     setMasterProjects(Array.from(new Set(dbProjectNames)));
 
     if (!unitsRes.error && unitsRes.data) {
-      setUnits(unitsRes.data);
+      const cleanUnits = (unitsRes.data as RealEstateUnit[]).filter(
+        (u) => !(u.project_name || '').toLowerCase().includes('godrej zen')
+      );
+      setUnits(cleanUnits);
+
       const unitProjects = Array.from(
-        new Set(unitsRes.data.map((u) => u.project_name).filter(Boolean))
+        new Set(cleanUnits.map((u) => u.project_name).filter(Boolean))
       );
       const combinedProjects = Array.from(new Set([...unitProjects, ...dbProjectNames]));
 
-      if (combinedProjects.length > 0 && (!selectedProject || !combinedProjects.includes(selectedProject))) {
+      if (
+        combinedProjects.length > 0 &&
+        (!selectedProject || !combinedProjects.includes(selectedProject))
+      ) {
         setSelectedProject(combinedProjects[0]);
       } else if (combinedProjects.length === 0) {
         setSelectedProject('');
       }
 
-      if (unitsRes.data.length > 0 && !recUnitNo) {
-        const firstUnit = unitsRes.data[0];
+      if (cleanUnits.length > 0 && !recUnitNo) {
+        const firstUnit = cleanUnits[0];
         setRecUnitNo(firstUnit.unit_number);
         setRecCustomerName(firstUnit.customer_name || '');
       }
@@ -178,7 +191,11 @@ function RealEstateSalesContent() {
     }
 
     if (!receiptsRes.error && receiptsRes.data) {
-      setReceipts(receiptsRes.data);
+      setReceipts(
+        (receiptsRes.data as CustomerReceipt[]).filter(
+          (r) => !(r.project_name || '').toLowerCase().includes('godrej zen')
+        )
+      );
     }
     setLoading(false);
   };
@@ -288,8 +305,12 @@ function RealEstateSalesContent() {
     const booked = projectUnits.filter((u) => u.status === 'Booked').length;
     const available = projectUnits.filter((u) => u.status === 'Available').length;
 
-    const builderUnits = projectUnits.filter((u) => (u.share_owner || 'BUILDER') === 'BUILDER').length;
-    const landownerUnits = projectUnits.filter((u) => u.share_owner === 'LANDOWNER').length;
+    const builderUnits = projectUnits.filter(
+      (u) => (u.share_owner || 'BUILDER').toUpperCase() === 'BUILDER'
+    ).length;
+    const landownerUnits = projectUnits.filter(
+      (u) => (u.share_owner || '').toUpperCase() === 'LANDOWNER'
+    ).length;
 
     const flatsTotal = projectUnits.filter((u) => u.unit_type === 'Flat').length;
     const flatsBooked = projectUnits.filter(
@@ -329,7 +350,7 @@ function RealEstateSalesContent() {
     };
   }, [projectUnits]);
 
-  const floorGroups = useMemo(() => {
+  const sortedFloorEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = projectUnits.filter((u) => {
       const normalizedShare = (u.share_owner || 'BUILDER').toUpperCase();
@@ -349,7 +370,10 @@ function RealEstateSalesContent() {
       if (!groups[u.floor_no]) groups[u.floor_no] = [];
       groups[u.floor_no].push(u);
     });
-    return groups;
+
+    return Object.entries(groups).sort(
+      ([floorA], [floorB]) => extractFloorNumber(floorA) - extractFloorNumber(floorB)
+    );
   }, [projectUnits, typeFilter, shareFilter, statusFilter, searchQuery]);
 
   const openUnitModal = (unit: RealEstateUnit) => {
@@ -366,6 +390,11 @@ function RealEstateSalesContent() {
     setSavingBooking(true);
 
     const paidAmt = Number(amountReceived || 0);
+    const totalPrice = Number(activeUnit.total_price || 0);
+    const prevPaid = Number(activeUnit.amount_received || 0);
+    const newPaidTotal = prevPaid + paidAmt;
+    const newBalance = Math.max(0, totalPrice - newPaidTotal);
+
     const { error } = await supabase
       .from('real_estate_units')
       .update({
@@ -373,6 +402,12 @@ function RealEstateSalesContent() {
         customer_name: customerName.trim(),
         customer_phone: customerPhone.trim(),
         booking_date: bookingDate,
+        ...(paidAmt === 0
+          ? {
+              amount_received: prevPaid,
+              balance_amount: newBalance,
+            }
+          : {}),
       })
       .eq('id', activeUnit.id);
 
@@ -396,9 +431,14 @@ function RealEstateSalesContent() {
       });
 
       if (rpcError) {
-        setSavingBooking(false);
-        alert('Payment posting error: ' + rpcError.message);
-        return;
+        // Fallback direct update if RPC isn't configured
+        await supabase
+          .from('real_estate_units')
+          .update({
+            amount_received: newPaidTotal,
+            balance_amount: newBalance,
+          })
+          .eq('id', activeUnit.id);
       }
     }
 
@@ -444,7 +484,7 @@ function RealEstateSalesContent() {
     e.preventDefault();
     const cleanProjectName = newProject.trim();
     if (!cleanProjectName) {
-      alert('Please enter Project Name.');
+      alert('Please enter or select Project Name.');
       return;
     }
     if (draftUnits.length === 0) {
@@ -455,13 +495,19 @@ function RealEstateSalesContent() {
     setSavingNewUnit(true);
 
     try {
-      await supabase.from('projects').insert([
-        {
-          name: cleanProjectName,
-          site_name: cleanProjectName,
-          status: 'ACTIVE',
-        },
-      ]);
+      const alreadyExists = masterProjects.some(
+        (p) => p.toLowerCase() === cleanProjectName.toLowerCase()
+      );
+      if (!alreadyExists) {
+        await supabase.from('projects').insert([
+          {
+            name: cleanProjectName,
+            site_name: cleanProjectName,
+            project_type: 'Real Estate',
+            status: 'ACTIVE',
+          },
+        ]);
+      }
     } catch {}
 
     const fullRows = draftUnits.map((u) => ({
@@ -479,7 +525,10 @@ function RealEstateSalesContent() {
 
     let { error } = await supabase.from('real_estate_units').insert(fullRows);
 
-    if (error && (error.message.includes('balance_amount') || error.message.includes('share_owner'))) {
+    if (
+      error &&
+      (error.message.includes('balance_amount') || error.message.includes('share_owner'))
+    ) {
       const baseRows = draftUnits.map((u) => ({
         project_name: cleanProjectName,
         floor_no: u.floorLabel,
@@ -530,13 +579,16 @@ function RealEstateSalesContent() {
       p_user_id: authData?.user?.id ?? null,
     });
 
-    setSavingReceipt(false);
-
     if (error) {
-      alert('Receipt Error: ' + error.message);
-      return;
+      const newPaid = Number(matchedUnit.amount_received || 0) + amt;
+      const newBal = Math.max(0, Number(matchedUnit.total_price || 0) - newPaid);
+      await supabase
+        .from('real_estate_units')
+        .update({ amount_received: newPaid, balance_amount: newBal })
+        .eq('id', matchedUnit.id);
     }
 
+    setSavingReceipt(false);
     setRecAmount('');
     setRecRefNo('');
     await fetchAllData();
@@ -550,37 +602,68 @@ function RealEstateSalesContent() {
     }).format(val);
 
   return (
-    <div className="min-h-screen bg-slate-50/70 p-6 lg:p-8">
+    <div className="min-h-screen bg-[#faf7f2] text-stone-900 p-6 lg:p-8">
       <div className="max-w-7xl mx-auto space-y-6">
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        {/* Header Card */}
+        <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
-              Universal Engicon Pvt. Ltd. • Real Estate Division
+            <span className="text-[11px] font-extrabold uppercase tracking-widest text-amber-700">
+              UNIVERSAL ENGICON PVT LTD • Real Estate Division
             </span>
-            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight mt-0.5">
+            <h1 className="text-2xl font-extrabold text-stone-900 tracking-tight mt-0.5">
               {activeView === 'inventory' && 'Project Available & Booked Inventory'}
               {activeView === 'new' && 'New Project Setup — Floors, Builder/Landowner Share & Units'}
               {activeView === 'receipts' && 'Customer Payment Receipts & Register'}
             </h1>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-            {activeView !== 'new' && (
+            {/* View Switcher Pills */}
+            <div className="flex flex-wrap items-center gap-2 mt-3">
+              <button
+                type="button"
+                onClick={() => router.push('/sales?view=inventory')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                  activeView === 'inventory'
+                    ? 'bg-stone-900 text-[#faf7f2] border-stone-900'
+                    : 'bg-[#f4efe6] text-stone-800 border-stone-300 hover:bg-stone-200'
+                }`}
+              >
+                Unit Matrix
+              </button>
               <button
                 type="button"
                 onClick={() => router.push('/sales?view=new')}
-                className="px-4 py-2.5 bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold rounded-xl cursor-pointer"
+                className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                  activeView === 'new'
+                    ? 'bg-amber-600 text-white border-amber-700'
+                    : 'bg-[#f4efe6] text-stone-800 border-stone-300 hover:bg-amber-100'
+                }`}
               >
-                + New Project / Floors
+                <PlusCircle className="w-3.5 h-3.5" />
+                Open Floors / Units
               </button>
-            )}
-            <label className="text-xs font-bold text-slate-500 uppercase hidden sm:block">
+              <button
+                type="button"
+                onClick={() => router.push('/sales?view=receipts')}
+                className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                  activeView === 'receipts'
+                    ? 'bg-stone-900 text-[#faf7f2] border-stone-900'
+                    : 'bg-[#f4efe6] text-stone-800 border-stone-300 hover:bg-stone-200'
+                }`}
+              >
+                <ReceiptText className="w-3.5 h-3.5" />
+                Customer Receipts
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+            <label className="text-xs font-bold text-stone-600 uppercase hidden sm:block">
               Active Project:
             </label>
             <select
               value={selectedProject}
               onChange={(e) => setSelectedProject(e.target.value)}
-              className="px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:bg-white focus:border-blue-700 focus:outline-none min-w-[230px]"
+              className="px-4 py-2.5 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-bold text-stone-900 focus:bg-white focus:border-amber-600 focus:outline-none min-w-[230px]"
             >
               {projectsList.length === 0 ? (
                 <option value="">-- No Project Yet --</option>
@@ -598,84 +681,84 @@ function RealEstateSalesContent() {
         {activeView === 'inventory' && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
+                <div className="flex items-center justify-between text-xs font-bold text-stone-500">
                   <span>Total Inventory</span>
-                  <Layers className="w-4 h-4 text-slate-400" />
+                  <Layers className="w-4 h-4 text-stone-400" />
                 </div>
-                <div className="text-2xl font-extrabold text-slate-900 mt-2">{stats.total} Units</div>
-                <div className="mt-3 flex items-center gap-3 text-xs font-semibold">
+                <div className="text-2xl font-extrabold text-stone-900 mt-2">{stats.total} Units</div>
+                <div className="mt-3 flex items-center gap-3 text-xs font-bold">
                   <span className="text-emerald-700">● {stats.available} Available</span>
-                  <span className="text-slate-700">● {stats.booked} Booked</span>
+                  <span className="text-stone-700">● {stats.booked} Booked</span>
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
+                <div className="flex items-center justify-between text-xs font-bold text-stone-500">
                   <span>JDA / Share Split</span>
-                  <Building2 className="w-4 h-4 text-amber-600" />
+                  <Building2 className="w-4 h-4 text-amber-700" />
                 </div>
-                <div className="text-lg font-extrabold text-slate-900 mt-2">
+                <div className="text-lg font-extrabold text-stone-900 mt-2">
                   Builder: {stats.builderUnits}
                 </div>
-                <div className="mt-2.5 text-xs font-semibold text-sky-700">
+                <div className="mt-2.5 text-xs font-bold text-sky-800">
                   Landowner: {stats.landownerUnits} Units
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
+                <div className="flex items-center justify-between text-xs font-bold text-stone-500">
                   <span>Flats (Residential)</span>
-                  <Home className="w-4 h-4 text-blue-600" />
+                  <Home className="w-4 h-4 text-amber-700" />
                 </div>
-                <div className="text-2xl font-extrabold text-slate-900 mt-2">
+                <div className="text-2xl font-extrabold text-stone-900 mt-2">
                   {stats.flatsBooked}{' '}
-                  <span className="text-sm font-medium text-slate-400">/ {stats.flatsTotal}</span>
+                  <span className="text-sm font-medium text-stone-400">/ {stats.flatsTotal}</span>
                 </div>
-                <div className="mt-3 text-xs text-slate-500">
+                <div className="mt-3 text-xs text-stone-600">
                   {stats.flatsTotal - stats.flatsBooked} Available
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
+                <div className="flex items-center justify-between text-xs font-bold text-stone-500">
                   <span>Commercial (Shop/Office)</span>
-                  <Store className="w-4 h-4 text-amber-600" />
+                  <Store className="w-4 h-4 text-amber-700" />
                 </div>
-                <div className="text-2xl font-extrabold text-slate-900 mt-2">
+                <div className="text-2xl font-extrabold text-stone-900 mt-2">
                   {stats.shopsBooked + stats.officesBooked}{' '}
-                  <span className="text-sm font-medium text-slate-400">
+                  <span className="text-sm font-medium text-stone-400">
                     / {stats.shopsTotal + stats.officesTotal}
                   </span>
                 </div>
-                <div className="mt-3 text-xs text-slate-500">
+                <div className="mt-3 text-xs text-stone-600">
                   Shops: {stats.shopsTotal} • Offices: {stats.officesTotal}
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
+                <div className="flex items-center justify-between text-xs font-bold text-stone-500">
                   <span>Booked Value</span>
-                  <IndianRupee className="w-4 h-4 text-emerald-600" />
+                  <IndianRupee className="w-4 h-4 text-emerald-700" />
                 </div>
-                <div className="text-lg font-extrabold text-slate-900 mt-2 truncate">
+                <div className="text-lg font-extrabold text-stone-900 mt-2 truncate">
                   {formatINR(stats.totalRevenue)}
                 </div>
-                <div className="mt-2.5 text-xs font-semibold text-emerald-700">
+                <div className="mt-2.5 text-xs font-bold text-emerald-700">
                   Received: {formatINR(stats.totalCollected)}
                 </div>
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-white border border-stone-200 rounded-xl p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
               <div className="relative flex-1 min-w-[220px] max-w-sm">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   placeholder="Search unit number, floor or client..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-blue-600"
+                  className="w-full pl-9 pr-3 py-2 bg-[#fdfbf7] border border-stone-300 rounded-lg text-xs font-medium text-stone-900 focus:bg-white focus:outline-none focus:border-amber-600"
                 />
               </div>
 
@@ -683,7 +766,7 @@ function RealEstateSalesContent() {
                 <select
                   value={shareFilter}
                   onChange={(e) => setShareFilter(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700"
+                  className="px-3 py-2 bg-[#fdfbf7] border border-stone-300 rounded-lg text-xs font-bold text-stone-800"
                 >
                   <option value="ALL">All Shares (Builder &amp; Landowner)</option>
                   <option value="BUILDER">Builder Share Only</option>
@@ -693,7 +776,7 @@ function RealEstateSalesContent() {
                 <select
                   value={typeFilter}
                   onChange={(e) => setTypeFilter(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700"
+                  className="px-3 py-2 bg-[#fdfbf7] border border-stone-300 rounded-lg text-xs font-bold text-stone-800"
                 >
                   <option value="ALL">All Types (Flat/Shop/Office)</option>
                   <option value="Flat">Flats (Residential)</option>
@@ -704,7 +787,7 @@ function RealEstateSalesContent() {
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700"
+                  className="px-3 py-2 bg-[#fdfbf7] border border-stone-300 rounded-lg text-xs font-bold text-stone-800"
                 >
                   <option value="ALL">All Status</option>
                   <option value="Available">Available Only</option>
@@ -714,22 +797,29 @@ function RealEstateSalesContent() {
             </div>
 
             {loading ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-sm text-slate-500">
+              <div className="bg-white border border-stone-200 rounded-2xl p-12 text-center text-sm text-stone-500">
                 Loading project floor inventory...
               </div>
-            ) : Object.keys(floorGroups).length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3">
-                <p className="text-sm font-bold text-slate-800">No units found in this view</p>
+            ) : sortedFloorEntries.length === 0 ? (
+              <div className="bg-white border border-stone-200 rounded-2xl p-12 text-center space-y-3">
+                <p className="text-sm font-bold text-stone-800">
+                  {selectedProject
+                    ? `No floors/units opened yet for "${selectedProject}".`
+                    : 'No project or units found yet.'}
+                </p>
                 <button
-                  onClick={() => router.push('/sales?view=new')}
-                  className="px-4 py-2 bg-blue-800 text-white text-xs font-bold rounded-lg cursor-pointer"
+                  onClick={() => {
+                    if (selectedProject) setNewProject(selectedProject);
+                    router.push('/sales?view=new');
+                  }}
+                  className="px-4 py-2.5 bg-stone-900 text-[#faf7f2] text-xs font-extrabold rounded-xl cursor-pointer"
                 >
-                  + Record New Project / Open Floors
+                  + Open Floors &amp; Units Now
                 </button>
               </div>
             ) : (
               <div className="space-y-6">
-                {Object.entries(floorGroups).map(([floorName, items]) => {
+                {sortedFloorEntries.map(([floorName, items]) => {
                   const floorBooked = items.filter((i) => i.status === 'Booked').length;
                   const floorKhali = items.filter((i) => i.status === 'Available').length;
                   const floorOwner = (items[0]?.share_owner || 'BUILDER').toUpperCase();
@@ -737,35 +827,35 @@ function RealEstateSalesContent() {
                   return (
                     <div
                       key={floorName}
-                      className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden"
+                      className="bg-white border border-stone-200 rounded-2xl shadow-[0_4px_0_#e7e2d8] overflow-hidden"
                     >
-                      <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                      <div className="px-6 py-4 bg-[#f7f3eb] border-b border-stone-200 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-blue-900 text-white flex items-center justify-center font-bold text-xs">
-                            {floorName.slice(0, 2).toUpperCase()}
+                          <div className="w-8 h-8 rounded-lg bg-stone-900 text-[#faf7f2] flex items-center justify-center font-extrabold text-xs">
+                            {extractFloorNumber(floorName)}F
                           </div>
                           <div>
                             <div className="flex items-center gap-2">
-                              <h2 className="text-sm font-extrabold text-slate-900">{floorName}</h2>
+                              <h2 className="text-sm font-extrabold text-stone-900">{floorName}</h2>
                               <span
                                 className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${
                                   floorOwner === 'LANDOWNER'
-                                    ? 'bg-sky-100 text-sky-800 border border-sky-200'
-                                    : 'bg-amber-100 text-amber-900 border border-amber-200'
+                                    ? 'bg-sky-100 text-sky-900 border border-sky-300'
+                                    : 'bg-amber-100 text-amber-900 border border-amber-300'
                                 }`}
                               >
                                 {floorOwner} SHARE
                               </span>
                             </div>
-                            <p className="text-[11px] text-slate-500">{items.length} Units</p>
+                            <p className="text-[11px] text-stone-600">{items.length} Units</p>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2 text-xs font-bold">
-                          <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
                             {floorKhali} Available
                           </span>
-                          <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                          <span className="px-3 py-1 rounded-full bg-stone-100 text-stone-800 border border-stone-300">
                             {floorBooked} Booked
                           </span>
                         </div>
@@ -784,21 +874,21 @@ function RealEstateSalesContent() {
                             <div
                               key={unit.id}
                               onClick={() => openUnitModal(unit)}
-                              className="group relative bg-white border border-slate-200 hover:border-blue-600 rounded-xl p-4 transition-all cursor-pointer shadow-2xs hover:shadow-md flex flex-col justify-between"
+                              className="group relative bg-[#fdfbf7] border border-stone-200 hover:border-amber-600 rounded-xl p-4 transition-all cursor-pointer shadow-2xs hover:shadow-md flex flex-col justify-between"
                             >
                               <div
                                 className={`absolute top-0 left-0 right-0 h-1 rounded-t-xl ${
-                                  isBooked ? 'bg-slate-800' : 'bg-emerald-500'
+                                  isBooked ? 'bg-stone-800' : 'bg-emerald-500'
                                 }`}
                               />
 
                               <div>
                                 <div className="flex items-start justify-between pt-1">
                                   <div>
-                                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                    <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
                                       {unit.unit_type} • {unit.area_sqft} sq.ft
                                     </span>
-                                    <h3 className="text-lg font-extrabold text-slate-900 group-hover:text-blue-700">
+                                    <h3 className="text-lg font-extrabold text-stone-900 group-hover:text-amber-700">
                                       {unit.unit_number}
                                     </h3>
                                   </div>
@@ -807,8 +897,8 @@ function RealEstateSalesContent() {
                                     <span
                                       className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-md ${
                                         isBooked
-                                          ? 'bg-slate-100 text-slate-800 border border-slate-200'
-                                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                          ? 'bg-stone-200 text-stone-900 border border-stone-300'
+                                          : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                                       }`}
                                     >
                                       {isBooked ? 'Booked' : 'Available'}
@@ -816,8 +906,8 @@ function RealEstateSalesContent() {
                                     <span
                                       className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded ${
                                         unitShare === 'LANDOWNER'
-                                          ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                          ? 'bg-sky-100 text-sky-900 border border-sky-200'
+                                          : 'bg-amber-100 text-amber-900 border border-amber-200'
                                       }`}
                                     >
                                       {unitShare}
@@ -825,34 +915,34 @@ function RealEstateSalesContent() {
                                   </div>
                                 </div>
 
-                                <div className="mt-2 text-sm font-bold text-slate-800">
+                                <div className="mt-2 text-sm font-extrabold text-stone-900">
                                   {formatINR(totalVal)}
                                 </div>
                               </div>
 
                               {isBooked ? (
-                                <div className="mt-4 pt-3 border-t border-slate-100 space-y-2">
+                                <div className="mt-4 pt-3 border-t border-stone-200 space-y-2">
                                   <div className="flex items-center justify-between text-xs">
-                                    <span className="font-bold text-slate-900 truncate flex items-center gap-1.5">
-                                      <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                    <span className="font-bold text-stone-900 truncate flex items-center gap-1.5">
+                                      <User className="w-3.5 h-3.5 text-stone-500 shrink-0" />
                                       {unit.customer_name || 'Client'}
                                     </span>
-                                    <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                    <ArrowUpRight className="w-3.5 h-3.5 text-stone-500 shrink-0" />
                                   </div>
 
                                   {unit.customer_phone && (
-                                    <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                                      <Phone className="w-3 h-3 text-slate-400" />
+                                    <div className="text-[11px] text-stone-600 flex items-center gap-1.5">
+                                      <Phone className="w-3 h-3 text-stone-500" />
                                       {unit.customer_phone}
                                     </div>
                                   )}
 
                                   <div className="pt-1">
-                                    <div className="flex justify-between text-[11px] font-semibold mb-1">
+                                    <div className="flex justify-between text-[11px] font-bold mb-1">
                                       <span className="text-emerald-700">Paid: {formatINR(paidVal)}</span>
-                                      <span className="text-slate-400">{paidPct}%</span>
+                                      <span className="text-stone-500">{paidPct}%</span>
                                     </div>
-                                    <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                    <div className="w-full h-1.5 bg-stone-200 rounded-full overflow-hidden">
                                       <div
                                         className="h-full bg-emerald-600 rounded-full"
                                         style={{ width: `${paidPct}%` }}
@@ -861,7 +951,7 @@ function RealEstateSalesContent() {
                                   </div>
                                 </div>
                               ) : (
-                                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-blue-700">
+                                <div className="mt-4 pt-3 border-t border-stone-200 flex items-center justify-between text-xs font-bold text-amber-700">
                                   <span>Click to Book</span>
                                   <ArrowUpRight className="w-3.5 h-3.5" />
                                 </div>
@@ -879,16 +969,16 @@ function RealEstateSalesContent() {
         )}
 
         {activeView === 'new' && (
-          <div className="max-w-5xl mx-auto bg-white border border-slate-200 rounded-2xl p-6 lg:p-8 shadow-xs space-y-6">
-            <div className="border-b border-slate-100 pb-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+          <div className="max-w-5xl mx-auto bg-white border border-stone-200 rounded-2xl p-6 lg:p-8 shadow-[0_4px_0_#e7e2d8] space-y-6">
+            <div className="border-b border-stone-200 pb-4 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
                 <PlusCircle className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-lg font-extrabold text-slate-900">
+                <h2 className="text-lg font-extrabold text-stone-900">
                   Add New Project &amp; Open Floors / Units (JDA or Self Purchase)
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-stone-600">
                   Building ke floors (5, 10, 15+), Builder vs Landowner share floors, aur Residential/Commercial units open karke data feed karein.
                 </p>
               </div>
@@ -897,27 +987,33 @@ function RealEstateSalesContent() {
             <form onSubmit={handleSaveGeneratedBuilding} className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Project / Building Name *
+                  <label className="block text-xs font-bold text-stone-700 mb-1.5">
+                    Project / Building Name (Select existing or type new) *
                   </label>
                   <input
                     type="text"
+                    list="re-master-projects"
                     required
-                    placeholder="Enter new project or apartment name"
+                    placeholder="e.g. Sahar Apartment"
                     value={newProject}
                     onChange={(e) => setNewProject(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:bg-white focus:border-blue-700 focus:outline-none"
+                    className="w-full px-4 py-3 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-bold text-stone-900 focus:bg-white focus:border-amber-600 focus:outline-none"
                   />
+                  <datalist id="re-master-projects">
+                    {projectsList.map((p) => (
+                      <option key={p} value={p} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-bold text-stone-700 mb-1.5">
                     Land / Development Model *
                   </label>
                   <select
                     value={ownershipMode}
                     onChange={(e) => handleOwnershipModeSwitch(e.target.value as OwnershipMode)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:bg-white focus:border-blue-700 focus:outline-none"
+                    className="w-full px-4 py-3 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-bold text-stone-900 focus:bg-white focus:border-amber-600 focus:outline-none"
                   >
                     <option value="JDA_SHARE">JDA (Builder + Landowner Share)</option>
                     <option value="SELF_PURCHASE">Self Purchase (100% Builder)</option>
@@ -927,7 +1023,7 @@ function RealEstateSalesContent() {
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-bold text-stone-700 mb-1.5">
                     Total Floors (5 / 10 / 15+) *
                   </label>
                   <input
@@ -937,12 +1033,12 @@ function RealEstateSalesContent() {
                     required
                     value={totalFloorsInput}
                     onChange={(e) => setTotalFloorsInput(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold text-slate-900"
+                    className="w-full px-4 py-3 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-bold text-stone-900"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-bold text-stone-700 mb-1.5">
                     Units Per Floor *
                   </label>
                   <input
@@ -952,12 +1048,12 @@ function RealEstateSalesContent() {
                     required
                     value={unitsPerFloorInput}
                     onChange={(e) => setUnitsPerFloorInput(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold text-slate-900"
+                    className="w-full px-4 py-3 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-bold text-stone-900"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-bold text-stone-700 mb-1.5">
                     Builder Share Floors
                   </label>
                   <input
@@ -966,12 +1062,12 @@ function RealEstateSalesContent() {
                     placeholder="e.g. 1, 3, 5, 7, 9"
                     value={builderFloorsInput}
                     onChange={(e) => setBuilderFloorsInput(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 disabled:opacity-60"
+                    className="w-full px-4 py-3 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-semibold text-stone-900 disabled:opacity-60"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-bold text-stone-700 mb-1.5">
                     Landowner Share Floors
                   </label>
                   <input
@@ -980,20 +1076,20 @@ function RealEstateSalesContent() {
                     placeholder="e.g. 2, 4, 6, 8, 10"
                     value={landownerFloorsInput}
                     onChange={(e) => setLandownerFloorsInput(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 disabled:opacity-60"
+                    className="w-full px-4 py-3 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-semibold text-stone-900 disabled:opacity-60"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-bold text-stone-700 mb-1.5">
                     Default Property Type
                   </label>
                   <select
                     value={newUnitType}
                     onChange={(e) => setNewUnitType(e.target.value as 'Flat' | 'Shop' | 'Office')}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900"
+                    className="w-full px-4 py-3 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-semibold text-stone-900"
                   >
                     <option value="Flat">Flat (Residential)</option>
                     <option value="Shop">Shop (Commercial)</option>
@@ -1002,26 +1098,26 @@ function RealEstateSalesContent() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-bold text-stone-700 mb-1.5">
                     Default Area (Sq.Ft)
                   </label>
                   <input
                     type="number"
                     value={newArea}
                     onChange={(e) => setNewArea(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900"
+                    className="w-full px-4 py-3 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-semibold text-stone-900"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-bold text-stone-700 mb-1.5">
                     Default Unit Price (₹)
                   </label>
                   <input
                     type="number"
                     value={newPrice}
                     onChange={(e) => setNewPrice(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900"
+                    className="w-full px-4 py-3 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-semibold text-stone-900"
                   />
                 </div>
 
@@ -1029,7 +1125,7 @@ function RealEstateSalesContent() {
                   <button
                     type="button"
                     onClick={handleGenerateFloorsAndUnits}
-                    className="w-full px-4 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow cursor-pointer"
+                    className="w-full px-4 py-3 bg-stone-900 hover:bg-stone-800 text-[#faf7f2] font-extrabold text-xs rounded-xl shadow cursor-pointer"
                   >
                     Open Floors &amp; Units ({Number(totalFloorsInput || 0) * Number(unitsPerFloorInput || 0)})
                   </button>
@@ -1037,12 +1133,12 @@ function RealEstateSalesContent() {
               </div>
 
               {draftUnits.length > 0 && (
-                <div className="border border-slate-200 rounded-2xl overflow-hidden">
-                  <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-slate-900">
+                <div className="border border-stone-200 rounded-2xl overflow-hidden">
+                  <div className="px-4 py-3 bg-[#f7f3eb] border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-stone-900">
                       Opened Units Matrix ({draftUnits.length} Units) — Feed / Edit Per Unit Before Saving
                     </span>
-                    <span className="text-[11px] font-bold text-slate-600">
+                    <span className="text-[11px] font-bold text-stone-700">
                       Builder: {draftUnits.filter((d) => d.shareOwner === 'BUILDER').length} • Landowner:{' '}
                       {draftUnits.filter((d) => d.shareOwner === 'LANDOWNER').length}
                     </span>
@@ -1050,7 +1146,7 @@ function RealEstateSalesContent() {
 
                   <div className="max-h-96 overflow-y-auto overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
-                      <thead className="sticky top-0 bg-slate-100 text-slate-600 uppercase border-b border-slate-200">
+                      <thead className="sticky top-0 bg-[#faf7f2] text-stone-600 uppercase border-b border-stone-200">
                         <tr>
                           <th className="py-2.5 px-3">Floor</th>
                           <th className="py-2.5 px-3">Unit No</th>
@@ -1060,16 +1156,16 @@ function RealEstateSalesContent() {
                           <th className="py-2.5 px-3">Price (₹)</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-stone-200">
                         {draftUnits.map((u) => (
-                          <tr key={u.key} className="hover:bg-slate-50">
-                            <td className="py-2 px-3 font-semibold text-slate-700">{u.floorLabel}</td>
+                          <tr key={u.key} className="hover:bg-[#faf7f2]">
+                            <td className="py-2 px-3 font-semibold text-stone-800">{u.floorLabel}</td>
                             <td className="py-2 px-3">
                               <input
                                 type="text"
                                 value={u.unitNumber}
                                 onChange={(e) => updateDraftUnit(u.key, { unitNumber: e.target.value })}
-                                className="w-24 px-2 py-1 border border-slate-300 rounded font-bold text-slate-900"
+                                className="w-24 px-2 py-1 border border-stone-300 rounded font-bold text-stone-900"
                               />
                             </td>
                             <td className="py-2 px-3">
@@ -1080,7 +1176,7 @@ function RealEstateSalesContent() {
                                 }
                                 className={`px-2 py-1 border rounded font-bold ${
                                   u.shareOwner === 'LANDOWNER'
-                                    ? 'bg-sky-50 border-sky-300 text-sky-800'
+                                    ? 'bg-sky-50 border-sky-300 text-sky-900'
                                     : 'bg-amber-50 border-amber-300 text-amber-900'
                                 }`}
                               >
@@ -1096,7 +1192,7 @@ function RealEstateSalesContent() {
                                     unitType: e.target.value as 'Flat' | 'Shop' | 'Office',
                                   })
                                 }
-                                className="px-2 py-1 border border-slate-300 rounded font-semibold text-slate-800"
+                                className="px-2 py-1 border border-stone-300 rounded font-semibold text-stone-800"
                               >
                                 <option value="Flat">Flat (Residential)</option>
                                 <option value="Shop">Shop (Commercial)</option>
@@ -1110,7 +1206,7 @@ function RealEstateSalesContent() {
                                 onChange={(e) =>
                                   updateDraftUnit(u.key, { areaSqft: Number(e.target.value || 0) })
                                 }
-                                className="w-24 px-2 py-1 border border-slate-300 rounded text-slate-800"
+                                className="w-24 px-2 py-1 border border-stone-300 rounded text-stone-800"
                               />
                             </td>
                             <td className="py-2 px-3">
@@ -1120,7 +1216,7 @@ function RealEstateSalesContent() {
                                 onChange={(e) =>
                                   updateDraftUnit(u.key, { totalPrice: Number(e.target.value || 0) })
                                 }
-                                className="w-32 px-2 py-1 border border-slate-300 rounded font-bold text-slate-900"
+                                className="w-32 px-2 py-1 border border-stone-300 rounded font-bold text-stone-900"
                               />
                             </td>
                           </tr>
@@ -1135,14 +1231,14 @@ function RealEstateSalesContent() {
                 <button
                   type="button"
                   onClick={() => router.push('/sales?view=inventory')}
-                  className="px-4 py-2.5 bg-slate-100 text-slate-700 font-bold text-xs rounded-xl hover:bg-slate-200 cursor-pointer"
+                  className="px-4 py-2.5 bg-[#f4efe6] text-stone-800 border border-stone-300 font-bold text-xs rounded-xl hover:bg-stone-200 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingNewUnit}
-                  className="inline-flex items-center gap-2 px-6 py-3 bg-blue-800 hover:bg-blue-900 text-white font-bold text-xs rounded-xl shadow cursor-pointer"
+                  className="inline-flex items-center gap-2 px-6 py-3 bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs rounded-xl shadow-[0_3px_0_#92400e] cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   {savingNewUnit
@@ -1156,24 +1252,24 @@ function RealEstateSalesContent() {
 
         {activeView === 'receipts' && (
           <div className="space-y-6">
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
-              <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
+            <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8] space-y-4">
+              <div className="border-b border-stone-200 pb-3 flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
+                  <h2 className="text-base font-extrabold text-stone-900">
                     Issue New Customer Payment Receipt
                   </h2>
-                  <p className="text-xs text-slate-500">
-                    Recording a receipt automatically updates the unit&apos;s paid balance.
+                  <p className="text-xs text-stone-600">
+                    Recording a receipt automatically updates the unit&apos;s paid &amp; balance amount.
                   </p>
                 </div>
-                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
+                <span className="text-xs font-extrabold text-emerald-800 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
                   Total Collected: {formatINR(stats.totalCollected)}
                 </span>
               </div>
 
               <form onSubmit={handleRecordReceipt} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Unit No *</label>
+                  <label className="block text-[11px] font-bold text-stone-700 mb-1">Unit No *</label>
                   <select
                     value={recUnitNo}
                     onChange={(e) => {
@@ -1181,34 +1277,34 @@ function RealEstateSalesContent() {
                       const found = projectUnits.find((u) => u.unit_number === e.target.value);
                       if (found?.customer_name) setRecCustomerName(found.customer_name);
                     }}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900"
+                    className="w-full px-3 py-2.5 bg-[#fdfbf7] border border-stone-300 rounded-xl text-xs font-bold text-stone-900"
                   >
                     {projectUnits.map((u) => (
                       <option key={u.id} value={u.unit_number}>
-                        {u.unit_number} ({u.unit_type} • {(u.share_owner || 'BUILDER')})
+                        {u.unit_number} ({u.unit_type} • {u.share_owner || 'BUILDER'})
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Customer Name *</label>
+                  <label className="block text-[11px] font-bold text-stone-700 mb-1">Customer Name *</label>
                   <input
                     type="text"
                     required
                     placeholder="Client Name"
                     value={recCustomerName}
                     onChange={(e) => setRecCustomerName(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900"
+                    className="w-full px-3 py-2.5 bg-[#fdfbf7] border border-stone-300 rounded-xl text-xs font-semibold text-stone-900"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Payment Mode</label>
+                  <label className="block text-[11px] font-bold text-stone-700 mb-1">Payment Mode</label>
                   <select
                     value={recPaymentMode}
                     onChange={(e) => setRecPaymentMode(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900"
+                    className="w-full px-3 py-2.5 bg-[#fdfbf7] border border-stone-300 rounded-xl text-xs font-semibold text-stone-900"
                   >
                     <option value="NEFT / RTGS">NEFT / RTGS</option>
                     <option value="Cheque">Cheque</option>
@@ -1218,25 +1314,25 @@ function RealEstateSalesContent() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">UTR / Cheque No</label>
+                  <label className="block text-[11px] font-bold text-stone-700 mb-1">UTR / Cheque No</label>
                   <input
                     type="text"
                     placeholder="Optional Ref"
                     value={recRefNo}
                     onChange={(e) => setRecRefNo(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900"
+                    className="w-full px-3 py-2.5 bg-[#fdfbf7] border border-stone-300 rounded-xl text-xs font-semibold text-stone-900"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Amount (₹) *</label>
+                  <label className="block text-[11px] font-bold text-stone-700 mb-1">Amount (₹) *</label>
                   <input
                     type="number"
                     required
                     placeholder="500000"
                     value={recAmount}
                     onChange={(e) => setRecAmount(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900"
+                    className="w-full px-3 py-2.5 bg-[#fdfbf7] border border-stone-300 rounded-xl text-xs font-bold text-stone-900"
                   />
                 </div>
 
@@ -1244,7 +1340,7 @@ function RealEstateSalesContent() {
                   <button
                     type="submit"
                     disabled={savingReceipt}
-                    className="w-full px-4 py-2.5 bg-blue-800 hover:bg-blue-900 text-white font-bold text-xs rounded-xl shadow cursor-pointer"
+                    className="w-full px-4 py-2.5 bg-stone-900 hover:bg-stone-800 text-[#faf7f2] font-extrabold text-xs rounded-xl shadow cursor-pointer"
                   >
                     {savingReceipt ? 'Saving...' : '+ Generate Receipt'}
                   </button>
@@ -1252,14 +1348,14 @@ function RealEstateSalesContent() {
               </form>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-              <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                <h3 className="text-sm font-extrabold text-slate-900">
+            <div className="bg-white border border-stone-200 rounded-2xl shadow-[0_4px_0_#e7e2d8] overflow-hidden">
+              <div className="px-6 py-4 bg-[#f7f3eb] border-b border-stone-200 flex items-center justify-between">
+                <h3 className="text-sm font-extrabold text-stone-900">
                   Recorded Payment Receipts ({selectedProject || 'No Project'})
                 </h3>
                 <button
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-stone-300 rounded-xl text-xs font-bold text-stone-800 hover:bg-stone-100 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Print Register
@@ -1269,7 +1365,7 @@ function RealEstateSalesContent() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider border-b border-slate-200">
+                    <tr className="bg-[#faf7f2] text-stone-600 font-extrabold uppercase tracking-wider border-b border-stone-200">
                       <th className="py-3.5 px-5">Receipt No</th>
                       <th className="py-3.5 px-5">Date</th>
                       <th className="py-3.5 px-5">Unit No</th>
@@ -1278,25 +1374,25 @@ function RealEstateSalesContent() {
                       <th className="py-3.5 px-5 text-right">Amount Received</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-stone-200">
                     {projectReceipts.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-12 text-center text-slate-500">
+                        <td colSpan={6} className="py-12 text-center text-stone-500">
                           No receipts recorded yet.
                         </td>
                       </tr>
                     ) : (
                       projectReceipts.map((r) => (
-                        <tr key={r.id} className="hover:bg-slate-50/80">
-                          <td className="py-3.5 px-5 font-mono font-bold text-blue-700">{r.receipt_no}</td>
-                          <td className="py-3.5 px-5 text-slate-600">{r.receipt_date}</td>
+                        <tr key={r.id} className="hover:bg-[#faf7f2]">
+                          <td className="py-3.5 px-5 font-mono font-bold text-amber-800">{r.receipt_no}</td>
+                          <td className="py-3.5 px-5 text-stone-600">{r.receipt_date}</td>
                           <td className="py-3.5 px-5">
-                            <span className="px-2.5 py-1 rounded-md bg-slate-100 font-bold text-slate-800">
+                            <span className="px-2.5 py-1 rounded-md bg-stone-100 font-bold text-stone-900">
                               {r.unit_number}
                             </span>
                           </td>
-                          <td className="py-3.5 px-5 font-bold text-slate-900">{r.customer_name}</td>
-                          <td className="py-3.5 px-5 text-slate-600">
+                          <td className="py-3.5 px-5 font-bold text-stone-900">{r.customer_name}</td>
+                          <td className="py-3.5 px-5 text-stone-600">
                             {r.payment_mode} {r.transaction_ref ? `• ${r.transaction_ref}` : ''}
                           </td>
                           <td className="py-3.5 px-5 text-right font-extrabold text-emerald-700">
@@ -1314,21 +1410,21 @@ function RealEstateSalesContent() {
       </div>
 
       {activeUnit && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-stone-200 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between border-b border-stone-200 pb-3">
               <div>
-                <span className="text-[11px] font-bold text-blue-700 uppercase tracking-wider">
+                <span className="text-[11px] font-extrabold text-amber-700 uppercase tracking-wider">
                   {activeUnit.project_name} • {activeUnit.floor_no} •{' '}
-                  {(activeUnit.share_owner || 'BUILDER')} SHARE
+                  {(activeUnit.share_owner || 'BUILDER').toUpperCase()} SHARE
                 </span>
-                <h3 className="text-lg font-extrabold text-slate-900">
+                <h3 className="text-lg font-extrabold text-stone-900">
                   Unit {activeUnit.unit_number} ({activeUnit.unit_type})
                 </h3>
               </div>
               <button
                 onClick={() => setActiveUnit(null)}
-                className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer"
+                className="p-1.5 rounded-lg bg-stone-100 text-stone-600 hover:bg-stone-200 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1336,7 +1432,7 @@ function RealEstateSalesContent() {
 
             <form onSubmit={handleSaveBooking} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-stone-700 mb-1">
                   Customer Full Name *
                 </label>
                 <input
@@ -1344,12 +1440,12 @@ function RealEstateSalesContent() {
                   required
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900"
+                  className="w-full px-3.5 py-2.5 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-semibold text-stone-900"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-stone-700 mb-1">
                   Customer Mobile Number *
                 </label>
                 <input
@@ -1357,31 +1453,31 @@ function RealEstateSalesContent() {
                   required
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900"
+                  className="w-full px-3.5 py-2.5 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-semibold text-stone-900"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-stone-700 mb-1">
                     Amount Paid (₹)
                   </label>
                   <input
                     type="number"
                     value={amountReceived}
                     onChange={(e) => setAmountReceived(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900"
+                    className="w-full px-3.5 py-2.5 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-semibold text-stone-900"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-stone-700 mb-1">
                     Booking Date
                   </label>
                   <input
                     type="date"
                     value={bookingDate}
                     onChange={(e) => setBookingDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900"
+                    className="w-full px-3.5 py-2.5 bg-[#fdfbf7] border border-stone-300 rounded-xl text-sm font-semibold text-stone-900"
                   />
                 </div>
               </div>
@@ -1399,7 +1495,7 @@ function RealEstateSalesContent() {
                 <button
                   type="submit"
                   disabled={savingBooking}
-                  className="ml-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow cursor-pointer"
+                  className="ml-auto px-5 py-2.5 bg-stone-900 hover:bg-stone-800 text-[#faf7f2] font-extrabold text-xs rounded-xl shadow cursor-pointer"
                 >
                   {savingBooking ? 'Saving...' : 'Save Booking'}
                 </button>
@@ -1414,7 +1510,7 @@ function RealEstateSalesContent() {
 
 export default function RealEstateSalesPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading Real Estate Module...</div>}>
+    <Suspense fallback={<div className="p-8 text-sm text-stone-500">Loading Real Estate Module...</div>}>
       <RealEstateSalesContent />
     </Suspense>
   );
