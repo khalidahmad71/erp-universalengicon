@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createClient } from '@supabase/supabase-js';
 
 type ErpRole =
   | 'SITE_ENGINEER'
@@ -11,6 +12,8 @@ type ErpRole =
   | 'HR_ADMIN'
   | 'MANAGING_DIRECTOR';
 
+type OnboardingStage = 'HR_DRAFT' | 'DEPT_HEAD_REVIEW' | 'IT_PROVISIONED';
+
 interface StaffMember {
   id: string;
   empCode: string;
@@ -20,6 +23,7 @@ interface StaffMember {
   assignedSite: string;
   companyEmail: string;
   role: ErpRole;
+  stage: OnboardingStage;
   advanceBalance: number;
 }
 
@@ -63,6 +67,13 @@ const ROLE_MODULES: Record<ErpRole, string[]> = {
   MANAGING_DIRECTOR: ['All ERP Modules'],
 };
 
+function getSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return null;
+  return createClient(url, key);
+}
+
 function formatINR(val: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -71,7 +82,9 @@ function formatINR(val: number): string {
   }).format(Number.isFinite(val) ? val : 0);
 }
 
-export default function HrPage() {
+export default function HrCompletePage() {
+  const supabase = useMemo(() => getSupabase(), []);
+
   const [staffList, setStaffList] = useState<StaffMember[]>([
     {
       id: 'st-101',
@@ -82,6 +95,7 @@ export default function HrPage() {
       assignedSite: 'Sahar Apartment (Patna)',
       companyEmail: 'rahul.verma@universalengicon.com',
       role: 'SITE_ENGINEER',
+      stage: 'IT_PROVISIONED',
       advanceBalance: 15000,
     },
     {
@@ -93,6 +107,7 @@ export default function HrPage() {
       assignedSite: 'Kolkata Residential Site',
       companyEmail: 'ananya.sen@universalengicon.com',
       role: 'SITE_ENGINEER',
+      stage: 'DEPT_HEAD_REVIEW',
       advanceBalance: 10000,
     },
     {
@@ -104,14 +119,15 @@ export default function HrPage() {
       assignedSite: 'Patna HQ',
       companyEmail: 'vikram.singh@universalengicon.com',
       role: 'PURCHASE_OFFICER',
+      stage: 'HR_DRAFT',
       advanceBalance: 5000,
     },
   ]);
 
   const [selectedStaffId, setSelectedStaffId] = useState<string>('st-101');
-  const [statusNote, setStatusNote] = useState<string>('');
+  const [statusBanner, setStatusBanner] = useState<string>('');
 
-  // Onboarding Form State (HR -> Dept Head -> IT)
+  // 1. Staff Onboarding State
   const [newName, setNewName] = useState('');
   const [newDept, setNewDept] = useState('Engineering');
   const [newSite, setNewSite] = useState('Sahar Apartment (Patna)');
@@ -119,20 +135,30 @@ export default function HrPage() {
   const [companyEmail, setCompanyEmail] = useState('rahul.verma@universalengicon.com');
   const [role, setRole] = useState<ErpRole>('SITE_ENGINEER');
 
-  // Payroll Form State
+  // 2. Corporate Payroll State
   const [payMonth, setPayMonth] = useState('2026-11');
   const [basic, setBasic] = useState('25000');
   const [hra, setHra] = useState('10000');
   const [siteAllow, setSiteAllow] = useState('5000');
   const [pfEsic, setPfEsic] = useState('3000');
   const [advDeduction, setAdvDeduction] = useState('5000');
-  const [payrollRows, setPayrollRows] = useState<PayrollRow[]>([]);
+  const [payrollRows, setPayrollRows] = useState<PayrollRow[]>([
+    {
+      id: 'pay-1',
+      month: '2026-10',
+      staffName: 'Rahul Verma',
+      gross: 40000,
+      pfEsic: 3000,
+      advanceDeducted: 5000,
+      netPayable: 32000,
+    },
+  ]);
 
-  // Advance Ledger Form State
+  // 3. Salary Advance Ledger State
   const [advType, setAdvType] = useState<'ISSUED' | 'RECOVERED'>('ISSUED');
   const [advAmount, setAdvAmount] = useState('10000');
   const [advDate, setAdvDate] = useState('2026-11-29');
-  const [advRemarks, setAdvRemarks] = useState('Site advance');
+  const [advRemarks, setAdvRemarks] = useState('Site mobilization advance');
   const [advanceRows, setAdvanceRows] = useState<AdvanceRow[]>([
     {
       id: 'adv-1',
@@ -144,7 +170,7 @@ export default function HrPage() {
     },
   ]);
 
-  // Labour Muster Form State
+  // 4. Contractor Labour Muster Roll State
   const [contractor, setContractor] = useState('Apex Civil & Infra Works');
   const [musterSite, setMusterSite] = useState('Sahar Apartment (Patna)');
   const [trade, setTrade] = useState('Mason (Rajmistri)');
@@ -169,6 +195,43 @@ export default function HrPage() {
     [staffList, selectedStaffId]
   );
 
+  // Sync from Supabase if tables exist
+  useEffect(() => {
+    let mounted = true;
+    async function syncFromDb() {
+      if (!supabase) return;
+      try {
+        const { data: empData } = await supabase
+          .from('employees')
+          .select('id, emp_code, full_name, department, designation, assigned_site, company_email, erp_role, onboarding_stage, advance_balance');
+        if (empData && empData.length > 0 && mounted) {
+          const mapped: StaffMember[] = empData.map((r: any) => ({
+            id: String(r.id),
+            empCode: String(r.emp_code || 'UE-EMP'),
+            fullName: String(r.full_name || 'Staff'),
+            department: String(r.department || 'Engineering'),
+            designation: String(r.designation || 'Site Engineer'),
+            assignedSite: String(r.assigned_site || 'Patna HQ'),
+            companyEmail: String(r.company_email || 'pending@universalengicon.com'),
+            role: (r.erp_role || 'SITE_ENGINEER') as ErpRole,
+            stage: (r.onboarding_stage || 'IT_PROVISIONED') as OnboardingStage,
+            advanceBalance: Number(r.advance_balance || 0),
+          }));
+          setStaffList(mapped);
+          setSelectedStaffId((prev) =>
+            mapped.some((x) => x.id === prev) ? prev : mapped[0].id
+          );
+        }
+      } catch {
+        // Fallback state stays active
+      }
+    }
+    syncFromDb();
+    return () => {
+      mounted = false;
+    };
+  }, [supabase]);
+
   function onSelectStaff(id: string) {
     setSelectedStaffId(id);
     const found = staffList.find((s) => s.id === id);
@@ -181,7 +244,7 @@ export default function HrPage() {
     }
   }
 
-  function handleHrCreate(e: React.FormEvent) {
+  async function handleHrCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!newName.trim()) return;
     const item: StaffMember = {
@@ -193,17 +256,49 @@ export default function HrPage() {
       assignedSite: newSite,
       companyEmail: 'pending@universalengicon.com',
       role: 'SITE_ENGINEER',
+      stage: 'DEPT_HEAD_REVIEW',
       advanceBalance: 0,
     };
+
+    if (supabase) {
+      const { data } = await supabase
+        .from('employees')
+        .insert({
+          emp_code: item.empCode,
+          full_name: item.fullName,
+          department: item.department,
+          assigned_site: item.assignedSite,
+          onboarding_stage: 'DEPT_HEAD_REVIEW',
+          erp_role: 'SITE_ENGINEER',
+        })
+        .select('id')
+        .single();
+      if (data?.id) item.id = String(data.id);
+    }
+
     setStaffList((prev) => [...prev, item]);
     setSelectedStaffId(item.id);
     setNewName('');
-    setStatusNote(`HR added ${item.fullName} (${item.empCode}) for Dept Head.`);
+    setStatusBanner(`HR added ${item.fullName} (${item.empCode}) for Dept Head review.`);
   }
 
-  function handleHodAndItSave(e: React.FormEvent) {
+  async function handleHodAndItSave(e: React.FormEvent) {
     e.preventDefault();
     if (!activeStaff) return;
+
+    if (supabase && !activeStaff.id.startsWith('st-')) {
+      await supabase
+        .from('employees')
+        .update({
+          designation: designation.trim() || activeStaff.designation,
+          assigned_site: newSite,
+          company_email: companyEmail.trim() || activeStaff.companyEmail,
+          erp_role: role,
+          onboarding_stage: 'IT_PROVISIONED',
+        })
+        .eq('id', activeStaff.id);
+    }
+
     setStaffList((prev) =>
       prev.map((s) =>
         s.id === activeStaff.id
@@ -213,16 +308,17 @@ export default function HrPage() {
               assignedSite: newSite,
               companyEmail: companyEmail.trim() || s.companyEmail,
               role,
+              stage: 'IT_PROVISIONED',
             }
           : s
       )
     );
-    setStatusNote(
-      `Updated profile, email & role (${role}) for ${activeStaff.fullName}.`
+    setStatusBanner(
+      `Updated Designation, Company Email & Role (${role}) for ${activeStaff.fullName}.`
     );
   }
 
-  function handleRunPayroll(e: React.FormEvent) {
+  async function handleRunPayroll(e: React.FormEvent) {
     e.preventDefault();
     if (!activeStaff) return;
     const gross =
@@ -234,6 +330,19 @@ export default function HrPage() {
     );
     const net = Math.max(gross - ded - advUsed, 0);
     const remAdv = Math.max(activeStaff.advanceBalance - advUsed, 0);
+
+    if (supabase && !activeStaff.id.startsWith('st-')) {
+      await supabase.rpc('process_employee_payroll', {
+        p_employee_id: activeStaff.id,
+        p_pay_month: payMonth,
+        p_basic_salary: Number(basic) || 0,
+        p_hra: Number(hra) || 0,
+        p_site_allowance: Number(siteAllow) || 0,
+        p_pf_deduction: ded,
+        p_esic_deduction: 0,
+        p_requested_advance_deduction: advUsed,
+      });
+    }
 
     setPayrollRows((prev) => [
       {
@@ -268,12 +377,14 @@ export default function HrPage() {
       )
     );
     setAdvDeduction(String(Math.min(remAdv, 5000)));
-    setStatusNote(
-      `Payroll generated for ${activeStaff.fullName}: Net ${formatINR(net)}.`
+    setStatusBanner(
+      `Payroll generated for ${activeStaff.fullName}: Net Payable ${formatINR(
+        net
+      )}, Remaining Advance ${formatINR(remAdv)}.`
     );
   }
 
-  function handleAdvanceSubmit(e: React.FormEvent) {
+  async function handleAdvanceSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!activeStaff) return;
     const amt = Math.max(Number(advAmount) || 0, 0);
@@ -285,6 +396,20 @@ export default function HrPage() {
       advType === 'ISSUED'
         ? activeStaff.advanceBalance + actualAmt
         : Math.max(activeStaff.advanceBalance - actualAmt, 0);
+
+    if (supabase && !activeStaff.id.startsWith('st-')) {
+      await supabase.from('employee_salary_advances').insert({
+        employee_id: activeStaff.id,
+        entry_type: advType === 'ISSUED' ? 'ADVANCE_ISSUED' : 'RECOVERY_DEDUCTION',
+        entry_date: advDate,
+        amount: actualAmt,
+        remarks: advRemarks.trim() || advType,
+      });
+      await supabase
+        .from('employees')
+        .update({ advance_balance: nextBal })
+        .eq('id', activeStaff.id);
+    }
 
     setAdvanceRows((prev) => [
       {
@@ -303,16 +428,32 @@ export default function HrPage() {
         s.id === activeStaff.id ? { ...s, advanceBalance: nextBal } : s
       )
     );
-    setStatusNote(
-      `Advance ${advType} (${formatINR(actualAmt)}) updated for ${activeStaff.fullName}.`
+    setStatusBanner(
+      `Advance ${advType} (${formatINR(actualAmt)}) saved for ${
+        activeStaff.fullName
+      }. Pending Balance: ${formatINR(nextBal)}.`
     );
   }
 
-  function handleMusterSubmit(e: React.FormEvent) {
+  async function handleMusterSubmit(e: React.FormEvent) {
     e.preventDefault();
     const w = Math.max(Number(workers) || 1, 1);
     const r = Math.max(Number(rate) || 0, 0);
     const total = w * r;
+
+    if (supabase) {
+      await supabase.from('site_labour_muster').insert({
+        muster_date: musterDate,
+        site_name: musterSite.trim() || 'Patna Site',
+        contractor_name: contractor.trim() || 'Site Contractor',
+        skill_category: 'SKILLED',
+        trade_role: trade.trim() || 'Labour',
+        headcount: w,
+        daily_wage_rate: r,
+        total_wage_payable: total,
+      });
+    }
+
     setMusterRows((prev) => [
       {
         id: `mst-${Date.now()}`,
@@ -326,7 +467,7 @@ export default function HrPage() {
       },
       ...prev,
     ]);
-    setStatusNote(`Muster logged: ${w} ${trade} (${formatINR(total)}).`);
+    setStatusBanner(`Muster added: ${w} ${trade} (${formatINR(total)}).`);
   }
 
   const grossPreview =
@@ -337,28 +478,83 @@ export default function HrPage() {
   );
   const netPreview = Math.max(grossPreview - (Number(pfEsic) || 0) - advPreview, 0);
 
+  const cardStyle: React.CSSProperties = {
+    backgroundColor: '#ffffff',
+    border: '1px solid #d6d3d1',
+    borderRadius: '14px',
+    padding: '20px',
+    boxShadow: '0 2px 10px rgba(0,0,0,0.04)',
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    padding: '9px 12px',
+    border: '1px solid #cbd5e1',
+    borderRadius: '8px',
+    fontSize: '14px',
+    backgroundColor: '#ffffff',
+    color: '#0f172a',
+  };
+
+  const btnPrimary: React.CSSProperties = {
+    padding: '10px 16px',
+    borderRadius: '8px',
+    border: 'none',
+    backgroundColor: '#0f172a',
+    color: '#ffffff',
+    fontWeight: 600,
+    fontSize: '13px',
+    cursor: 'pointer',
+  };
+
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-slate-900 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header with Single Clean Staff Dropdown */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: '#FAF8F5',
+        color: '#0f172a',
+        padding: '24px',
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+      }}
+    >
+      <div style={{ maxWidth: '1280px', margin: '0 auto', display: 'grid', gap: '20px' }}>
+        {/* HEADER & EMPLOYEE DROPDOWN */}
+        <div
+          style={{
+            ...cardStyle,
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '16px',
+          }}
+        >
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-amber-700">
-              UNIVERSAL ENGICON PVT LTD • HR MODULE
-            </p>
-            <h1 className="text-2xl font-bold">
-              Staff Onboarding, Payroll, Advance &amp; Labour Muster
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#b45309', letterSpacing: '0.06em' }}>
+              UNIVERSAL ENGICON PVT LTD • HR &amp; PAYROLL MODULE
+            </div>
+            <h1 style={{ fontSize: '22px', fontWeight: 800, margin: '4px 0 0 0' }}>
+              Staff Onboarding, Corporate Payroll, Salary Advance &amp; Labour Muster
             </h1>
           </div>
 
-          <div className="w-full lg:w-96">
-            <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">
-              Employee (Dropdown)
+          <div style={{ minWidth: '300px' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '11px',
+                fontWeight: 700,
+                color: '#475569',
+                marginBottom: '4px',
+                textTransform: 'uppercase',
+              }}
+            >
+              Select Employee (Dropdown)
             </label>
             <select
               value={selectedStaffId}
               onChange={(e) => onSelectStaff(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-[#FAF8F5] px-3 py-2 text-sm font-semibold"
+              style={{ ...inputStyle, backgroundColor: '#FAF8F5', fontWeight: 600 }}
             >
               {staffList.map((st) => (
                 <option key={st.id} value={st.id}>
@@ -369,87 +565,125 @@ export default function HrPage() {
           </div>
         </div>
 
-        {statusNote && (
-          <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900">
-            {statusNote}
+        {statusBanner && (
+          <div
+            style={{
+              backgroundColor: '#ecfdf5',
+              border: '1px solid #6ee7b7',
+              color: '#065f46',
+              padding: '12px 16px',
+              borderRadius: '10px',
+              fontSize: '14px',
+              fontWeight: 600,
+            }}
+          >
+            {statusBanner}
           </div>
         )}
 
-        {/* 1. STAFF ONBOARDING & ACCESS */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold">1. Staff Onboarding &amp; Role Access</h2>
-            <span className="text-xs font-semibold text-slate-600">
+        {/* 1. STAFF ONBOARDING & ROLE ACCESS */}
+        <div style={cardStyle}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '14px',
+              gap: '8px',
+            }}
+          >
+            <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
+              1. Staff Onboarding &amp; Role Access ({activeStaff?.fullName})
+            </h2>
+            <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
               Allowed: {(ROLE_MODULES[activeStaff?.role || 'SITE_ENGINEER'] || []).join(' • ')}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+              gap: '16px',
+            }}
+          >
             <form
               onSubmit={handleHrCreate}
-              className="border border-slate-200 rounded-lg p-4 space-y-2.5 bg-[#FAF8F5]/50"
+              style={{
+                backgroundColor: '#FAF8F5',
+                border: '1px solid #e7e5e4',
+                borderRadius: '10px',
+                padding: '14px',
+                display: 'grid',
+                gap: '10px',
+              }}
             >
-              <div className="text-xs font-bold uppercase text-amber-800">
-                HR New Staff Entry
+              <div style={{ fontSize: '12px', fontWeight: 700, color: '#92400e' }}>
+                STEP A: HR NEW STAFF ENTRY
               </div>
               <input
                 type="text"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="New Staff Full Name *"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                style={inputStyle}
               />
-              <div className="grid grid-cols-2 gap-2">
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                 <input
                   type="text"
                   value={newDept}
                   onChange={(e) => setNewDept(e.target.value)}
                   placeholder="Department"
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  style={inputStyle}
                 />
                 <input
                   type="text"
                   value={newSite}
                   onChange={(e) => setNewSite(e.target.value)}
                   placeholder="Site"
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  style={inputStyle}
                 />
               </div>
-              <button
-                type="submit"
-                className="w-full rounded-lg bg-slate-900 text-white text-xs font-semibold py-2"
-              >
+              <button type="submit" style={btnPrimary}>
                 Add Staff to HR
               </button>
             </form>
 
             <form
               onSubmit={handleHodAndItSave}
-              className="border border-slate-200 rounded-lg p-4 space-y-2.5 bg-[#FAF8F5]/50"
+              style={{
+                backgroundColor: '#FAF8F5',
+                border: '1px solid #e7e5e4',
+                borderRadius: '10px',
+                padding: '14px',
+                display: 'grid',
+                gap: '10px',
+              }}
             >
-              <div className="text-xs font-bold uppercase text-blue-800">
-                Dept Head &amp; IT Access ({activeStaff?.fullName})
+              <div style={{ fontSize: '12px', fontWeight: 700, color: '#1d4ed8' }}>
+                STEP B &amp; C: DEPT HEAD &amp; IT ACCESS ({activeStaff?.fullName})
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                 <input
                   type="text"
                   value={designation}
                   onChange={(e) => setDesignation(e.target.value)}
                   placeholder="Designation"
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  style={inputStyle}
                 />
                 <input
                   type="email"
                   value={companyEmail}
                   onChange={(e) => setCompanyEmail(e.target.value)}
                   placeholder="Company Email"
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  style={inputStyle}
                 />
               </div>
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value as ErpRole)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                style={inputStyle}
               >
                 <option value="SITE_ENGINEER">SITE_ENGINEER (Restricted)</option>
                 <option value="PURCHASE_OFFICER">PURCHASE_OFFICER (Up to ₹20k)</option>
@@ -459,25 +693,31 @@ export default function HrPage() {
                 <option value="HR_ADMIN">HR_ADMIN</option>
                 <option value="MANAGING_DIRECTOR">MANAGING_DIRECTOR</option>
               </select>
-              <button
-                type="submit"
-                className="w-full rounded-lg bg-blue-700 text-white text-xs font-semibold py-2"
-              >
-                Save Designation &amp; Role
+              <button type="submit" style={{ ...btnPrimary, backgroundColor: '#1d4ed8' }}>
+                Save Designation, Email &amp; Role
               </button>
             </form>
           </div>
         </div>
 
         {/* 2. CORPORATE PAYROLL */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold">
+        <div style={cardStyle}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '14px',
+              gap: '8px',
+            }}
+          >
+            <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
               2. Corporate Payroll ({activeStaff?.fullName})
             </h2>
-            <div className="text-sm font-bold text-emerald-800">
-              Net Payable: {formatINR(netPreview)} | Advance Balance:{' '}
-              <span className="text-rose-700">
+            <div style={{ fontSize: '14px', fontWeight: 700, color: '#065f46' }}>
+              Net Payable: {formatINR(netPreview)} | Pending Advance:{' '}
+              <span style={{ color: '#be123c' }}>
                 {formatINR(activeStaff?.advanceBalance || 0)}
               </span>
             </div>
@@ -485,162 +725,172 @@ export default function HrPage() {
 
           <form
             onSubmit={handleRunPayroll}
-            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3 items-end"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+              gap: '10px',
+              marginBottom: '14px',
+            }}
           >
             <input
               type="month"
               value={payMonth}
               onChange={(e) => setPayMonth(e.target.value)}
-              className="rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
+              style={inputStyle}
             />
             <input
               type="number"
               value={basic}
               onChange={(e) => setBasic(e.target.value)}
               placeholder="Basic ₹"
-              className="rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
+              style={inputStyle}
             />
             <input
               type="number"
               value={hra}
               onChange={(e) => setHra(e.target.value)}
               placeholder="HRA ₹"
-              className="rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
+              style={inputStyle}
             />
             <input
               type="number"
               value={siteAllow}
               onChange={(e) => setSiteAllow(e.target.value)}
               placeholder="Site Allow ₹"
-              className="rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
+              style={inputStyle}
             />
             <input
               type="number"
               value={pfEsic}
               onChange={(e) => setPfEsic(e.target.value)}
               placeholder="PF/ESIC ₹"
-              className="rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
+              style={inputStyle}
             />
             <input
               type="number"
               value={advDeduction}
               onChange={(e) => setAdvDeduction(e.target.value)}
               placeholder="Advance Ded ₹"
-              className="rounded-lg border border-rose-300 px-2.5 py-2 text-sm"
+              style={{ ...inputStyle, borderColor: '#fda4af' }}
             />
-            <button
-              type="submit"
-              className="rounded-lg bg-slate-900 text-white text-sm font-semibold py-2 px-3"
-            >
+            <button type="submit" style={btnPrimary}>
               Generate Pay
             </button>
           </form>
 
-          {payrollRows.length > 0 && (
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 border-b text-xs uppercase text-slate-600">
-                  <tr>
-                    <th className="py-2 px-3">Month</th>
-                    <th className="py-2 px-3">Staff</th>
-                    <th className="py-2 px-3">Gross</th>
-                    <th className="py-2 px-3">PF/ESIC</th>
-                    <th className="py-2 px-3">Advance Ded.</th>
-                    <th className="py-2 px-3">Net Payable</th>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
+                  <th style={{ padding: '10px' }}>Month</th>
+                  <th style={{ padding: '10px' }}>Staff</th>
+                  <th style={{ padding: '10px' }}>Gross</th>
+                  <th style={{ padding: '10px' }}>PF/ESIC</th>
+                  <th style={{ padding: '10px' }}>Advance Ded.</th>
+                  <th style={{ padding: '10px' }}>Net Payable</th>
+                </tr>
+              </thead>
+              <tbody>
+                {payrollRows.map((p) => (
+                  <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '10px' }}>{p.month}</td>
+                    <td style={{ padding: '10px', fontWeight: 600 }}>{p.staffName}</td>
+                    <td style={{ padding: '10px' }}>{formatINR(p.gross)}</td>
+                    <td style={{ padding: '10px' }}>{formatINR(p.pfEsic)}</td>
+                    <td style={{ padding: '10px', color: '#be123c', fontWeight: 600 }}>
+                      -{formatINR(p.advanceDeducted)}
+                    </td>
+                    <td style={{ padding: '10px', color: '#065f46', fontWeight: 700 }}>
+                      {formatINR(p.netPayable)}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {payrollRows.map((p) => (
-                    <tr key={p.id}>
-                      <td className="py-2 px-3 text-xs">{p.month}</td>
-                      <td className="py-2 px-3 text-xs font-semibold">{p.staffName}</td>
-                      <td className="py-2 px-3 text-xs">{formatINR(p.gross)}</td>
-                      <td className="py-2 px-3 text-xs">{formatINR(p.pfEsic)}</td>
-                      <td className="py-2 px-3 text-xs text-rose-700 font-semibold">
-                        -{formatINR(p.advanceDeducted)}
-                      </td>
-                      <td className="py-2 px-3 font-bold text-emerald-800">
-                        {formatINR(p.netPayable)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {/* 3. SALARY ADVANCE LEDGER */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold">3. Salary Advance Ledger</h2>
-            <span className="text-sm font-bold text-rose-700">
-              Pending Advance ({activeStaff?.fullName}):{' '}
-              {formatINR(activeStaff?.advanceBalance || 0)}
+        <div style={cardStyle}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '14px',
+              gap: '8px',
+            }}
+          >
+            <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
+              3. Salary Advance Ledger ({activeStaff?.fullName})
+            </h2>
+            <span style={{ fontSize: '14px', fontWeight: 700, color: '#be123c' }}>
+              Pending Advance: {formatINR(activeStaff?.advanceBalance || 0)}
             </span>
           </div>
 
           <form
             onSubmit={handleAdvanceSubmit}
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+              gap: '10px',
+              marginBottom: '14px',
+            }}
           >
             <select
               value={advType}
-              onChange={(e) =>
-                setAdvType(e.target.value as 'ISSUED' | 'RECOVERED')
-              }
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+              onChange={(e) => setAdvType(e.target.value as 'ISSUED' | 'RECOVERED')}
+              style={inputStyle}
             >
-              <option value="ISSUED">ISSUED</option>
-              <option value="RECOVERED">RECOVERED</option>
+              <option value="ISSUED">ISSUED (Give Advance)</option>
+              <option value="RECOVERED">RECOVERED (Deduct)</option>
             </select>
             <input
               type="number"
               value={advAmount}
               onChange={(e) => setAdvAmount(e.target.value)}
               placeholder="Amount ₹"
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              style={inputStyle}
             />
             <input
               type="date"
               value={advDate}
               onChange={(e) => setAdvDate(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              style={inputStyle}
             />
             <input
               type="text"
               value={advRemarks}
               onChange={(e) => setAdvRemarks(e.target.value)}
               placeholder="Remarks"
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              style={inputStyle}
             />
-            <button
-              type="submit"
-              className="rounded-lg bg-amber-700 text-white text-sm font-semibold py-2 px-3"
-            >
+            <button type="submit" style={{ ...btnPrimary, backgroundColor: '#b45309' }}>
               Save Advance
             </button>
           </form>
 
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b text-xs uppercase text-slate-600">
-                <tr>
-                  <th className="py-2 px-3">Date</th>
-                  <th className="py-2 px-3">Staff</th>
-                  <th className="py-2 px-3">Type</th>
-                  <th className="py-2 px-3">Remarks</th>
-                  <th className="py-2 px-3">Amount</th>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
+                  <th style={{ padding: '10px' }}>Date</th>
+                  <th style={{ padding: '10px' }}>Staff</th>
+                  <th style={{ padding: '10px' }}>Type</th>
+                  <th style={{ padding: '10px' }}>Remarks</th>
+                  <th style={{ padding: '10px' }}>Amount</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {advanceRows.map((a) => (
-                  <tr key={a.id}>
-                    <td className="py-2 px-3 text-xs">{a.date}</td>
-                    <td className="py-2 px-3 text-xs font-semibold">{a.staffName}</td>
-                    <td className="py-2 px-3 text-xs font-bold">{a.type}</td>
-                    <td className="py-2 px-3 text-xs">{a.remarks}</td>
-                    <td className="py-2 px-3 font-bold">{formatINR(a.amount)}</td>
+                  <tr key={a.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '10px' }}>{a.date}</td>
+                    <td style={{ padding: '10px', fontWeight: 600 }}>{a.staffName}</td>
+                    <td style={{ padding: '10px', fontWeight: 700 }}>{a.type}</td>
+                    <td style={{ padding: '10px' }}>{a.remarks}</td>
+                    <td style={{ padding: '10px', fontWeight: 700 }}>{formatINR(a.amount)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -649,87 +899,89 @@ export default function HrPage() {
         </div>
 
         {/* 4. CONTRACTOR LABOUR MUSTER ROLL */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
-          <h2 className="text-lg font-bold">4. Contractor Labour Muster Roll</h2>
+        <div style={cardStyle}>
+          <h2 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 14px 0' }}>
+            4. Contractor Labour Muster Roll
+          </h2>
 
           <form
             onSubmit={handleMusterSubmit}
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+              gap: '10px',
+              marginBottom: '14px',
+            }}
           >
             <input
               type="text"
               value={contractor}
               onChange={(e) => setContractor(e.target.value)}
               placeholder="Contractor"
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              style={inputStyle}
             />
             <input
               type="text"
               value={musterSite}
               onChange={(e) => setMusterSite(e.target.value)}
               placeholder="Site"
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              style={inputStyle}
             />
             <input
               type="text"
               value={trade}
               onChange={(e) => setTrade(e.target.value)}
-              placeholder="Trade"
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              placeholder="Trade (Mason/Helper)"
+              style={inputStyle}
             />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                value={workers}
-                onChange={(e) => setWorkers(e.target.value)}
-                placeholder="Workers"
-                className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
-              />
-              <input
-                type="number"
-                value={rate}
-                onChange={(e) => setRate(e.target.value)}
-                placeholder="Rate ₹"
-                className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
-              />
-            </div>
+            <input
+              type="number"
+              value={workers}
+              onChange={(e) => setWorkers(e.target.value)}
+              placeholder="Workers"
+              style={inputStyle}
+            />
+            <input
+              type="number"
+              value={rate}
+              onChange={(e) => setRate(e.target.value)}
+              placeholder="Daily Rate ₹"
+              style={inputStyle}
+            />
             <input
               type="date"
               value={musterDate}
               onChange={(e) => setMusterDate(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              style={inputStyle}
             />
-            <button
-              type="submit"
-              className="rounded-lg bg-blue-700 text-white text-sm font-semibold py-2 px-3"
-            >
+            <button type="submit" style={{ ...btnPrimary, backgroundColor: '#1d4ed8' }}>
               Add Muster
             </button>
           </form>
 
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b text-xs uppercase text-slate-600">
-                <tr>
-                  <th className="py-2 px-3">Date</th>
-                  <th className="py-2 px-3">Contractor &amp; Site</th>
-                  <th className="py-2 px-3">Trade</th>
-                  <th className="py-2 px-3">Workers</th>
-                  <th className="py-2 px-3">Rate</th>
-                  <th className="py-2 px-3">Total</th>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
+                  <th style={{ padding: '10px' }}>Date</th>
+                  <th style={{ padding: '10px' }}>Contractor &amp; Site</th>
+                  <th style={{ padding: '10px' }}>Trade</th>
+                  <th style={{ padding: '10px' }}>Workers</th>
+                  <th style={{ padding: '10px' }}>Rate</th>
+                  <th style={{ padding: '10px' }}>Total</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {musterRows.map((m) => (
-                  <tr key={m.id}>
-                    <td className="py-2 px-3 text-xs">{m.date}</td>
-                    <td className="py-2 px-3 text-xs font-medium">
+                  <tr key={m.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '10px' }}>{m.date}</td>
+                    <td style={{ padding: '10px', fontWeight: 600 }}>
                       {m.contractor} ({m.site})
                     </td>
-                    <td className="py-2 px-3 text-xs">{m.trade}</td>
-                    <td className="py-2 px-3 font-bold">{m.workers}</td>
-                    <td className="py-2 px-3 text-xs">{formatINR(m.rate)}</td>
-                    <td className="py-2 px-3 font-bold">{formatINR(m.total)}</td>
+                    <td style={{ padding: '10px' }}>{m.trade}</td>
+                    <td style={{ padding: '10px', fontWeight: 700 }}>{m.workers}</td>
+                    <td style={{ padding: '10px' }}>{formatINR(m.rate)}</td>
+                    <td style={{ padding: '10px', fontWeight: 700 }}>{formatINR(m.total)}</td>
                   </tr>
                 ))}
               </tbody>
