@@ -1,5 +1,5 @@
-﻿'use client';
-
+﻿
+import ProjectMarginRadar from '@/components/ProjectMarginRadar';'use client';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
