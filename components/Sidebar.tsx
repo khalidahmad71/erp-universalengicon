@@ -120,6 +120,7 @@ const NAV_ITEMS: NavItem[] = [
     href: '/hr',
     icon: <Users className="w-4 h-4" />,
     children: [
+      { label: 'Employee Master & Letters', href: '/hr?tab=MASTER', tab: 'MASTER' },
       { label: 'Staff Onboarding & IT', href: '/hr?tab=ONBOARDING', tab: 'ONBOARDING' },
       { label: 'Corporate Payroll', href: '/hr?tab=PAYROLL', tab: 'PAYROLL' },
       { label: 'Salary Advance Ledger', href: '/hr?tab=ADVANCE', tab: 'ADVANCE' },
