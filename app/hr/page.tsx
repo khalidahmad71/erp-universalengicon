@@ -11,8 +11,6 @@ type ErpRole =
   | 'HR_ADMIN'
   | 'MANAGING_DIRECTOR';
 
-type OnboardingStage = 'HR_DRAFT' | 'DEPT_HEAD_REVIEW' | 'IT_PROVISIONED';
-
 interface StaffMember {
   id: string;
   empCode: string;
@@ -22,11 +20,10 @@ interface StaffMember {
   assignedSite: string;
   companyEmail: string;
   role: ErpRole;
-  stage: OnboardingStage;
   advanceBalance: number;
 }
 
-interface PayrollEntry {
+interface PayrollRow {
   id: string;
   month: string;
   staffName: string;
@@ -36,7 +33,7 @@ interface PayrollEntry {
   netPayable: number;
 }
 
-interface AdvanceLogEntry {
+interface AdvanceRow {
   id: string;
   date: string;
   staffName: string;
@@ -45,7 +42,7 @@ interface AdvanceLogEntry {
   remarks: string;
 }
 
-interface MusterEntry {
+interface MusterRow {
   id: string;
   date: string;
   contractor: string;
@@ -56,7 +53,7 @@ interface MusterEntry {
   total: number;
 }
 
-const ROLE_SCOPES: Record<ErpRole, string[]> = {
+const ROLE_MODULES: Record<ErpRole, string[]> = {
   SITE_ENGINEER: ['Material Indents', 'Site Execution', 'Finance Payment Check'],
   PURCHASE_OFFICER: ['Material Indents', 'Vendors', 'PO up to ₹20,000'],
   PURCHASE_MANAGER: ['Material Indents', 'Vendors', 'PO ₹20,000 – ₹5,00,000'],
@@ -74,7 +71,7 @@ function formatINR(val: number): string {
   }).format(Number.isFinite(val) ? val : 0);
 }
 
-export default function HrCompletePage() {
+export default function HrPage() {
   const [staffList, setStaffList] = useState<StaffMember[]>([
     {
       id: 'st-101',
@@ -85,7 +82,6 @@ export default function HrCompletePage() {
       assignedSite: 'Sahar Apartment (Patna)',
       companyEmail: 'rahul.verma@universalengicon.com',
       role: 'SITE_ENGINEER',
-      stage: 'IT_PROVISIONED',
       advanceBalance: 15000,
     },
     {
@@ -95,9 +91,8 @@ export default function HrCompletePage() {
       department: 'Real Estate & Sales',
       designation: 'Project Coordinator',
       assignedSite: 'Kolkata Residential Site',
-      companyEmail: 'pending@universalengicon.com',
+      companyEmail: 'ananya.sen@universalengicon.com',
       role: 'SITE_ENGINEER',
-      stage: 'DEPT_HEAD_REVIEW',
       advanceBalance: 10000,
     },
     {
@@ -107,86 +102,65 @@ export default function HrCompletePage() {
       department: 'Procurement',
       designation: 'Purchase Officer',
       assignedSite: 'Patna HQ',
-      companyEmail: 'pending@universalengicon.com',
+      companyEmail: 'vikram.singh@universalengicon.com',
       role: 'PURCHASE_OFFICER',
-      stage: 'HR_DRAFT',
       advanceBalance: 5000,
     },
   ]);
 
   const [selectedStaffId, setSelectedStaffId] = useState<string>('st-101');
-  const [banner, setBanner] = useState<string>(
-    'Loaded: Staff Onboarding + Corporate Payroll + Salary Advance Ledger + Labour Muster Roll.'
-  );
+  const [statusNote, setStatusNote] = useState<string>('');
 
-  // Onboarding Form States (HR -> Dept Head -> IT)
-  const [newHireName, setNewHireName] = useState('');
-  const [newHireDept, setNewHireDept] = useState('Engineering');
-  const [newHireSite, setNewHireSite] = useState('Sahar Apartment (Patna)');
-  const [hodDesignation, setHodDesignation] = useState('Site Engineer');
-  const [itEmail, setItEmail] = useState('rahul.verma@universalengicon.com');
-  const [itRole, setItRole] = useState<ErpRole>('SITE_ENGINEER');
+  // Onboarding Form State (HR -> Dept Head -> IT)
+  const [newName, setNewName] = useState('');
+  const [newDept, setNewDept] = useState('Engineering');
+  const [newSite, setNewSite] = useState('Sahar Apartment (Patna)');
+  const [designation, setDesignation] = useState('Site Engineer');
+  const [companyEmail, setCompanyEmail] = useState('rahul.verma@universalengicon.com');
+  const [role, setRole] = useState<ErpRole>('SITE_ENGINEER');
 
-  // Corporate Payroll States
+  // Payroll Form State
   const [payMonth, setPayMonth] = useState('2026-11');
-  const [basicPay, setBasicPay] = useState('25000');
-  const [hraPay, setHraPay] = useState('10000');
+  const [basic, setBasic] = useState('25000');
+  const [hra, setHra] = useState('10000');
   const [siteAllow, setSiteAllow] = useState('5000');
   const [pfEsic, setPfEsic] = useState('3000');
-  const [payrollAdvDed, setPayrollAdvDed] = useState('5000');
-  const [payrollHistory, setPayrollHistory] = useState<PayrollEntry[]>([
-    {
-      id: 'pr-1',
-      month: '2026-10',
-      staffName: 'Rahul Verma',
-      gross: 40000,
-      pfEsic: 3000,
-      advanceDeducted: 5000,
-      netPayable: 32000,
-    },
-  ]);
+  const [advDeduction, setAdvDeduction] = useState('5000');
+  const [payrollRows, setPayrollRows] = useState<PayrollRow[]>([]);
 
-  // Salary Advance Ledger States
+  // Advance Ledger Form State
   const [advType, setAdvType] = useState<'ISSUED' | 'RECOVERED'>('ISSUED');
   const [advAmount, setAdvAmount] = useState('10000');
   const [advDate, setAdvDate] = useState('2026-11-29');
-  const [advRemarks, setAdvRemarks] = useState('Site mobilization advance');
-  const [advanceLogs, setAdvanceLogs] = useState<AdvanceLogEntry[]>([
+  const [advRemarks, setAdvRemarks] = useState('Site advance');
+  const [advanceRows, setAdvanceRows] = useState<AdvanceRow[]>([
     {
-      id: 'al-1',
-      date: '2026-10-15',
+      id: 'adv-1',
+      date: '2026-11-01',
       staffName: 'Rahul Verma',
       type: 'ISSUED',
-      amount: 20000,
-      remarks: 'Initial site advance',
-    },
-    {
-      id: 'al-2',
-      date: '2026-10-31',
-      staffName: 'Rahul Verma',
-      type: 'RECOVERED',
-      amount: 5000,
-      remarks: 'Oct 2026 payroll deduction',
+      amount: 15000,
+      remarks: 'Initial site mobilization advance',
     },
   ]);
 
-  // Contractor Labour Muster Roll States
-  const [contractorName, setContractorName] = useState('Apex Civil & Infra Works');
+  // Labour Muster Form State
+  const [contractor, setContractor] = useState('Apex Civil & Infra Works');
   const [musterSite, setMusterSite] = useState('Sahar Apartment (Patna)');
-  const [musterTrade, setMusterTrade] = useState('Mason (Rajmistri)');
-  const [musterWorkers, setMusterWorkers] = useState('14');
-  const [musterRate, setMusterRate] = useState('600');
+  const [trade, setTrade] = useState('Mason (Rajmistri)');
+  const [workers, setWorkers] = useState('12');
+  const [rate, setRate] = useState('600');
   const [musterDate, setMusterDate] = useState('2026-11-29');
-  const [musterEntries, setMusterEntries] = useState<MusterEntry[]>([
+  const [musterRows, setMusterRows] = useState<MusterRow[]>([
     {
-      id: 'ms-1',
+      id: 'mst-1',
       date: '2026-11-29',
       contractor: 'Apex Civil & Infra Works',
       site: 'Sahar Apartment (Patna)',
       trade: 'Mason (Rajmistri)',
-      workers: 14,
+      workers: 12,
       rate: 600,
-      total: 8400,
+      total: 7200,
     },
   ]);
 
@@ -195,41 +169,39 @@ export default function HrCompletePage() {
     [staffList, selectedStaffId]
   );
 
-  function handleSelectStaff(id: string) {
+  function onSelectStaff(id: string) {
     setSelectedStaffId(id);
     const found = staffList.find((s) => s.id === id);
     if (found) {
-      setHodDesignation(found.designation);
-      setItEmail(found.companyEmail);
-      setItRole(found.role);
-      setPayrollAdvDed(String(Math.min(found.advanceBalance, 5000)));
+      setDesignation(found.designation);
+      setCompanyEmail(found.companyEmail);
+      setRole(found.role);
+      setNewSite(found.assignedSite);
+      setAdvDeduction(String(Math.min(found.advanceBalance, 5000)));
     }
   }
 
-  // Step 1: HR Creates New Staff
-  function handleHrAddStaff(e: React.FormEvent) {
+  function handleHrCreate(e: React.FormEvent) {
     e.preventDefault();
-    if (!newHireName.trim()) return;
-    const created: StaffMember = {
+    if (!newName.trim()) return;
+    const item: StaffMember = {
       id: `st-${Date.now()}`,
       empCode: `UE-EMP-${101 + staffList.length}`,
-      fullName: newHireName.trim(),
-      department: newHireDept,
-      designation: 'Pending HOD Assignment',
-      assignedSite: newHireSite,
+      fullName: newName.trim(),
+      department: newDept,
+      designation: 'Pending HOD',
+      assignedSite: newSite,
       companyEmail: 'pending@universalengicon.com',
       role: 'SITE_ENGINEER',
-      stage: 'DEPT_HEAD_REVIEW',
       advanceBalance: 0,
     };
-    setStaffList((prev) => [...prev, created]);
-    setSelectedStaffId(created.id);
-    setNewHireName('');
-    setBanner(`HR added ${created.fullName} (${created.empCode}) → Sent to Dept Head.`);
+    setStaffList((prev) => [...prev, item]);
+    setSelectedStaffId(item.id);
+    setNewName('');
+    setStatusNote(`HR added ${item.fullName} (${item.empCode}) for Dept Head.`);
   }
 
-  // Step 2: Dept Head Assigns Designation & Site
-  function handleDeptHeadAssign(e: React.FormEvent) {
+  function handleHodAndItSave(e: React.FormEvent) {
     e.preventDefault();
     if (!activeStaff) return;
     setStaffList((prev) =>
@@ -237,60 +209,35 @@ export default function HrCompletePage() {
         s.id === activeStaff.id
           ? {
               ...s,
-              designation: hodDesignation.trim() || s.designation,
-              assignedSite: newHireSite,
-              stage: 'IT_PROVISIONED',
+              designation: designation.trim() || s.designation,
+              assignedSite: newSite,
+              companyEmail: companyEmail.trim() || s.companyEmail,
+              role,
             }
           : s
       )
     );
-    setBanner(`Dept Head set "${hodDesignation}" for ${activeStaff.fullName} → Sent to IT.`);
-  }
-
-  // Step 3: IT Sets Company Email & Role Scope
-  function handleItProvision(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeStaff) return;
-    setStaffList((prev) =>
-      prev.map((s) =>
-        s.id === activeStaff.id
-          ? {
-              ...s,
-              companyEmail: itEmail.trim() || s.companyEmail,
-              role: itRole,
-              stage: 'IT_PROVISIONED',
-            }
-          : s
-      )
+    setStatusNote(
+      `Updated profile, email & role (${role}) for ${activeStaff.fullName}.`
     );
-    setBanner(`IT activated ${itEmail} with role ${itRole} for ${activeStaff.fullName}.`);
   }
 
-  // Corporate Payroll Generation
-  const grossPreview =
-    (Number(basicPay) || 0) + (Number(hraPay) || 0) + (Number(siteAllow) || 0);
-  const advDedPreview = Math.min(
-    Math.max(Number(payrollAdvDed) || 0, 0),
-    activeStaff ? activeStaff.advanceBalance : 0
-  );
-  const netPreview = Math.max(grossPreview - (Number(pfEsic) || 0) - advDedPreview, 0);
-
-  function handleGeneratePayroll(e: React.FormEvent) {
+  function handleRunPayroll(e: React.FormEvent) {
     e.preventDefault();
     if (!activeStaff) return;
     const gross =
-      (Number(basicPay) || 0) + (Number(hraPay) || 0) + (Number(siteAllow) || 0);
+      (Number(basic) || 0) + (Number(hra) || 0) + (Number(siteAllow) || 0);
     const ded = Number(pfEsic) || 0;
     const advUsed = Math.min(
-      Math.max(Number(payrollAdvDed) || 0, 0),
+      Math.max(Number(advDeduction) || 0, 0),
       activeStaff.advanceBalance
     );
     const net = Math.max(gross - ded - advUsed, 0);
-    const nextAdvance = Math.max(activeStaff.advanceBalance - advUsed, 0);
+    const remAdv = Math.max(activeStaff.advanceBalance - advUsed, 0);
 
-    setPayrollHistory((prev) => [
+    setPayrollRows((prev) => [
       {
-        id: `pr-${Date.now()}`,
+        id: `pay-${Date.now()}`,
         month: payMonth,
         staffName: activeStaff.fullName,
         gross,
@@ -302,14 +249,14 @@ export default function HrCompletePage() {
     ]);
 
     if (advUsed > 0) {
-      setAdvanceLogs((prev) => [
+      setAdvanceRows((prev) => [
         {
-          id: `al-${Date.now()}`,
+          id: `adv-${Date.now()}`,
           date: new Date().toISOString().slice(0, 10),
           staffName: activeStaff.fullName,
           type: 'RECOVERED',
           amount: advUsed,
-          remarks: `Corporate payroll recovery (${payMonth})`,
+          remarks: `Payroll deduction (${payMonth})`,
         },
         ...prev,
       ]);
@@ -317,19 +264,16 @@ export default function HrCompletePage() {
 
     setStaffList((prev) =>
       prev.map((s) =>
-        s.id === activeStaff.id ? { ...s, advanceBalance: nextAdvance } : s
+        s.id === activeStaff.id ? { ...s, advanceBalance: remAdv } : s
       )
     );
-    setPayrollAdvDed(String(Math.min(nextAdvance, 5000)));
-    setBanner(
-      `Payroll generated for ${activeStaff.fullName} (${payMonth}): Net ${formatINR(
-        net
-      )}, Remaining Advance ${formatINR(nextAdvance)}.`
+    setAdvDeduction(String(Math.min(remAdv, 5000)));
+    setStatusNote(
+      `Payroll generated for ${activeStaff.fullName}: Net ${formatINR(net)}.`
     );
   }
 
-  // Advance Ledger Entry
-  function handleSaveAdvanceEntry(e: React.FormEvent) {
+  function handleAdvanceSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!activeStaff) return;
     const amt = Math.max(Number(advAmount) || 0, 0);
@@ -337,15 +281,14 @@ export default function HrCompletePage() {
 
     const actualAmt =
       advType === 'RECOVERED' ? Math.min(amt, activeStaff.advanceBalance) : amt;
-
     const nextBal =
       advType === 'ISSUED'
         ? activeStaff.advanceBalance + actualAmt
         : Math.max(activeStaff.advanceBalance - actualAmt, 0);
 
-    setAdvanceLogs((prev) => [
+    setAdvanceRows((prev) => [
       {
-        id: `al-${Date.now()}`,
+        id: `adv-${Date.now()}`,
         date: advDate,
         staffName: activeStaff.fullName,
         type: advType,
@@ -360,109 +303,114 @@ export default function HrCompletePage() {
         s.id === activeStaff.id ? { ...s, advanceBalance: nextBal } : s
       )
     );
-    setBanner(
-      `Advance ${advType} (${formatINR(actualAmt)}) logged for ${
-        activeStaff.fullName
-      }. Balance: ${formatINR(nextBal)}.`
+    setStatusNote(
+      `Advance ${advType} (${formatINR(actualAmt)}) updated for ${activeStaff.fullName}.`
     );
   }
 
-  // Labour Muster Roll Entry
-  function handleAddMusterEntry(e: React.FormEvent) {
+  function handleMusterSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const w = Math.max(Number(musterWorkers) || 1, 1);
-    const r = Math.max(Number(musterRate) || 0, 0);
+    const w = Math.max(Number(workers) || 1, 1);
+    const r = Math.max(Number(rate) || 0, 0);
     const total = w * r;
-    setMusterEntries((prev) => [
+    setMusterRows((prev) => [
       {
-        id: `ms-${Date.now()}`,
+        id: `mst-${Date.now()}`,
         date: musterDate,
-        contractor: contractorName.trim() || 'Site Contractor',
-        site: musterSite.trim() || 'Patna Site',
-        trade: musterTrade.trim() || 'Labour',
+        contractor: contractor.trim() || 'Contractor',
+        site: musterSite.trim() || 'Site',
+        trade: trade.trim() || 'Labour',
         workers: w,
         rate: r,
         total,
       },
       ...prev,
     ]);
-    setBanner(`Muster added: ${w} ${musterTrade} (${formatINR(total)}).`);
+    setStatusNote(`Muster logged: ${w} ${trade} (${formatINR(total)}).`);
   }
+
+  const grossPreview =
+    (Number(basic) || 0) + (Number(hra) || 0) + (Number(siteAllow) || 0);
+  const advPreview = Math.min(
+    Math.max(Number(advDeduction) || 0, 0),
+    activeStaff ? activeStaff.advanceBalance : 0
+  );
+  const netPreview = Math.max(grossPreview - (Number(pfEsic) || 0) - advPreview, 0);
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-slate-900 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header & Staff Dropdown */}
+        {/* Header with Single Clean Staff Dropdown */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-amber-700">
-              UNIVERSAL ENGICON PVT LTD • FULL HR &amp; PAYROLL SUITE
+              UNIVERSAL ENGICON PVT LTD • HR MODULE
             </p>
             <h1 className="text-2xl font-bold">
-              Staff Onboarding, Corporate Payroll, Advance Ledger &amp; Labour Muster
+              Staff Onboarding, Payroll, Advance &amp; Labour Muster
             </h1>
           </div>
 
           <div className="w-full lg:w-96">
             <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">
-              Select Staff Member (Dropdown)
+              Employee (Dropdown)
             </label>
             <select
               value={selectedStaffId}
-              onChange={(e) => handleSelectStaff(e.target.value)}
+              onChange={(e) => onSelectStaff(e.target.value)}
               className="w-full rounded-lg border border-slate-300 bg-[#FAF8F5] px-3 py-2 text-sm font-semibold"
             >
               {staffList.map((st) => (
                 <option key={st.id} value={st.id}>
-                  {st.empCode} — {st.fullName} ({st.role} • Adv: {formatINR(st.advanceBalance)})
+                  {st.empCode} — {st.fullName} ({st.assignedSite})
                 </option>
               ))}
             </select>
           </div>
         </div>
 
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900">
-          {banner}
-        </div>
+        {statusNote && (
+          <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900">
+            {statusNote}
+          </div>
+        )}
 
-        {/* 1. STAFF ONBOARDING (HR -> DEPT HEAD -> IT) */}
+        {/* 1. STAFF ONBOARDING & ACCESS */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold">
-              1. Staff Onboarding &amp; Role Access ({activeStaff?.fullName})
-            </h2>
-            <span className="text-xs font-bold px-2.5 py-1 rounded bg-slate-100">
-              Stage: {activeStaff?.stage} • Role: {activeStaff?.role}
+            <h2 className="text-lg font-bold">1. Staff Onboarding &amp; Role Access</h2>
+            <span className="text-xs font-semibold text-slate-600">
+              Allowed: {(ROLE_MODULES[activeStaff?.role || 'SITE_ENGINEER'] || []).join(' • ')}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <form
-              onSubmit={handleHrAddStaff}
+              onSubmit={handleHrCreate}
               className="border border-slate-200 rounded-lg p-4 space-y-2.5 bg-[#FAF8F5]/50"
             >
               <div className="text-xs font-bold uppercase text-amber-800">
-                Step A: HR New Staff Entry
+                HR New Staff Entry
               </div>
               <input
                 type="text"
-                value={newHireName}
-                onChange={(e) => setNewHireName(e.target.value)}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
                 placeholder="New Staff Full Name *"
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
-                  value={newHireDept}
-                  onChange={(e) => setNewHireDept(e.target.value)}
+                  value={newDept}
+                  onChange={(e) => setNewDept(e.target.value)}
                   placeholder="Department"
                   className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
                 <input
                   type="text"
-                  value={newHireSite}
-                  onChange={(e) => setNewHireSite(e.target.value)}
+                  value={newSite}
+                  onChange={(e) => setNewSite(e.target.value)}
                   placeholder="Site"
                   className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
@@ -471,56 +419,36 @@ export default function HrCompletePage() {
                 type="submit"
                 className="w-full rounded-lg bg-slate-900 text-white text-xs font-semibold py-2"
               >
-                HR Save &amp; Send to Dept Head
+                Add Staff to HR
               </button>
             </form>
 
             <form
-              onSubmit={handleDeptHeadAssign}
+              onSubmit={handleHodAndItSave}
               className="border border-slate-200 rounded-lg p-4 space-y-2.5 bg-[#FAF8F5]/50"
             >
               <div className="text-xs font-bold uppercase text-blue-800">
-                Step B: Dept Head Designation &amp; Site
+                Dept Head &amp; IT Access ({activeStaff?.fullName})
               </div>
-              <input
-                type="text"
-                value={hodDesignation}
-                onChange={(e) => setHodDesignation(e.target.value)}
-                placeholder="Designation (e.g., Site Engineer)"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-              />
-              <input
-                type="text"
-                value={newHireSite}
-                onChange={(e) => setNewHireSite(e.target.value)}
-                placeholder="Assigned Site"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-              />
-              <button
-                type="submit"
-                className="w-full rounded-lg bg-blue-700 text-white text-xs font-semibold py-2"
-              >
-                Dept Head Forward to IT
-              </button>
-            </form>
-
-            <form
-              onSubmit={handleItProvision}
-              className="border border-slate-200 rounded-lg p-4 space-y-2.5 bg-[#FAF8F5]/50"
-            >
-              <div className="text-xs font-bold uppercase text-emerald-800">
-                Step C: IT Email &amp; Restricted Role
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={designation}
+                  onChange={(e) => setDesignation(e.target.value)}
+                  placeholder="Designation"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+                <input
+                  type="email"
+                  value={companyEmail}
+                  onChange={(e) => setCompanyEmail(e.target.value)}
+                  placeholder="Company Email"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
               </div>
-              <input
-                type="email"
-                value={itEmail}
-                onChange={(e) => setItEmail(e.target.value)}
-                placeholder="name@universalengicon.com"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-              />
               <select
-                value={itRole}
-                onChange={(e) => setItRole(e.target.value as ErpRole)}
+                value={role}
+                onChange={(e) => setRole(e.target.value as ErpRole)}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               >
                 <option value="SITE_ENGINEER">SITE_ENGINEER (Restricted)</option>
@@ -533,27 +461,22 @@ export default function HrCompletePage() {
               </select>
               <button
                 type="submit"
-                className="w-full rounded-lg bg-emerald-700 text-white text-xs font-semibold py-2"
+                className="w-full rounded-lg bg-blue-700 text-white text-xs font-semibold py-2"
               >
-                IT Activate Access
+                Save Designation &amp; Role
               </button>
             </form>
           </div>
-
-          <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-            <strong>Allowed Modules for {activeStaff?.role}:</strong>{' '}
-            {(ROLE_SCOPES[activeStaff?.role || 'SITE_ENGINEER'] || []).join(' • ')}
-          </div>
         </div>
 
-        {/* 2. CORPORATE PAYROLL & ADVANCE DEDUCTION */}
+        {/* 2. CORPORATE PAYROLL */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-bold">
               2. Corporate Payroll ({activeStaff?.fullName})
             </h2>
             <div className="text-sm font-bold text-emerald-800">
-              Preview Net Payable: {formatINR(netPreview)} | Pending Advance:{' '}
+              Net Payable: {formatINR(netPreview)} | Advance Balance:{' '}
               <span className="text-rose-700">
                 {formatINR(activeStaff?.advanceBalance || 0)}
               </span>
@@ -561,7 +484,7 @@ export default function HrCompletePage() {
           </div>
 
           <form
-            onSubmit={handleGeneratePayroll}
+            onSubmit={handleRunPayroll}
             className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3 items-end"
           >
             <input
@@ -572,15 +495,15 @@ export default function HrCompletePage() {
             />
             <input
               type="number"
-              value={basicPay}
-              onChange={(e) => setBasicPay(e.target.value)}
+              value={basic}
+              onChange={(e) => setBasic(e.target.value)}
               placeholder="Basic ₹"
               className="rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
             />
             <input
               type="number"
-              value={hraPay}
-              onChange={(e) => setHraPay(e.target.value)}
+              value={hra}
+              onChange={(e) => setHra(e.target.value)}
               placeholder="HRA ₹"
               className="rounded-lg border border-slate-300 px-2.5 py-2 text-sm"
             />
@@ -600,8 +523,8 @@ export default function HrCompletePage() {
             />
             <input
               type="number"
-              value={payrollAdvDed}
-              onChange={(e) => setPayrollAdvDed(e.target.value)}
+              value={advDeduction}
+              onChange={(e) => setAdvDeduction(e.target.value)}
               placeholder="Advance Ded ₹"
               className="rounded-lg border border-rose-300 px-2.5 py-2 text-sm"
             />
@@ -609,64 +532,67 @@ export default function HrCompletePage() {
               type="submit"
               className="rounded-lg bg-slate-900 text-white text-sm font-semibold py-2 px-3"
             >
-              Run Payroll
+              Generate Pay
             </button>
           </form>
 
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b text-xs uppercase text-slate-600">
-                <tr>
-                  <th className="py-2 px-3">Month</th>
-                  <th className="py-2 px-3">Staff</th>
-                  <th className="py-2 px-3">Gross</th>
-                  <th className="py-2 px-3">PF/ESIC</th>
-                  <th className="py-2 px-3">Advance Ded.</th>
-                  <th className="py-2 px-3">Net Payable</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {payrollHistory.map((p) => (
-                  <tr key={p.id}>
-                    <td className="py-2 px-3 text-xs font-medium">{p.month}</td>
-                    <td className="py-2 px-3 text-xs font-semibold">{p.staffName}</td>
-                    <td className="py-2 px-3 text-xs">{formatINR(p.gross)}</td>
-                    <td className="py-2 px-3 text-xs">{formatINR(p.pfEsic)}</td>
-                    <td className="py-2 px-3 text-xs text-rose-700 font-semibold">
-                      -{formatINR(p.advanceDeducted)}
-                    </td>
-                    <td className="py-2 px-3 font-bold text-emerald-800">
-                      {formatINR(p.netPayable)}
-                    </td>
+          {payrollRows.length > 0 && (
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 border-b text-xs uppercase text-slate-600">
+                  <tr>
+                    <th className="py-2 px-3">Month</th>
+                    <th className="py-2 px-3">Staff</th>
+                    <th className="py-2 px-3">Gross</th>
+                    <th className="py-2 px-3">PF/ESIC</th>
+                    <th className="py-2 px-3">Advance Ded.</th>
+                    <th className="py-2 px-3">Net Payable</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {payrollRows.map((p) => (
+                    <tr key={p.id}>
+                      <td className="py-2 px-3 text-xs">{p.month}</td>
+                      <td className="py-2 px-3 text-xs font-semibold">{p.staffName}</td>
+                      <td className="py-2 px-3 text-xs">{formatINR(p.gross)}</td>
+                      <td className="py-2 px-3 text-xs">{formatINR(p.pfEsic)}</td>
+                      <td className="py-2 px-3 text-xs text-rose-700 font-semibold">
+                        -{formatINR(p.advanceDeducted)}
+                      </td>
+                      <td className="py-2 px-3 font-bold text-emerald-800">
+                        {formatINR(p.netPayable)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* 3. SALARY ADVANCE LEDGER */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold">
-              3. Salary Advance &amp; Recovery Ledger ({activeStaff?.fullName})
-            </h2>
+            <h2 className="text-lg font-bold">3. Salary Advance Ledger</h2>
             <span className="text-sm font-bold text-rose-700">
-              Current Advance Balance: {formatINR(activeStaff?.advanceBalance || 0)}
+              Pending Advance ({activeStaff?.fullName}):{' '}
+              {formatINR(activeStaff?.advanceBalance || 0)}
             </span>
           </div>
 
           <form
-            onSubmit={handleSaveAdvanceEntry}
+            onSubmit={handleAdvanceSubmit}
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
           >
             <select
               value={advType}
-              onChange={(e) => setAdvType(e.target.value as 'ISSUED' | 'RECOVERED')}
+              onChange={(e) =>
+                setAdvType(e.target.value as 'ISSUED' | 'RECOVERED')
+              }
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
             >
-              <option value="ISSUED">ISSUED (Give Advance)</option>
-              <option value="RECOVERED">RECOVERED (Deduct)</option>
+              <option value="ISSUED">ISSUED</option>
+              <option value="RECOVERED">RECOVERED</option>
             </select>
             <input
               type="number"
@@ -692,7 +618,7 @@ export default function HrCompletePage() {
               type="submit"
               className="rounded-lg bg-amber-700 text-white text-sm font-semibold py-2 px-3"
             >
-              Save Advance Log
+              Save Advance
             </button>
           </form>
 
@@ -708,7 +634,7 @@ export default function HrCompletePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {advanceLogs.map((a) => (
+                {advanceRows.map((a) => (
                   <tr key={a.id}>
                     <td className="py-2 px-3 text-xs">{a.date}</td>
                     <td className="py-2 px-3 text-xs font-semibold">{a.staffName}</td>
@@ -727,13 +653,13 @@ export default function HrCompletePage() {
           <h2 className="text-lg font-bold">4. Contractor Labour Muster Roll</h2>
 
           <form
-            onSubmit={handleAddMusterEntry}
+            onSubmit={handleMusterSubmit}
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3"
           >
             <input
               type="text"
-              value={contractorName}
-              onChange={(e) => setContractorName(e.target.value)}
+              value={contractor}
+              onChange={(e) => setContractor(e.target.value)}
               placeholder="Contractor"
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
@@ -746,23 +672,23 @@ export default function HrCompletePage() {
             />
             <input
               type="text"
-              value={musterTrade}
-              onChange={(e) => setMusterTrade(e.target.value)}
+              value={trade}
+              onChange={(e) => setTrade(e.target.value)}
               placeholder="Trade"
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="number"
-                value={musterWorkers}
-                onChange={(e) => setMusterWorkers(e.target.value)}
+                value={workers}
+                onChange={(e) => setWorkers(e.target.value)}
                 placeholder="Workers"
                 className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
               />
               <input
                 type="number"
-                value={musterRate}
-                onChange={(e) => setMusterRate(e.target.value)}
+                value={rate}
+                onChange={(e) => setRate(e.target.value)}
                 placeholder="Rate ₹"
                 className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
               />
@@ -794,7 +720,7 @@ export default function HrCompletePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {musterEntries.map((m) => (
+                {musterRows.map((m) => (
                   <tr key={m.id}>
                     <td className="py-2 px-3 text-xs">{m.date}</td>
                     <td className="py-2 px-3 text-xs font-medium">
