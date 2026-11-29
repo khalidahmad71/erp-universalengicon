@@ -1,7 +1,7 @@
 'use client';
 
-import React, { Suspense, useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import { useSearchParams, useRouter } from 'next/navigation';
 
 type HrTab = 'ONBOARDING' | 'PAYROLL' | 'ADVANCE' | 'MUSTER';
 type ErpRole =
@@ -65,6 +65,19 @@ const ROLE_SCOPES: Record<ErpRole, string[]> = {
   MANAGING_DIRECTOR: ['All ERP Modules'],
 };
 
+function parseTab(raw: string | null): HrTab {
+  const upper = (raw || '').toUpperCase();
+  if (
+    upper === 'ONBOARDING' ||
+    upper === 'PAYROLL' ||
+    upper === 'ADVANCE' ||
+    upper === 'MUSTER'
+  ) {
+    return upper;
+  }
+  return 'ONBOARDING';
+}
+
 function formatINR(val: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -75,16 +88,18 @@ function formatINR(val: number): string {
 
 function HrWorkspaceInner() {
   const searchParams = useSearchParams();
-  const rawTab = (searchParams.get('tab') || '').toUpperCase();
-  const initialTab: HrTab =
-    rawTab === 'PAYROLL' ||
-    rawTab === 'ADVANCE' ||
-    rawTab === 'MUSTER' ||
-    rawTab === 'ONBOARDING'
-      ? (rawTab as HrTab)
-      : 'ONBOARDING';
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<HrTab>(() => parseTab(searchParams.get('tab')));
 
-  const [activeTab, setActiveTab] = useState<HrTab>(initialTab);
+  useEffect(() => {
+    setActiveTab(parseTab(searchParams.get('tab')));
+  }, [searchParams]);
+
+  function handleTabChange(next: HrTab) {
+    setActiveTab(next);
+    router.replace(`/hr?tab=${next}`, { scroll: false });
+  }
+
   const [staffList, setStaffList] = useState<StaffMember[]>([
     {
       id: 'st-101',
@@ -124,7 +139,6 @@ function HrWorkspaceInner() {
   const [selectedStaffId, setSelectedStaffId] = useState<string>('st-101');
   const [message, setMessage] = useState<string>('');
 
-  // Onboarding + IT states
   const [newName, setNewName] = useState('');
   const [newDept, setNewDept] = useState('Engineering');
   const [newSite, setNewSite] = useState('Sahar Apartment (Patna)');
@@ -132,7 +146,6 @@ function HrWorkspaceInner() {
   const [companyEmail, setCompanyEmail] = useState('rahul.verma@universalengicon.com');
   const [role, setRole] = useState<ErpRole>('SITE_ENGINEER');
 
-  // Payroll states
   const [payMonth, setPayMonth] = useState('2026-11');
   const [basic, setBasic] = useState('25000');
   const [hra, setHra] = useState('10000');
@@ -151,7 +164,6 @@ function HrWorkspaceInner() {
     },
   ]);
 
-  // Advance ledger states
   const [advType, setAdvType] = useState<'ISSUED' | 'RECOVERED'>('ISSUED');
   const [advAmount, setAdvAmount] = useState('10000');
   const [advDate, setAdvDate] = useState('2026-11-29');
@@ -167,7 +179,6 @@ function HrWorkspaceInner() {
     },
   ]);
 
-  // Labour muster states
   const [contractor, setContractor] = useState('Apex Civil & Infra Works');
   const [musterSite, setMusterSite] = useState('Sahar Apartment (Patna)');
   const [trade, setTrade] = useState('Mason (Rajmistri)');
@@ -378,7 +389,7 @@ function HrWorkspaceInner() {
               <select
                 id="hr-section-dropdown"
                 value={activeTab}
-                onChange={(e) => setActiveTab(e.target.value as HrTab)}
+                onChange={(e) => handleTabChange(e.target.value as HrTab)}
                 className="w-full rounded-xl border border-slate-300 bg-[#FAF8F5] px-3.5 py-2 text-sm font-semibold text-slate-900"
               >
                 <option value="ONBOARDING">Staff Onboarding &amp; IT Access</option>

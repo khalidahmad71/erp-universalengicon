@@ -152,6 +152,9 @@ export default function Sidebar() {
 
   useEffect(() => {
     setRole(getClientErpRole());
+    if (pathname === '/hr') {
+      setHrOpen(true);
+    }
   }, [pathname]);
 
   const handleLogout = () => {
@@ -229,6 +232,13 @@ export default function Sidebar() {
                         <Link
                           key={sub.href}
                           href={sub.href}
+                          onClick={(e) => {
+                            if (isHrGroup) {
+                              e.preventDefault();
+                              setHrOpen(true);
+                              router.push(sub.href);
+                            }
+                          }}
                           className={`block px-3 py-2 rounded-lg text-xs font-semibold border transition-all duration-150 ${
                             subActive
                               ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
