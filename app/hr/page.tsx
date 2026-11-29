@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 
 type HrTab = 'MASTER' | 'ONBOARDING' | 'PAYROLL' | 'ADVANCE' | 'MUSTER';
 type LetterType = 'OFFER' | 'APPOINTMENT' | 'RESIGNATION';
+
 type ErpRole =
   | 'SITE_ENGINEER'
   | 'PURCHASE_OFFICER'
@@ -13,7 +14,72 @@ type ErpRole =
   | 'VP_PROCUREMENT'
   | 'FINANCE_ACCOUNTS'
   | 'HR_ADMIN'
-  | 'MANAGING_DIRECTOR';
+  | 'MANAGING_DIRECTOR'
+  | 'IT_SUPPORT_ENGINEER'
+  | 'IT_SYSTEM_ADMIN'
+  | 'IT_SECURITY_RBAC_LEAD'
+  | 'IT_HEAD';
+
+const DEPARTMENTS = [
+  'IT',
+  'Engineering',
+  'Procurement',
+  'Finance',
+  'Real Estate & Sales',
+  'HR',
+] as const;
+
+const ROLE_SCOPES: Record<ErpRole, { dept: string; permissions: string[] }> = {
+  SITE_ENGINEER: {
+    dept: 'Engineering',
+    permissions: ['Material Indents', 'Site Execution', 'Finance Payment Check'],
+  },
+  PURCHASE_OFFICER: {
+    dept: 'Procurement',
+    permissions: ['Material Indents', 'Vendors', 'PO up to ₹20,000'],
+  },
+  PURCHASE_MANAGER: {
+    dept: 'Procurement',
+    permissions: ['Material Indents', 'Vendors', 'PO ₹20,000 – ₹5,00,000'],
+  },
+  VP_PROCUREMENT: {
+    dept: 'Procurement',
+    permissions: ['Material Indents', 'Vendors', 'PO Above ₹5,00,000', 'Finance Check'],
+  },
+  FINANCE_ACCOUNTS: {
+    dept: 'Finance',
+    permissions: ['Finance Ledger', 'Corporate Payroll', 'RA Billing'],
+  },
+  HR_ADMIN: {
+    dept: 'HR',
+    permissions: ['Staff Onboarding', 'Corporate Payroll', 'Attendance'],
+  },
+  MANAGING_DIRECTOR: {
+    dept: 'Executive',
+    permissions: ['All ERP Modules & Approvals'],
+  },
+  IT_SUPPORT_ENGINEER: {
+    dept: 'IT',
+    permissions: ['Company Email Setup', 'Onboarding Ticket Fulfillment', 'Audit Logs (Read)'],
+  },
+  IT_SYSTEM_ADMIN: {
+    dept: 'IT',
+    permissions: ['Email Setup', 'System & Deployment Health', 'Audit Logs (Read)'],
+  },
+  IT_SECURITY_RBAC_LEAD: {
+    dept: 'IT',
+    permissions: ['Role & Permission Assignment', 'Access Restriction', 'Audit Logs (Read)'],
+  },
+  IT_HEAD: {
+    dept: 'IT',
+    permissions: [
+      'Email Setup',
+      'System & Deployment Health',
+      'Role & Permission Assignment',
+      'Audit Logs (Full)',
+    ],
+  },
+};
 
 interface StaffMember {
   id: string;
@@ -29,6 +95,7 @@ interface StaffMember {
   baseCtc: number;
   companyEmail: string;
   role: ErpRole;
+  allowedModules: string[];
   permanentAddress: string;
   currentAddress: string;
   panNumber: string;
@@ -76,16 +143,6 @@ interface MusterItem {
   total: number;
 }
 
-const ROLE_SCOPES: Record<ErpRole, string[]> = {
-  SITE_ENGINEER: ['Material Indents', 'Site Execution', 'Finance Payment Check'],
-  PURCHASE_OFFICER: ['Material Indents', 'Vendors', 'PO up to ₹20,000'],
-  PURCHASE_MANAGER: ['Material Indents', 'Vendors', 'PO ₹20,000 – ₹5,00,000'],
-  VP_PROCUREMENT: ['Material Indents', 'Vendors', 'PO Above ₹5,00,000', 'Finance Check'],
-  FINANCE_ACCOUNTS: ['Finance Ledger', 'Corporate Payroll', 'RA Billing'],
-  HR_ADMIN: ['Staff Onboarding', 'Corporate Payroll', 'Attendance'],
-  MANAGING_DIRECTOR: ['All ERP Modules'],
-};
-
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -104,7 +161,7 @@ function parseTab(raw: string | null): HrTab {
   ) {
     return upper;
   }
-  return 'MASTER';
+  return 'ONBOARDING';
 }
 
 function readWindowTab(): HrTab | null {
@@ -181,6 +238,7 @@ function HrWorkspaceInner() {
       baseCtc: 600000,
       companyEmail: 'rahul.verma@universalengicon.com',
       role: 'SITE_ENGINEER',
+      allowedModules: ROLE_SCOPES.SITE_ENGINEER.permissions,
       permanentAddress: 'House No. 42, Boring Road, Patna, Bihar - 800001',
       currentAddress: 'Flat 203, Rajendra Nagar, Patna, Bihar - 800016',
       panNumber: 'ABCDE1234F',
@@ -198,38 +256,39 @@ function HrWorkspaceInner() {
       advanceBalance: 15000,
     },
     {
-      id: 'st-102',
-      empCode: 'UE-EMP-102',
-      fullName: 'Ananya Sen',
-      fatherOrSpouseName: 'Subrata Sen',
-      dob: '1996-02-21',
-      phone: '9830022202',
-      department: 'Real Estate & Sales',
-      designation: 'Project Coordinator',
-      assignedSite: 'Kolkata Residential Site',
-      joiningDate: '2026-05-15',
-      baseCtc: 720000,
-      companyEmail: 'ananya.sen@universalengicon.com',
-      role: 'SITE_ENGINEER',
-      permanentAddress: '18/B Salt Lake Sector II, Kolkata, West Bengal - 700091',
-      currentAddress: '18/B Salt Lake Sector II, Kolkata, West Bengal - 700091',
-      panNumber: 'FGHIJ5678K',
+      id: 'st-201',
+      empCode: 'UE-IT-201',
+      fullName: 'Deepak Kumar',
+      fatherOrSpouseName: 'Rajesh Kumar',
+      dob: '1993-11-05',
+      phone: '9835044401',
+      department: 'IT',
+      designation: 'IT Head',
+      assignedSite: 'Patna HQ',
+      joiningDate: '2026-02-01',
+      baseCtc: 960000,
+      companyEmail: 'deepak.it@universalengicon.com',
+      role: 'IT_HEAD',
+      allowedModules: ROLE_SCOPES.IT_HEAD.permissions,
+      permanentAddress: 'Kankarbagh Main Road, Patna, Bihar - 800020',
+      currentAddress: 'Kankarbagh Main Road, Patna, Bihar - 800020',
+      panNumber: 'KLMNO4321P',
       aadhaarKycRef: 'UID-KYC-VERIFIED',
-      bankAccountNo: '50100293847120',
-      ifscCode: 'HDFC0000219',
-      offerLetterNo: 'UE/HR/OFR/2026/102',
-      offerDate: '2026-05-02',
-      appointmentLetterNo: 'UE/HR/APT/2026/102',
-      appointmentDate: '2026-05-15',
+      bankAccountNo: '11220033004455',
+      ifscCode: 'SBIN0001234',
+      offerLetterNo: 'UE/HR/OFR/2026/201',
+      offerDate: '2026-01-20',
+      appointmentLetterNo: 'UE/HR/APT/2026/201',
+      appointmentDate: '2026-02-01',
       exitStatus: 'ACTIVE',
       resignationDate: '',
       lastWorkingDate: '',
       resignationReason: '',
-      advanceBalance: 10000,
+      advanceBalance: 0,
     },
   ]);
 
-  const [selectedStaffId, setSelectedStaffId] = useState<string>('st-101');
+  const [selectedStaffId, setSelectedStaffId] = useState<string>('st-201');
   const [message, setMessage] = useState<string>('');
   const [selectedLetter, setSelectedLetter] = useState<LetterType>('OFFER');
 
@@ -238,15 +297,22 @@ function HrWorkspaceInner() {
     [staffList, selectedStaffId]
   );
 
-  // Employee Master & KYC Edit States
+  // Onboarding + Dept Head + IT Provisioning States
+  const [newName, setNewName] = useState('');
+  const [newDept, setNewDept] = useState<string>('IT');
+  const [newSite, setNewSite] = useState('Patna HQ');
+  const [hodDesignation, setHodDesignation] = useState('IT System Administrator');
+  const [itCompanyEmail, setItCompanyEmail] = useState('deepak.it@universalengicon.com');
+  const [itRole, setItRole] = useState<ErpRole>('IT_HEAD');
+
+  // Employee Master & KYC States
   const [mFullName, setMFullName] = useState('');
   const [mFatherName, setMFatherName] = useState('');
   const [mDob, setMDob] = useState('');
   const [mPhone, setMPhone] = useState('');
-  const [mDept, setMDept] = useState('');
+  const [mDept, setMDept] = useState<string>('IT');
   const [mDesignation, setMDesignation] = useState('');
   const [mSite, setMSite] = useState('');
-  const [mJoiningDate, setMJoiningDate] = useState('');
   const [mCtc, setMCtc] = useState('600000');
   const [mPermAddress, setMPermAddress] = useState('');
   const [mCurrAddress, setMCurrAddress] = useState('');
@@ -262,13 +328,6 @@ function HrWorkspaceInner() {
   const [mResignDate, setMResignDate] = useState('');
   const [mLastWorkingDate, setMLastWorkingDate] = useState('');
   const [mResignReason, setMResignReason] = useState('');
-
-  // Onboarding + IT states
-  const [newName, setNewName] = useState('');
-  const [newDept, setNewDept] = useState('Engineering');
-  const [newSite, setNewSite] = useState('Sahar Apartment (Patna)');
-  const [companyEmail, setCompanyEmail] = useState('rahul.verma@universalengicon.com');
-  const [role, setRole] = useState<ErpRole>('SITE_ENGINEER');
 
   // Payroll states
   const [payMonth, setPayMonth] = useState('2026-11');
@@ -333,8 +392,9 @@ function HrWorkspaceInner() {
     setMPhone(activeStaff.phone);
     setMDept(activeStaff.department);
     setMDesignation(activeStaff.designation);
+    setHodDesignation(activeStaff.designation);
     setMSite(activeStaff.assignedSite);
-    setMJoiningDate(activeStaff.joiningDate);
+    setNewSite(activeStaff.assignedSite);
     setMCtc(String(activeStaff.baseCtc || 0));
     setMPermAddress(activeStaff.permanentAddress);
     setMCurrAddress(activeStaff.currentAddress);
@@ -350,11 +410,104 @@ function HrWorkspaceInner() {
     setMResignDate(activeStaff.resignationDate);
     setMLastWorkingDate(activeStaff.lastWorkingDate);
     setMResignReason(activeStaff.resignationReason);
-    setCompanyEmail(activeStaff.companyEmail);
-    setRole(activeStaff.role);
-    setNewSite(activeStaff.assignedSite);
+    setItCompanyEmail(activeStaff.companyEmail);
+    setItRole(activeStaff.role);
     setAdvDeduction(String(Math.min(activeStaff.advanceBalance, 5000)));
   }, [activeStaff]);
+
+  function handleRoleSelectInIt(nextRole: ErpRole) {
+    setItRole(nextRole);
+    const defaultDept = ROLE_SCOPES[nextRole]?.dept;
+    if (defaultDept === 'IT') {
+      setNewDept('IT');
+    }
+  }
+
+  function handleCreateStaff(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    const seq = 101 + staffList.length;
+    const initialRole: ErpRole = newDept === 'IT' ? 'IT_SUPPORT_ENGINEER' : 'SITE_ENGINEER';
+    const created: StaffMember = {
+      id: `st-${Date.now()}`,
+      empCode: newDept === 'IT' ? `UE-IT-${seq}` : `UE-EMP-${seq}`,
+      fullName: newName.trim(),
+      fatherOrSpouseName: '',
+      dob: '',
+      phone: '',
+      department: newDept,
+      designation: newDept === 'IT' ? 'IT Support Engineer' : 'Site Engineer',
+      assignedSite: newSite,
+      joiningDate: '2026-11-29',
+      baseCtc: 600000,
+      companyEmail: 'pending@universalengicon.com',
+      role: initialRole,
+      allowedModules: ROLE_SCOPES[initialRole].permissions,
+      permanentAddress: '',
+      currentAddress: '',
+      panNumber: '',
+      aadhaarKycRef: '',
+      bankAccountNo: '',
+      ifscCode: '',
+      offerLetterNo: `UE/HR/OFR/2026/${seq}`,
+      offerDate: '2026-11-29',
+      appointmentLetterNo: `UE/HR/APT/2026/${seq}`,
+      appointmentDate: '2026-11-29',
+      exitStatus: 'ACTIVE',
+      resignationDate: '',
+      lastWorkingDate: '',
+      resignationReason: '',
+      advanceBalance: 0,
+    };
+    setStaffList((prev) => [...prev, created]);
+    setSelectedStaffId(created.id);
+    setNewName('');
+    setMessage(
+      `Added ${created.fullName} (${created.empCode}) under ${created.department} department.`
+    );
+  }
+
+  async function handleSaveItProvisioning(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeStaff) return;
+    const nextDept = ROLE_SCOPES[itRole]?.dept === 'IT' ? 'IT' : newDept;
+    const nextModules = ROLE_SCOPES[itRole]?.permissions || [];
+
+    if (supabase && !activeStaff.id.startsWith('st-')) {
+      await supabase
+        .from('employees')
+        .update({
+          department: nextDept,
+          designation: hodDesignation.trim() || activeStaff.designation,
+          assigned_site: newSite,
+          company_email: itCompanyEmail.trim() || activeStaff.companyEmail,
+          erp_role: itRole,
+          allowed_modules: nextModules,
+          it_provisioned_by: 'IT Department',
+          it_provisioned_at: new Date().toISOString(),
+        })
+        .eq('id', activeStaff.id);
+    }
+
+    setStaffList((prev) =>
+      prev.map((s) =>
+        s.id === activeStaff.id
+          ? {
+              ...s,
+              department: nextDept,
+              designation: hodDesignation.trim() || s.designation,
+              assignedSite: newSite,
+              companyEmail: itCompanyEmail.trim() || s.companyEmail,
+              role: itRole,
+              allowedModules: nextModules,
+            }
+          : s
+      )
+    );
+    setMessage(
+      `IT provisioned ${itCompanyEmail} in ${nextDept} Dept with role ${itRole} for ${activeStaff.fullName}.`
+    );
+  }
 
   async function handleSaveMasterProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -366,10 +519,9 @@ function HrWorkspaceInner() {
       fatherOrSpouseName: mFatherName.trim(),
       dob: mDob,
       phone: mPhone.trim(),
-      department: mDept.trim() || activeStaff.department,
+      department: mDept,
       designation: mDesignation.trim() || activeStaff.designation,
       assignedSite: mSite.trim() || activeStaff.assignedSite,
-      joiningDate: mJoiningDate,
       baseCtc: Number(mCtc) || 0,
       permanentAddress: mPermAddress.trim(),
       currentAddress: mCurrAddress.trim(),
@@ -398,7 +550,6 @@ function HrWorkspaceInner() {
           department: updated.department,
           designation: updated.designation,
           assigned_site: updated.assignedSite,
-          joining_date: updated.joiningDate || null,
           base_ctc: updated.baseCtc,
           permanent_address: updated.permanentAddress,
           current_address: updated.currentAddress,
@@ -422,67 +573,8 @@ function HrWorkspaceInner() {
       prev.map((s) => (s.id === activeStaff.id ? updated : s))
     );
     setMessage(
-      `Saved complete database record (Address, PAN, KYC & Letters) for ${updated.fullName}.`
+      `Saved Employee Master & Letters for ${updated.fullName} (${updated.department}).`
     );
-  }
-
-  function handleCreateStaff(e: React.FormEvent) {
-    e.preventDefault();
-    if (!newName.trim()) return;
-    const seq = 101 + staffList.length;
-    const created: StaffMember = {
-      id: `st-${Date.now()}`,
-      empCode: `UE-EMP-${seq}`,
-      fullName: newName.trim(),
-      fatherOrSpouseName: '',
-      dob: '',
-      phone: '',
-      department: newDept,
-      designation: 'Site Engineer',
-      assignedSite: newSite,
-      joiningDate: '2026-11-29',
-      baseCtc: 600000,
-      companyEmail: 'pending@universalengicon.com',
-      role: 'SITE_ENGINEER',
-      permanentAddress: '',
-      currentAddress: '',
-      panNumber: '',
-      aadhaarKycRef: '',
-      bankAccountNo: '',
-      ifscCode: '',
-      offerLetterNo: `UE/HR/OFR/2026/${seq}`,
-      offerDate: '2026-11-29',
-      appointmentLetterNo: `UE/HR/APT/2026/${seq}`,
-      appointmentDate: '2026-11-29',
-      exitStatus: 'ACTIVE',
-      resignationDate: '',
-      lastWorkingDate: '',
-      resignationReason: '',
-      advanceBalance: 0,
-    };
-    setStaffList((prev) => [...prev, created]);
-    setSelectedStaffId(created.id);
-    setNewName('');
-    setMessage(`Added ${created.fullName} (${created.empCode}) to Employee Master.`);
-  }
-
-  function handleSaveAccess(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeStaff) return;
-    setStaffList((prev) =>
-      prev.map((s) =>
-        s.id === activeStaff.id
-          ? {
-              ...s,
-              designation: mDesignation.trim() || s.designation,
-              assignedSite: newSite,
-              companyEmail: companyEmail.trim() || s.companyEmail,
-              role,
-            }
-          : s
-      )
-    );
-    setMessage(`Saved email & role (${role}) for ${activeStaff.fullName}.`);
   }
 
   function handleRunPayroll(e: React.FormEvent) {
@@ -599,13 +691,14 @@ function HrWorkspaceInner() {
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-slate-900 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
+        {/* Header + Dropdowns */}
         <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-amber-700">
-              UNIVERSAL ENGICON PVT LTD • HR &amp; PAYROLL
+              UNIVERSAL ENGICON PVT LTD • HR &amp; IT DEPARTMENT SETUP
             </p>
             <h1 className="text-2xl font-bold text-slate-900 mt-0.5">
-              Employee Database, Letters &amp; Payroll
+              HR &amp; Payroll Workspace
             </h1>
           </div>
 
@@ -615,7 +708,7 @@ function HrWorkspaceInner() {
                 htmlFor="hr-section-dropdown"
                 className="block text-[11px] font-bold uppercase text-slate-600 mb-1"
               >
-                HR &amp; Payroll Section
+                HR &amp; Payroll Dropdown
               </label>
               <select
                 id="hr-section-dropdown"
@@ -623,8 +716,8 @@ function HrWorkspaceInner() {
                 onChange={(e) => handleTabChange(e.target.value as HrTab)}
                 className="w-full rounded-xl border border-slate-300 bg-[#FAF8F5] px-3.5 py-2 text-sm font-semibold text-slate-900"
               >
+                <option value="ONBOARDING">Staff Onboarding &amp; IT Department</option>
                 <option value="MASTER">Employee Master, KYC &amp; Letters</option>
-                <option value="ONBOARDING">Staff Onboarding &amp; IT Access</option>
                 <option value="PAYROLL">Corporate Payroll</option>
                 <option value="ADVANCE">Salary Advance Ledger</option>
                 <option value="MUSTER">Contractor Labour Muster Roll</option>
@@ -636,7 +729,7 @@ function HrWorkspaceInner() {
                 htmlFor="hr-employee-dropdown"
                 className="block text-[11px] font-bold uppercase text-slate-600 mb-1"
               >
-                Select Employee
+                Employee Dropdown
               </label>
               <select
                 id="hr-employee-dropdown"
@@ -646,7 +739,7 @@ function HrWorkspaceInner() {
               >
                 {staffList.map((st) => (
                   <option key={st.id} value={st.id}>
-                    {st.empCode} — {st.fullName} [{st.exitStatus}]
+                    {st.empCode} — {st.fullName} ({st.department} • {st.role})
                   </option>
                 ))}
               </select>
@@ -660,7 +753,181 @@ function HrWorkspaceInner() {
           </div>
         )}
 
-        {/* TAB 1: EMPLOYEE MASTER, ADDRESS, PAN, AADHAAR KYC & LETTERS */}
+        {/* TAB 1: ONBOARDING + DEDICATED IT DEPARTMENT & IT ROLES */}
+        {activeTab === 'ONBOARDING' && activeStaff && (
+          <div className="space-y-6">
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <h2 className="text-lg font-bold">
+                    Staff Onboarding &amp; IT Department Provisioning — {activeStaff.fullName}
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Department: <strong>{activeStaff.department}</strong> • Role:{' '}
+                    <strong>{activeStaff.role}</strong> • Access:{' '}
+                    {(ROLE_SCOPES[activeStaff.role]?.permissions || []).join(' • ')}
+                  </p>
+                </div>
+                <span className="text-xs font-semibold text-slate-600">
+                  {activeStaff.companyEmail}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <form
+                  onSubmit={handleCreateStaff}
+                  className="rounded-xl border border-slate-200 bg-[#FAF8F5]/60 p-4 space-y-3"
+                >
+                  <div className="text-xs font-bold uppercase text-amber-800">
+                    HR New Staff Entry (Select Department)
+                  </div>
+                  <input
+                    type="text"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="New Staff Full Name *"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <select
+                      value={newDept}
+                      onChange={(e) => setNewDept(e.target.value)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
+                    >
+                      {DEPARTMENTS.map((d) => (
+                        <option key={d} value={d}>
+                          {d} Department
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={newSite}
+                      onChange={(e) => setNewSite(e.target.value)}
+                      placeholder="Site / Office"
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold py-2.5"
+                  >
+                    Create Staff in {newDept} Dept
+                  </button>
+                </form>
+
+                <form
+                  onSubmit={handleSaveItProvisioning}
+                  className="rounded-xl border border-slate-200 bg-[#FAF8F5]/60 p-4 space-y-3"
+                >
+                  <div className="text-xs font-bold uppercase text-blue-800">
+                    IT Department Role &amp; Access Assignment ({activeStaff.fullName})
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={hodDesignation}
+                      onChange={(e) => setHodDesignation(e.target.value)}
+                      placeholder="Designation"
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                    <input
+                      type="email"
+                      value={itCompanyEmail}
+                      onChange={(e) => setItCompanyEmail(e.target.value)}
+                      placeholder="name@universalengicon.com"
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <select
+                    value={itRole}
+                    onChange={(e) => handleRoleSelectInIt(e.target.value as ErpRole)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
+                  >
+                    <optgroup label="IT Department Roles">
+                      <option value="IT_HEAD">IT_HEAD (IT Department Lead &amp; Full IT)</option>
+                      <option value="IT_SECURITY_RBAC_LEAD">
+                        IT_SECURITY_RBAC_LEAD (RBAC &amp; Access Permissions)
+                      </option>
+                      <option value="IT_SYSTEM_ADMIN">
+                        IT_SYSTEM_ADMIN (System &amp; Deployment Health)
+                      </option>
+                      <option value="IT_SUPPORT_ENGINEER">
+                        IT_SUPPORT_ENGINEER (Email &amp; Ticket Support)
+                      </option>
+                    </optgroup>
+                    <optgroup label="Other Enterprise Roles">
+                      <option value="SITE_ENGINEER">SITE_ENGINEER (Restricted Site)</option>
+                      <option value="PURCHASE_OFFICER">PURCHASE_OFFICER (Up to ₹20,000)</option>
+                      <option value="PURCHASE_MANAGER">PURCHASE_MANAGER (₹20,000 – ₹5,00,000)</option>
+                      <option value="VP_PROCUREMENT">VP_PROCUREMENT (Above ₹5,00,000)</option>
+                      <option value="FINANCE_ACCOUNTS">FINANCE_ACCOUNTS</option>
+                      <option value="HR_ADMIN">HR_ADMIN</option>
+                      <option value="MANAGING_DIRECTOR">MANAGING_DIRECTOR</option>
+                    </optgroup>
+                  </select>
+                  <div className="rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-700">
+                    <strong>Assigned Scope ({itRole}):</strong>{' '}
+                    {(ROLE_SCOPES[itRole]?.permissions || []).join(' • ')}
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold py-2.5"
+                  >
+                    Save IT Department Role &amp; Access
+                  </button>
+                </form>
+              </div>
+            </div>
+
+            {/* IT Department Role Matrix Table */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm overflow-x-auto">
+              <h3 className="text-base font-bold mb-3">
+                IT Department Role Matrix &amp; Assigned Staff
+              </h3>
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b uppercase text-slate-600">
+                  <tr>
+                    <th className="py-2.5 px-3">IT Role</th>
+                    <th className="py-2.5 px-3">Department</th>
+                    <th className="py-2.5 px-3">Access &amp; Responsibilities</th>
+                    <th className="py-2.5 px-3">Assigned Staff</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(
+                    [
+                      'IT_HEAD',
+                      'IT_SECURITY_RBAC_LEAD',
+                      'IT_SYSTEM_ADMIN',
+                      'IT_SUPPORT_ENGINEER',
+                    ] as ErpRole[]
+                  ).map((rKey) => {
+                    const matched = staffList.filter((s) => s.role === rKey);
+                    return (
+                      <tr key={rKey}>
+                        <td className="py-2.5 px-3 font-bold text-blue-900">{rKey}</td>
+                        <td className="py-2.5 px-3 font-semibold">IT</td>
+                        <td className="py-2.5 px-3">
+                          {ROLE_SCOPES[rKey].permissions.join(' • ')}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {matched.length > 0
+                            ? matched
+                                .map((m) => `${m.fullName} (${m.companyEmail})`)
+                                .join(', ')
+                            : 'Unassigned — Select employee & save role'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: EMPLOYEE MASTER, ADDRESS, PAN, AADHAAR KYC & LETTERS */}
         {activeTab === 'MASTER' && activeStaff && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -671,21 +938,13 @@ function HrWorkspaceInner() {
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <div>
                     <h2 className="text-lg font-bold">
-                      Complete Employee Database ({activeStaff.empCode})
+                      Employee Database ({activeStaff.empCode} • {mDept} Dept)
                     </h2>
                     <p className="text-xs text-slate-600">
                       Address, PAN, Aadhaar KYC Ref, Offer/Appointment &amp; Resignation Details
                     </p>
                   </div>
-                  <span
-                    className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                      mExitStatus === 'RESIGNED'
-                        ? 'bg-rose-100 text-rose-800'
-                        : mExitStatus === 'NOTICE_PERIOD'
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-emerald-100 text-emerald-800'
-                    }`}
-                  >
+                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100">
                     {mExitStatus}
                   </span>
                 </div>
@@ -715,7 +974,26 @@ function HrWorkspaceInner() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Date of Birth
+                      Department
+                    </label>
+                    <select
+                      value={mDept}
+                      onChange={(e) => setMDept(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      {DEPARTMENTS.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      DOB
                     </label>
                     <input
                       type="date"
@@ -724,9 +1002,6 @@ function HrWorkspaceInner() {
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
                       Mobile No.
@@ -746,17 +1021,6 @@ function HrWorkspaceInner() {
                       type="text"
                       value={mDesignation}
                       onChange={(e) => setMDesignation(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Assigned Site
-                    </label>
-                    <input
-                      type="text"
-                      value={mSite}
-                      onChange={(e) => setMSite(e.target.value)}
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
@@ -782,19 +1046,17 @@ function HrWorkspaceInner() {
                       rows={2}
                       value={mPermAddress}
                       onChange={(e) => setMPermAddress(e.target.value)}
-                      placeholder="Full permanent residential address with PIN"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Current / Correspondence Address
+                      Current Address
                     </label>
                     <textarea
                       rows={2}
                       value={mCurrAddress}
                       onChange={(e) => setMCurrAddress(e.target.value)}
-                      placeholder="Current local address"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
@@ -810,25 +1072,23 @@ function HrWorkspaceInner() {
                       maxLength={10}
                       value={mPan}
                       onChange={(e) => setMPan(e.target.value)}
-                      placeholder="ABCDE1234F"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Aadhaar KYC Status / Ref
+                      Aadhaar KYC Ref
                     </label>
                     <input
                       type="text"
                       value={mAadhaarRef}
                       onChange={(e) => setMAadhaarRef(e.target.value)}
-                      placeholder="UID-KYC-VERIFIED"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Bank Account No.
+                      Bank A/c No.
                     </label>
                     <input
                       type="text"
@@ -875,7 +1135,7 @@ function HrWorkspaceInner() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Appointment Letter No.
+                      Appointment No.
                     </label>
                     <input
                       type="text"
@@ -886,7 +1146,7 @@ function HrWorkspaceInner() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Appointment / Joining Date
+                      Appointment Date
                     </label>
                     <input
                       type="date"
@@ -900,7 +1160,7 @@ function HrWorkspaceInner() {
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-rose-50/70 p-3 rounded-xl border border-rose-200">
                   <div>
                     <label className="block text-xs font-semibold text-rose-900 mb-1">
-                      Employment Status
+                      Status
                     </label>
                     <select
                       value={mExitStatus}
@@ -918,7 +1178,7 @@ function HrWorkspaceInner() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-rose-900 mb-1">
-                      Resignation Date
+                      Resign Date
                     </label>
                     <input
                       type="date"
@@ -940,13 +1200,12 @@ function HrWorkspaceInner() {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-rose-900 mb-1">
-                      Resignation Reason
+                      Reason
                     </label>
                     <input
                       type="text"
                       value={mResignReason}
                       onChange={(e) => setMResignReason(e.target.value)}
-                      placeholder="Personal / Relocation"
                       className="w-full rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs"
                     />
                   </div>
@@ -956,7 +1215,7 @@ function HrWorkspaceInner() {
                   type="submit"
                   className="w-full rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold py-2.5"
                 >
-                  Save Complete Employee Database &amp; Documents
+                  Save Employee Record &amp; Letters
                 </button>
               </form>
 
@@ -974,7 +1233,7 @@ function HrWorkspaceInner() {
                             : 'bg-slate-100 text-slate-700'
                         }`}
                       >
-                        Offer Letter
+                        Offer
                       </button>
                       <button
                         type="button"
@@ -1003,7 +1262,7 @@ function HrWorkspaceInner() {
 
                   <div className="border border-slate-300 rounded-xl p-5 bg-[#FAF8F5] text-xs leading-relaxed space-y-3">
                     <div className="border-b border-slate-300 pb-2 text-center">
-                      <div className="text-sm font-extrabold tracking-wide text-slate-900">
+                      <div className="text-sm font-extrabold text-slate-900">
                         UNIVERSAL ENGICON PVT LTD
                       </div>
                       <div className="text-[11px] text-slate-600">
@@ -1012,98 +1271,64 @@ function HrWorkspaceInner() {
                     </div>
 
                     {selectedLetter === 'OFFER' && (
-                      <div className="space-y-2.5">
+                      <div className="space-y-2">
                         <div className="flex justify-between font-semibold">
                           <span>Ref: {mOfferNo || 'UE/HR/OFR/2026'}</span>
                           <span>Date: {mOfferDate || '2026-11-29'}</span>
                         </div>
-                        <div className="font-bold underline text-center">
-                          OFFER OF EMPLOYMENT
-                        </div>
                         <p>
-                          To, <strong>{mFullName}</strong>
+                          To, <strong>{mFullName}</strong> ({mDept} Dept)
                           <br />
                           Address: {mPermAddress || 'Patna, Bihar'}
                           <br />
-                          PAN: <strong>{mPan || 'N/A'}</strong> | KYC Ref:{' '}
+                          PAN: <strong>{mPan || 'N/A'}</strong> | KYC:{' '}
                           <strong>{mAadhaarRef || 'Verified'}</strong>
                         </p>
                         <p>
-                          Dear <strong>{mFullName}</strong>, we are pleased to offer you the
-                          position of <strong>{mDesignation}</strong> ({mDept}) at{' '}
-                          <strong>UNIVERSAL ENGICON PVT LTD</strong>, posted at{' '}
-                          <strong>{mSite}</strong>, with an Annual CTC of{' '}
+                          Offer for <strong>{mDesignation}</strong> at{' '}
+                          <strong>UNIVERSAL ENGICON PVT LTD</strong> ({mSite}), Annual CTC:{' '}
                           <strong>{formatINR(Number(mCtc) || 0)}</strong>.
-                        </p>
-                        <p className="pt-3 font-semibold">
-                          For UNIVERSAL ENGICON PVT LTD
-                          <br />
-                          Authorized Signatory / Managing Director
                         </p>
                       </div>
                     )}
 
                     {selectedLetter === 'APPOINTMENT' && (
-                      <div className="space-y-2.5">
+                      <div className="space-y-2">
                         <div className="flex justify-between font-semibold">
                           <span>Ref: {mApptNo || 'UE/HR/APT/2026'}</span>
-                          <span>Date: {mApptDate || mJoiningDate || '2026-11-29'}</span>
-                        </div>
-                        <div className="font-bold underline text-center">
-                          LETTER OF APPOINTMENT
+                          <span>Date: {mApptDate || '2026-11-29'}</span>
                         </div>
                         <p>
-                          Employee Code: <strong>{activeStaff.empCode}</strong>
+                          Code: <strong>{activeStaff.empCode}</strong> • Name:{' '}
+                          <strong>{mFullName}</strong>
                           <br />
-                          Name: <strong>{mFullName}</strong> (S/o / W/o:{' '}
-                          {mFatherName || '—'})
+                          Dept: <strong>{mDept}</strong> • Role: <strong>{itRole}</strong>
                           <br />
                           Address: {mCurrAddress || mPermAddress || 'Patna, Bihar'}
                         </p>
                         <p>
-                          Consequent to your acceptance of our offer,{' '}
-                          <strong>UNIVERSAL ENGICON PVT LTD</strong> hereby appoints you as{' '}
-                          <strong>{mDesignation}</strong> effective from{' '}
-                          <strong>{mApptDate || mJoiningDate}</strong> at{' '}
-                          <strong>{mSite}</strong> on an Annual CTC of{' '}
+                          Appointed as <strong>{mDesignation}</strong> effective{' '}
+                          <strong>{mApptDate}</strong> at <strong>{mSite}</strong> on CTC{' '}
                           <strong>{formatINR(Number(mCtc) || 0)}</strong>.
-                        </p>
-                        <p className="pt-3 font-semibold">
-                          For UNIVERSAL ENGICON PVT LTD
-                          <br />
-                          Human Resources / Managing Director
                         </p>
                       </div>
                     )}
 
                     {selectedLetter === 'RESIGNATION' && (
-                      <div className="space-y-2.5">
+                      <div className="space-y-2">
                         <div className="flex justify-between font-semibold">
-                          <span>Emp Code: {activeStaff.empCode}</span>
-                          <span>
-                            Date: {mLastWorkingDate || mResignDate || '2026-11-29'}
-                          </span>
-                        </div>
-                        <div className="font-bold underline text-center">
-                          RESIGNATION ACCEPTANCE &amp; RELIEVING LETTER
+                          <span>Code: {activeStaff.empCode}</span>
+                          <span>Date: {mLastWorkingDate || mResignDate || '2026-11-29'}</span>
                         </div>
                         <p>
-                          To, <strong>{mFullName}</strong> ({mDesignation}, {mDept})
+                          To, <strong>{mFullName}</strong> ({mDesignation}, {mDept} Dept)
                           <br />
                           Address: {mPermAddress || 'Patna, Bihar'}
                         </p>
                         <p>
-                          This is to acknowledge and accept your resignation dated{' '}
-                          <strong>{mResignDate || '—'}</strong> (Reason:{' '}
-                          {mResignReason || 'Personal'}). You are relieved from the
-                          services of <strong>UNIVERSAL ENGICON PVT LTD</strong> ({mSite})
-                          effective close of working hours on{' '}
+                          Resignation dated <strong>{mResignDate || '—'}</strong> (Reason:{' '}
+                          {mResignReason || 'Personal'}) accepted. Relieved effective{' '}
                           <strong>{mLastWorkingDate || '—'}</strong>.
-                        </p>
-                        <p className="pt-3 font-semibold">
-                          For UNIVERSAL ENGICON PVT LTD
-                          <br />
-                          Human Resources / Managing Director
                         </p>
                       </div>
                     )}
@@ -1115,157 +1340,9 @@ function HrWorkspaceInner() {
                   onClick={() => window.print()}
                   className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold py-2.5"
                 >
-                  Print / Save Selected Letter as PDF
+                  Print / Save Letter as PDF
                 </button>
               </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm overflow-x-auto">
-              <h3 className="text-base font-bold mb-3">All Employees Directory</h3>
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b uppercase text-slate-600">
-                  <tr>
-                    <th className="py-2.5 px-3">Code</th>
-                    <th className="py-2.5 px-3">Name</th>
-                    <th className="py-2.5 px-3">Designation &amp; Site</th>
-                    <th className="py-2.5 px-3">PAN &amp; Aadhaar KYC</th>
-                    <th className="py-2.5 px-3">Address</th>
-                    <th className="py-2.5 px-3">Letters</th>
-                    <th className="py-2.5 px-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {staffList.map((st) => (
-                    <tr
-                      key={st.id}
-                      onClick={() => setSelectedStaffId(st.id)}
-                      className="cursor-pointer hover:bg-slate-50"
-                    >
-                      <td className="py-2.5 px-3 font-mono font-semibold">{st.empCode}</td>
-                      <td className="py-2.5 px-3 font-bold">{st.fullName}</td>
-                      <td className="py-2.5 px-3">
-                        {st.designation} • {st.assignedSite}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        PAN: {st.panNumber || '—'} | {st.aadhaarKycRef || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 max-w-xs truncate">
-                        {st.permanentAddress || '—'}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        Offer: {st.offerLetterNo || '—'}
-                        <br />
-                        Appt: {st.appointmentLetterNo || '—'}
-                      </td>
-                      <td className="py-2.5 px-3 font-bold">{st.exitStatus}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: STAFF ONBOARDING & IT ACCESS */}
-        {activeTab === 'ONBOARDING' && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div>
-                <h2 className="text-lg font-bold">
-                  Staff Onboarding &amp; IT Access — {activeStaff?.fullName}
-                </h2>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Role: <strong>{activeStaff?.role}</strong> • Allowed:{' '}
-                  {(ROLE_SCOPES[activeStaff?.role || 'SITE_ENGINEER'] || []).join(' • ')}
-                </p>
-              </div>
-              <span className="text-xs font-semibold text-slate-600">
-                Pending Advance: {formatINR(activeStaff?.advanceBalance || 0)}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <form
-                onSubmit={handleCreateStaff}
-                className="rounded-xl border border-slate-200 bg-[#FAF8F5]/60 p-4 space-y-3"
-              >
-                <div className="text-xs font-bold uppercase text-amber-800">
-                  HR New Staff Entry
-                </div>
-                <input
-                  type="text"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="New Staff Full Name *"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                />
-                <div className="grid grid-cols-2 gap-2.5">
-                  <input
-                    type="text"
-                    value={newDept}
-                    onChange={(e) => setNewDept(e.target.value)}
-                    placeholder="Department"
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  />
-                  <input
-                    type="text"
-                    value={newSite}
-                    onChange={(e) => setNewSite(e.target.value)}
-                    placeholder="Site"
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="w-full rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold py-2.5"
-                >
-                  Add Staff to HR
-                </button>
-              </form>
-
-              <form
-                onSubmit={handleSaveAccess}
-                className="rounded-xl border border-slate-200 bg-[#FAF8F5]/60 p-4 space-y-3"
-              >
-                <div className="text-xs font-bold uppercase text-blue-800">
-                  Dept Head &amp; IT Access ({activeStaff?.fullName})
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <input
-                    type="text"
-                    value={mDesignation}
-                    onChange={(e) => setMDesignation(e.target.value)}
-                    placeholder="Designation"
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  />
-                  <input
-                    type="email"
-                    value={companyEmail}
-                    onChange={(e) => setCompanyEmail(e.target.value)}
-                    placeholder="Company Email"
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as ErpRole)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  <option value="SITE_ENGINEER">SITE_ENGINEER (Restricted)</option>
-                  <option value="PURCHASE_OFFICER">PURCHASE_OFFICER (Up to ₹20,000)</option>
-                  <option value="PURCHASE_MANAGER">PURCHASE_MANAGER (₹20,000 – ₹5,00,000)</option>
-                  <option value="VP_PROCUREMENT">VP_PROCUREMENT (Above ₹5,00,000)</option>
-                  <option value="FINANCE_ACCOUNTS">FINANCE_ACCOUNTS</option>
-                  <option value="HR_ADMIN">HR_ADMIN</option>
-                  <option value="MANAGING_DIRECTOR">MANAGING_DIRECTOR</option>
-                </select>
-                <button
-                  type="submit"
-                  className="w-full rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold py-2.5"
-                >
-                  Save Designation, Email &amp; Role
-                </button>
-              </form>
             </div>
           </div>
         )}
