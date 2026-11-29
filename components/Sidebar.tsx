@@ -119,6 +119,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'HR & Payroll',
     href: '/hr',
     icon: <Users className="w-4 h-4" />,
+    children: [
+      { label: 'Staff Onboarding & IT', href: '/hr?tab=ONBOARDING' },
+      { label: 'Corporate Payroll', href: '/hr?tab=PAYROLL' },
+      { label: 'Salary Advance Ledger', href: '/hr?tab=ADVANCE' },
+      { label: 'Contractor Labour Muster', href: '/hr?tab=MUSTER' },
+    ],
   },
   {
     label: 'System Audit Logs',
@@ -129,11 +135,12 @@ const NAV_ITEMS: NavItem[] = [
 
 function checkRouteAllowed(role: ErpRole | null, href: string): boolean {
   if (!role) return true;
-  if (href === '/projects' || href === '/site-payments') {
-    const allowed = canAccessRoute(role, href);
+  const baseHref = href.split('?')[0];
+  if (baseHref === '/projects' || baseHref === '/site-payments') {
+    const allowed = canAccessRoute(role, baseHref);
     return allowed || canAccessRoute(role, '/mr') || canAccessRoute(role, '/');
   }
-  return canAccessRoute(role, href);
+  return canAccessRoute(role, baseHref);
 }
 
 export default function Sidebar() {
@@ -141,6 +148,7 @@ export default function Sidebar() {
   const router = useRouter();
   const [role, setRole] = useState<ErpRole | null>(null);
   const [salesOpen, setSalesOpen] = useState(true);
+  const [hrOpen, setHrOpen] = useState(true);
 
   useEffect(() => {
     setRole(getClientErpRole());
@@ -173,16 +181,28 @@ export default function Sidebar() {
 
       <nav className="flex-1 overflow-y-auto p-3 space-y-1.5">
         {visibleItems.map((item) => {
+          const isHrGroup = item.label === 'HR & Payroll';
+          const isOpen = isHrGroup ? hrOpen : salesOpen;
+          const toggleOpen = () => {
+            if (isHrGroup) {
+              setHrOpen((prev) => !prev);
+            } else {
+              setSalesOpen((prev) => !prev);
+            }
+          };
+
           const isActive =
             pathname === item.href ||
-            (item.children && item.children.some((c) => pathname === c.href));
+            pathname.startsWith(`${item.href}/`) ||
+            (item.children &&
+              item.children.some((c) => pathname === c.href.split('?')[0]));
 
           if (item.children) {
             return (
               <div key={item.label} className="space-y-1">
                 <button
                   type="button"
-                  onClick={() => setSalesOpen((prev) => !prev)}
+                  onClick={toggleOpen}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-all duration-150 ${
                     isActive
                       ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-[0_3px_0_#92400e]'
@@ -193,17 +213,18 @@ export default function Sidebar() {
                     {item.icon}
                     {item.label}
                   </span>
-                  {salesOpen ? (
+                  {isOpen ? (
                     <ChevronDown className="w-4 h-4" />
                   ) : (
                     <ChevronRight className="w-4 h-4" />
                   )}
                 </button>
 
-                {salesOpen && (
+                {isOpen && (
                   <div className="pl-5 space-y-1 border-l-2 border-slate-800 ml-3">
                     {item.children.map((sub) => {
-                      const subActive = pathname === sub.href;
+                      const subBase = sub.href.split('?')[0];
+                      const subActive = pathname === subBase && !isHrGroup;
                       return (
                         <Link
                           key={sub.href}
