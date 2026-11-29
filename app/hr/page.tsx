@@ -1,1631 +1,1355 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import React, { useEffect, useState, useMemo } from 'react';
+import { supabase } from '@/lib/supabase';
+import { forwardEmployeeToIT } from '@/lib/it-provisioning';
+import {
+  Users,
+  UserPlus,
+  Wallet,
+  CreditCard,
+  CalendarCheck,
+  HardHat,
+  FileText,
+  ArrowRightLeft,
+  Send,
+  CheckCircle2,
+  AlertCircle,
+  Search,
+  Plus,
+  RefreshCw,
+  Building2,
+  X,
+  ShieldCheck,
+} from 'lucide-react';
 
-type HrTab = 'MASTER' | 'ONBOARDING' | 'PAYROLL' | 'ADVANCE' | 'MUSTER';
-type LetterType = 'OFFER' | 'APPOINTMENT' | 'RESIGNATION';
+type HrTab =
+  | 'ONBOARDING'
+  | 'EMPLOYEES'
+  | 'PAYROLL'
+  | 'ADVANCES'
+  | 'ATTENDANCE'
+  | 'MUSTER_ROLL'
+  | 'DOCUMENTS';
 
-type ErpRole =
-  | 'SITE_ENGINEER'
-  | 'PURCHASE_OFFICER'
-  | 'PURCHASE_MANAGER'
-  | 'VP_PROCUREMENT'
-  | 'FINANCE_ACCOUNTS'
-  | 'HR_ADMIN'
-  | 'MANAGING_DIRECTOR'
-  | 'IT_SUPPORT_ENGINEER'
-  | 'IT_SYSTEM_ADMIN'
-  | 'IT_SECURITY_RBAC_LEAD'
-  | 'IT_HEAD';
-
-const DEPARTMENTS = [
-  'IT',
-  'Engineering',
-  'Procurement',
-  'Finance',
-  'Real Estate & Sales',
-  'HR',
-] as const;
-
-const ROLE_SCOPES: Record<ErpRole, { dept: string; permissions: string[] }> = {
-  SITE_ENGINEER: {
-    dept: 'Engineering',
-    permissions: ['Material Indents', 'Site Execution', 'Finance Payment Check'],
-  },
-  PURCHASE_OFFICER: {
-    dept: 'Procurement',
-    permissions: ['Material Indents', 'Vendors', 'PO up to ₹20,000'],
-  },
-  PURCHASE_MANAGER: {
-    dept: 'Procurement',
-    permissions: ['Material Indents', 'Vendors', 'PO ₹20,000 – ₹5,00,000'],
-  },
-  VP_PROCUREMENT: {
-    dept: 'Procurement',
-    permissions: ['Material Indents', 'Vendors', 'PO Above ₹5,00,000', 'Finance Check'],
-  },
-  FINANCE_ACCOUNTS: {
-    dept: 'Finance',
-    permissions: ['Finance Ledger', 'Corporate Payroll', 'RA Billing'],
-  },
-  HR_ADMIN: {
-    dept: 'HR',
-    permissions: ['Staff Onboarding', 'Corporate Payroll', 'Attendance'],
-  },
-  MANAGING_DIRECTOR: {
-    dept: 'Executive',
-    permissions: ['All ERP Modules & Approvals'],
-  },
-  IT_SUPPORT_ENGINEER: {
-    dept: 'IT',
-    permissions: ['Company Email Setup', 'Onboarding Ticket Fulfillment', 'Audit Logs (Read)'],
-  },
-  IT_SYSTEM_ADMIN: {
-    dept: 'IT',
-    permissions: ['Email Setup', 'System & Deployment Health', 'Audit Logs (Read)'],
-  },
-  IT_SECURITY_RBAC_LEAD: {
-    dept: 'IT',
-    permissions: ['Role & Permission Assignment', 'Access Restriction', 'Audit Logs (Read)'],
-  },
-  IT_HEAD: {
-    dept: 'IT',
-    permissions: [
-      'Email Setup',
-      'System & Deployment Health',
-      'Role & Permission Assignment',
-      'Audit Logs (Full)',
-    ],
-  },
-};
-
-interface StaffMember {
+interface EmployeeRecord {
   id: string;
-  empCode: string;
-  fullName: string;
-  fatherOrSpouseName: string;
-  dob: string;
-  phone: string;
+  employee_code: string;
+  full_name: string;
   department: string;
   designation: string;
-  assignedSite: string;
-  joiningDate: string;
-  baseCtc: number;
-  companyEmail: string;
-  role: ErpRole;
-  allowedModules: string[];
-  permanentAddress: string;
-  currentAddress: string;
-  panNumber: string;
-  aadhaarKycRef: string;
-  bankAccountNo: string;
-  ifscCode: string;
-  offerLetterNo: string;
-  offerDate: string;
-  appointmentLetterNo: string;
-  appointmentDate: string;
-  exitStatus: 'ACTIVE' | 'NOTICE_PERIOD' | 'RESIGNED';
-  resignationDate: string;
-  lastWorkingDate: string;
-  resignationReason: string;
-  advanceBalance: number;
+  site_location: string;
+  phone: string;
+  personal_email: string;
+  corporate_email: string;
+  joining_date: string;
+  basic_salary: number;
+  hra: number;
+  allowances: number;
+  aadhaar_no: string;
+  pan_no: string;
+  address: string;
+  job_profile: string;
+  assigned_role: string;
+  status: 'ACTIVE' | 'ONBOARDING' | 'RESIGNED';
+  it_forwarded: boolean;
+  offer_letter_ref: string;
+  appointment_letter_ref: string;
+  resignation_letter_ref: string;
+  cl_balance: number;
+  sl_balance: number;
+  el_balance: number;
 }
 
-interface PayrollItem {
+interface AdvanceRecord {
   id: string;
-  month: string;
-  staffName: string;
-  gross: number;
-  pfEsic: number;
-  advanceDeducted: number;
-  netPayable: number;
+  employee_code: string;
+  employee_name: string;
+  amount: number;
+  recovered_amount: number;
+  reason: string;
+  date: string;
+  status: 'OPEN' | 'SETTLED';
 }
 
-interface AdvanceItem {
+interface MusterRecord {
   id: string;
   date: string;
-  staffName: string;
-  type: 'ISSUED' | 'RECOVERED';
-  amount: number;
+  site_location: string;
+  contractor_name: string;
+  mason_count: number;
+  helper_count: number;
+  daily_wage_total: number;
   remarks: string;
 }
 
-interface MusterItem {
-  id: string;
-  date: string;
-  contractor: string;
-  site: string;
-  trade: string;
-  workers: number;
-  rate: number;
-  total: number;
-}
+const DEPARTMENTS = [
+  'Civil Execution & Site',
+  'Procurement & Purchase',
+  'Central Store & Inventory',
+  'Finance & Accounts',
+  'Human Resources (HR)',
+  'Real Estate Sales & CRM',
+  'Plant & Machinery',
+  'IT & Systems',
+  'Management / Corporate',
+];
 
-function getSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return null;
-  return createClient(url, key);
-}
+const ERP_ROLES = [
+  { value: 'SITE_ENGINEER', label: 'Site Engineer (Restricted Site Access)' },
+  { value: 'PURCHASE_OFFICER', label: 'Purchase Officer (PO up to ₹20k)' },
+  { value: 'PURCHASE_MANAGER', label: 'Purchase Manager (PO ₹20k – ₹5L)' },
+  { value: 'VP_PROCUREMENT', label: 'VP Procurement (PO > ₹5L)' },
+  { value: 'STORE_MANAGER', label: 'Central Store & GRN Manager' },
+  { value: 'ACCOUNTANT', label: 'Finance & GST Accountant' },
+  { value: 'HR_MANAGER', label: 'HR & Payroll Manager' },
+  { value: 'SALES_EXECUTIVE', label: 'Real Estate Sales Executive' },
+  { value: 'IT_ADMIN', label: 'IT Administrator' },
+  { value: 'MD', label: 'Managing Director' },
+];
 
-function parseTab(raw: string | null): HrTab {
-  const upper = (raw || '').toUpperCase();
-  if (
-    upper === 'MASTER' ||
-    upper === 'ONBOARDING' ||
-    upper === 'PAYROLL' ||
-    upper === 'ADVANCE' ||
-    upper === 'MUSTER'
-  ) {
-    return upper;
-  }
-  return 'ONBOARDING';
-}
+export default function HRManagementPage() {
+  const [activeTab, setActiveTab] = useState<HrTab>('ONBOARDING');
+  const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
+  const [advances, setAdvances] = useState<AdvanceRecord[]>([]);
+  const [musterRolls, setMusterRolls] = useState<MusterRecord[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-function readWindowTab(): HrTab | null {
-  if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
-  const raw = params.get('tab');
-  return raw ? parseTab(raw) : null;
-}
+  // 3-Step Onboarding Form State
+  const [onboardStep, setOnboardStep] = useState<1 | 2 | 3>(1);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [onboardForm, setOnboardForm] = useState({
+    employee_code: '',
+    full_name: '',
+    phone: '',
+    personal_email: '',
+    joining_date: new Date().toISOString().split('T')[0],
+    aadhaar_no: '',
+    pan_no: '',
+    address: '',
+    basic_salary: '',
+    hra: '',
+    allowances: '',
+    department: 'Civil Execution & Site',
+    designation: '',
+    site_location: 'Head Office - Patna',
+    assigned_role: 'SITE_ENGINEER',
+    job_profile: '',
+    corporate_email: '',
+    offer_letter_ref: '',
+    appointment_letter_ref: '',
+  });
 
-function formatINR(val: number): string {
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(Number.isFinite(val) ? val : 0);
-}
+  // Site Transfer Modal State
+  const [transferEmp, setTransferEmp] = useState<EmployeeRecord | null>(null);
+  const [newSiteLocation, setNewSiteLocation] = useState<string>('');
 
-function HrWorkspaceInner() {
-  const supabase = useMemo(() => getSupabase(), []);
-  const searchParams = useSearchParams();
-  const router = useRouter();
+  // Salary Advance Form State
+  const [advanceForm, setAdvanceForm] = useState({
+    employee_code: '',
+    amount: '',
+    reason: '',
+    date: new Date().toISOString().split('T')[0],
+  });
 
-  const [activeTab, setActiveTab] = useState<HrTab>(() =>
-    readWindowTab() ?? parseTab(searchParams.get('tab'))
-  );
+  // Contractor Muster Roll Form State
+  const [musterForm, setMusterForm] = useState({
+    date: new Date().toISOString().split('T')[0],
+    site_location: 'Patna Site',
+    contractor_name: '',
+    mason_count: '0',
+    helper_count: '0',
+    daily_wage_total: '',
+    remarks: '',
+  });
 
-  useEffect(() => {
-    const paramTab = searchParams.get('tab');
-    if (paramTab) {
-      setActiveTab(parseTab(paramTab));
-      return;
+  const showToast = (msg: string) => {
+    setSuccessMsg(msg);
+    setTimeout(() => setSuccessMsg(null), 4500);
+  };
+
+  const fetchEmployees = async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    const { data, error } = await supabase
+      .from('hr_employees')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      // Table agar abhi empty/absent hai toh crash na ho
+      console.warn('hr_employees fetch note:', error.message);
+    } else if (data) {
+      setEmployees(data as EmployeeRecord[]);
     }
-    const winTab = readWindowTab();
-    if (winTab) setActiveTab(winTab);
-  }, [searchParams]);
+    setLoading(false);
+  };
 
   useEffect(() => {
-    const onCustomTab = (ev: Event) => {
-      const customEv = ev as CustomEvent<string>;
-      if (customEv.detail) setActiveTab(parseTab(customEv.detail));
-    };
-    const onPopState = () => {
-      const winTab = readWindowTab();
-      if (winTab) setActiveTab(winTab);
-    };
-    window.addEventListener('hr-tab-change', onCustomTab);
-    window.addEventListener('popstate', onPopState);
-    return () => {
-      window.removeEventListener('hr-tab-change', onCustomTab);
-      window.removeEventListener('popstate', onPopState);
-    };
+    fetchEmployees();
   }, []);
 
-  function handleTabChange(next: HrTab) {
-    setActiveTab(next);
-    if (typeof window !== 'undefined') {
-      window.history.pushState(null, '', `/hr?tab=${next}`);
-    }
-    router.replace(`/hr?tab=${next}`, { scroll: false });
-  }
-
-  const [staffList, setStaffList] = useState<StaffMember[]>([
-    {
-      id: 'st-101',
-      empCode: 'UE-EMP-101',
-      fullName: 'Rahul Verma',
-      fatherOrSpouseName: 'Suresh Prasad Verma',
-      dob: '1994-08-14',
-      phone: '9835011101',
-      department: 'Engineering',
-      designation: 'Site Engineer',
-      assignedSite: 'Sahar Apartment (Patna)',
-      joiningDate: '2026-04-01',
-      baseCtc: 600000,
-      companyEmail: 'rahul.verma@universalengicon.com',
-      role: 'SITE_ENGINEER',
-      allowedModules: ROLE_SCOPES.SITE_ENGINEER.permissions,
-      permanentAddress: 'House No. 42, Boring Road, Patna, Bihar - 800001',
-      currentAddress: 'Flat 203, Rajendra Nagar, Patna, Bihar - 800016',
-      panNumber: 'ABCDE1234F',
-      aadhaarKycRef: 'UID-KYC-VERIFIED',
-      bankAccountNo: '3491002100045812',
-      ifscCode: 'PUNB0349100',
-      offerLetterNo: 'UE/HR/OFR/2026/101',
-      offerDate: '2026-03-18',
-      appointmentLetterNo: 'UE/HR/APT/2026/101',
-      appointmentDate: '2026-04-01',
-      exitStatus: 'ACTIVE',
-      resignationDate: '',
-      lastWorkingDate: '',
-      resignationReason: '',
-      advanceBalance: 15000,
-    },
-    {
-      id: 'st-201',
-      empCode: 'UE-IT-201',
-      fullName: 'Deepak Kumar',
-      fatherOrSpouseName: 'Rajesh Kumar',
-      dob: '1993-11-05',
-      phone: '9835044401',
-      department: 'IT',
-      designation: 'IT Head',
-      assignedSite: 'Patna HQ',
-      joiningDate: '2026-02-01',
-      baseCtc: 960000,
-      companyEmail: 'deepak.it@universalengicon.com',
-      role: 'IT_HEAD',
-      allowedModules: ROLE_SCOPES.IT_HEAD.permissions,
-      permanentAddress: 'Kankarbagh Main Road, Patna, Bihar - 800020',
-      currentAddress: 'Kankarbagh Main Road, Patna, Bihar - 800020',
-      panNumber: 'KLMNO4321P',
-      aadhaarKycRef: 'UID-KYC-VERIFIED',
-      bankAccountNo: '11220033004455',
-      ifscCode: 'SBIN0001234',
-      offerLetterNo: 'UE/HR/OFR/2026/201',
-      offerDate: '2026-01-20',
-      appointmentLetterNo: 'UE/HR/APT/2026/201',
-      appointmentDate: '2026-02-01',
-      exitStatus: 'ACTIVE',
-      resignationDate: '',
-      lastWorkingDate: '',
-      resignationReason: '',
-      advanceBalance: 0,
-    },
-  ]);
-
-  const [selectedStaffId, setSelectedStaffId] = useState<string>('st-201');
-  const [message, setMessage] = useState<string>('');
-  const [selectedLetter, setSelectedLetter] = useState<LetterType>('OFFER');
-
-  const activeStaff = useMemo(
-    () => staffList.find((s) => s.id === selectedStaffId) || staffList[0],
-    [staffList, selectedStaffId]
-  );
-
-  // Onboarding + Dept Head + IT Provisioning States
-  const [newName, setNewName] = useState('');
-  const [newDept, setNewDept] = useState<string>('IT');
-  const [newSite, setNewSite] = useState('Patna HQ');
-  const [hodDesignation, setHodDesignation] = useState('IT System Administrator');
-  const [itCompanyEmail, setItCompanyEmail] = useState('deepak.it@universalengicon.com');
-  const [itRole, setItRole] = useState<ErpRole>('IT_HEAD');
-
-  // Employee Master & KYC States
-  const [mFullName, setMFullName] = useState('');
-  const [mFatherName, setMFatherName] = useState('');
-  const [mDob, setMDob] = useState('');
-  const [mPhone, setMPhone] = useState('');
-  const [mDept, setMDept] = useState<string>('IT');
-  const [mDesignation, setMDesignation] = useState('');
-  const [mSite, setMSite] = useState('');
-  const [mCtc, setMCtc] = useState('600000');
-  const [mPermAddress, setMPermAddress] = useState('');
-  const [mCurrAddress, setMCurrAddress] = useState('');
-  const [mPan, setMPan] = useState('');
-  const [mAadhaarRef, setMAadhaarRef] = useState('');
-  const [mBankAcc, setMBankAcc] = useState('');
-  const [mIfsc, setMIfsc] = useState('');
-  const [mOfferNo, setMOfferNo] = useState('');
-  const [mOfferDate, setMOfferDate] = useState('');
-  const [mApptNo, setMApptNo] = useState('');
-  const [mApptDate, setMApptDate] = useState('');
-  const [mExitStatus, setMExitStatus] = useState<'ACTIVE' | 'NOTICE_PERIOD' | 'RESIGNED'>('ACTIVE');
-  const [mResignDate, setMResignDate] = useState('');
-  const [mLastWorkingDate, setMLastWorkingDate] = useState('');
-  const [mResignReason, setMResignReason] = useState('');
-
-  // Payroll states
-  const [payMonth, setPayMonth] = useState('2026-11');
-  const [basic, setBasic] = useState('25000');
-  const [hra, setHra] = useState('10000');
-  const [siteAllow, setSiteAllow] = useState('5000');
-  const [pfEsic, setPfEsic] = useState('3000');
-  const [advDeduction, setAdvDeduction] = useState('5000');
-  const [payrollRows, setPayrollRows] = useState<PayrollItem[]>([
-    {
-      id: 'pay-1',
-      month: '2026-10',
-      staffName: 'Rahul Verma',
-      gross: 40000,
-      pfEsic: 3000,
-      advanceDeducted: 5000,
-      netPayable: 32000,
-    },
-  ]);
-
-  // Advance states
-  const [advType, setAdvType] = useState<'ISSUED' | 'RECOVERED'>('ISSUED');
-  const [advAmount, setAdvAmount] = useState('10000');
-  const [advDate, setAdvDate] = useState('2026-11-29');
-  const [advRemarks, setAdvRemarks] = useState('Site mobilization advance');
-  const [advanceRows, setAdvanceRows] = useState<AdvanceItem[]>([
-    {
-      id: 'adv-1',
-      date: '2026-11-01',
-      staffName: 'Rahul Verma',
-      type: 'ISSUED',
-      amount: 15000,
-      remarks: 'Initial site mobilization advance',
-    },
-  ]);
-
-  // Muster states
-  const [contractor, setContractor] = useState('Apex Civil & Infra Works');
-  const [musterSite, setMusterSite] = useState('Sahar Apartment (Patna)');
-  const [trade, setTrade] = useState('Mason (Rajmistri)');
-  const [workers, setWorkers] = useState('12');
-  const [rate, setRate] = useState('600');
-  const [musterDate, setMusterDate] = useState('2026-11-29');
-  const [musterRows, setMusterRows] = useState<MusterItem[]>([
-    {
-      id: 'mst-1',
-      date: '2026-11-29',
-      contractor: 'Apex Civil & Infra Works',
-      site: 'Sahar Apartment (Patna)',
-      trade: 'Mason (Rajmistri)',
-      workers: 12,
-      rate: 600,
-      total: 7200,
-    },
-  ]);
-
-  useEffect(() => {
-    if (!activeStaff) return;
-    setMFullName(activeStaff.fullName);
-    setMFatherName(activeStaff.fatherOrSpouseName);
-    setMDob(activeStaff.dob);
-    setMPhone(activeStaff.phone);
-    setMDept(activeStaff.department);
-    setMDesignation(activeStaff.designation);
-    setHodDesignation(activeStaff.designation);
-    setMSite(activeStaff.assignedSite);
-    setNewSite(activeStaff.assignedSite);
-    setMCtc(String(activeStaff.baseCtc || 0));
-    setMPermAddress(activeStaff.permanentAddress);
-    setMCurrAddress(activeStaff.currentAddress);
-    setMPan(activeStaff.panNumber);
-    setMAadhaarRef(activeStaff.aadhaarKycRef);
-    setMBankAcc(activeStaff.bankAccountNo);
-    setMIfsc(activeStaff.ifscCode);
-    setMOfferNo(activeStaff.offerLetterNo);
-    setMOfferDate(activeStaff.offerDate);
-    setMApptNo(activeStaff.appointmentLetterNo);
-    setMApptDate(activeStaff.appointmentDate);
-    setMExitStatus(activeStaff.exitStatus);
-    setMResignDate(activeStaff.resignationDate);
-    setMLastWorkingDate(activeStaff.lastWorkingDate);
-    setMResignReason(activeStaff.resignationReason);
-    setItCompanyEmail(activeStaff.companyEmail);
-    setItRole(activeStaff.role);
-    setAdvDeduction(String(Math.min(activeStaff.advanceBalance, 5000)));
-  }, [activeStaff]);
-
-  function handleRoleSelectInIt(nextRole: ErpRole) {
-    setItRole(nextRole);
-    const defaultDept = ROLE_SCOPES[nextRole]?.dept;
-    if (defaultDept === 'IT') {
-      setNewDept('IT');
-    }
-  }
-
-  function handleCreateStaff(e: React.FormEvent) {
+  // Step 3 Final Submit: Save Employee + Forward to IT Provisioning Queue
+  const handleCompleteOnboarding = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
-    const seq = 101 + staffList.length;
-    const initialRole: ErpRole = newDept === 'IT' ? 'IT_SUPPORT_ENGINEER' : 'SITE_ENGINEER';
-    const created: StaffMember = {
-      id: `st-${Date.now()}`,
-      empCode: newDept === 'IT' ? `UE-IT-${seq}` : `UE-EMP-${seq}`,
-      fullName: newName.trim(),
-      fatherOrSpouseName: '',
-      dob: '',
-      phone: '',
-      department: newDept,
-      designation: newDept === 'IT' ? 'IT Support Engineer' : 'Site Engineer',
-      assignedSite: newSite,
-      joiningDate: '2026-11-29',
-      baseCtc: 600000,
-      companyEmail: 'pending@universalengicon.com',
-      role: initialRole,
-      allowedModules: ROLE_SCOPES[initialRole].permissions,
-      permanentAddress: '',
-      currentAddress: '',
-      panNumber: '',
-      aadhaarKycRef: '',
-      bankAccountNo: '',
-      ifscCode: '',
-      offerLetterNo: `UE/HR/OFR/2026/${seq}`,
-      offerDate: '2026-11-29',
-      appointmentLetterNo: `UE/HR/APT/2026/${seq}`,
-      appointmentDate: '2026-11-29',
-      exitStatus: 'ACTIVE',
-      resignationDate: '',
-      lastWorkingDate: '',
-      resignationReason: '',
-      advanceBalance: 0,
-    };
-    setStaffList((prev) => [...prev, created]);
-    setSelectedStaffId(created.id);
-    setNewName('');
-    setMessage(
-      `Added ${created.fullName} (${created.empCode}) under ${created.department} department.`
-    );
-  }
-
-  async function handleSaveItProvisioning(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeStaff) return;
-    const nextDept = ROLE_SCOPES[itRole]?.dept === 'IT' ? 'IT' : newDept;
-    const nextModules = ROLE_SCOPES[itRole]?.permissions || [];
-
-    if (supabase && !activeStaff.id.startsWith('st-')) {
-      await supabase
-        .from('employees')
-        .update({
-          department: nextDept,
-          designation: hodDesignation.trim() || activeStaff.designation,
-          assigned_site: newSite,
-          company_email: itCompanyEmail.trim() || activeStaff.companyEmail,
-          erp_role: itRole,
-          allowed_modules: nextModules,
-          it_provisioned_by: 'IT Department',
-          it_provisioned_at: new Date().toISOString(),
-        })
-        .eq('id', activeStaff.id);
+    if (!onboardForm.employee_code.trim() || !onboardForm.full_name.trim() || !onboardForm.designation.trim()) {
+      setErrorMsg('Employee Code, Full Name aur Designation zaroori hain.');
+      return;
     }
 
-    setStaffList((prev) =>
-      prev.map((s) =>
-        s.id === activeStaff.id
-          ? {
-              ...s,
-              department: nextDept,
-              designation: hodDesignation.trim() || s.designation,
-              assignedSite: newSite,
-              companyEmail: itCompanyEmail.trim() || s.companyEmail,
-              role: itRole,
-              allowedModules: nextModules,
-            }
-          : s
-      )
-    );
-    setMessage(
-      `IT provisioned ${itCompanyEmail} in ${nextDept} Dept with role ${itRole} for ${activeStaff.fullName}.`
-    );
-  }
+    setSubmitting(true);
+    setErrorMsg(null);
 
-  async function handleSaveMasterProfile(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeStaff) return;
-
-    const updated: StaffMember = {
-      ...activeStaff,
-      fullName: mFullName.trim() || activeStaff.fullName,
-      fatherOrSpouseName: mFatherName.trim(),
-      dob: mDob,
-      phone: mPhone.trim(),
-      department: mDept,
-      designation: mDesignation.trim() || activeStaff.designation,
-      assignedSite: mSite.trim() || activeStaff.assignedSite,
-      baseCtc: Number(mCtc) || 0,
-      permanentAddress: mPermAddress.trim(),
-      currentAddress: mCurrAddress.trim(),
-      panNumber: mPan.trim().toUpperCase(),
-      aadhaarKycRef: mAadhaarRef.trim(),
-      bankAccountNo: mBankAcc.trim(),
-      ifscCode: mIfsc.trim().toUpperCase(),
-      offerLetterNo: mOfferNo.trim(),
-      offerDate: mOfferDate,
-      appointmentLetterNo: mApptNo.trim(),
-      appointmentDate: mApptDate,
-      exitStatus: mExitStatus,
-      resignationDate: mResignDate,
-      lastWorkingDate: mLastWorkingDate,
-      resignationReason: mResignReason.trim(),
+    const empCode = onboardForm.employee_code.trim().toUpperCase();
+    const newRecord: EmployeeRecord = {
+      id: crypto.randomUUID(),
+      employee_code: empCode,
+      full_name: onboardForm.full_name.trim(),
+      department: onboardForm.department,
+      designation: onboardForm.designation.trim(),
+      site_location: onboardForm.site_location.trim() || 'Head Office - Patna',
+      phone: onboardForm.phone.trim(),
+      personal_email: onboardForm.personal_email.trim(),
+      corporate_email: onboardForm.corporate_email.trim().toLowerCase(),
+      joining_date: onboardForm.joining_date,
+      basic_salary: Number(onboardForm.basic_salary) || 0,
+      hra: Number(onboardForm.hra) || 0,
+      allowances: Number(onboardForm.allowances) || 0,
+      aadhaar_no: onboardForm.aadhaar_no.trim(),
+      pan_no: onboardForm.pan_no.trim().toUpperCase(),
+      address: onboardForm.address.trim(),
+      job_profile: onboardForm.job_profile.trim(),
+      assigned_role: onboardForm.assigned_role,
+      status: 'ONBOARDING',
+      it_forwarded: true,
+      offer_letter_ref: onboardForm.offer_letter_ref.trim(),
+      appointment_letter_ref: onboardForm.appointment_letter_ref.trim(),
+      resignation_letter_ref: '',
+      cl_balance: 12,
+      sl_balance: 10,
+      el_balance: 15,
     };
 
-    if (supabase && !activeStaff.id.startsWith('st-')) {
-      await supabase
-        .from('employees')
-        .update({
-          full_name: updated.fullName,
-          father_or_spouse_name: updated.fatherOrSpouseName,
-          dob: updated.dob || null,
-          phone: updated.phone,
-          department: updated.department,
-          designation: updated.designation,
-          assigned_site: updated.assignedSite,
-          base_ctc: updated.baseCtc,
-          permanent_address: updated.permanentAddress,
-          current_address: updated.currentAddress,
-          pan_number: updated.panNumber,
-          aadhaar_kyc_ref: updated.aadhaarKycRef,
-          bank_account_no: updated.bankAccountNo,
-          ifsc_code: updated.ifscCode,
-          offer_letter_no: updated.offerLetterNo,
-          offer_date: updated.offerDate || null,
-          appointment_letter_no: updated.appointmentLetterNo,
-          appointment_date: updated.appointmentDate || null,
-          exit_status: updated.exitStatus,
-          resignation_date: updated.resignationDate || null,
-          last_working_date: updated.lastWorkingDate || null,
-          resignation_reason: updated.resignationReason,
-        })
-        .eq('id', activeStaff.id);
+    // 1. Save to hr_employees (if table exists in Supabase)
+    const { error: dbErr } = await supabase.from('hr_employees').insert([
+      {
+        employee_code: newRecord.employee_code,
+        full_name: newRecord.full_name,
+        department: newRecord.department,
+        designation: newRecord.designation,
+        site_location: newRecord.site_location,
+        phone: newRecord.phone,
+        personal_email: newRecord.personal_email,
+        corporate_email: newRecord.corporate_email,
+        joining_date: newRecord.joining_date,
+        basic_salary: newRecord.basic_salary,
+        hra: newRecord.hra,
+        allowances: newRecord.allowances,
+        aadhaar_no: newRecord.aadhaar_no,
+        pan_no: newRecord.pan_no,
+        address: newRecord.address,
+        job_profile: newRecord.job_profile,
+        assigned_role: newRecord.assigned_role,
+        status: newRecord.status,
+        it_forwarded: true,
+        offer_letter_ref: newRecord.offer_letter_ref,
+        appointment_letter_ref: newRecord.appointment_letter_ref,
+        cl_balance: 12,
+        sl_balance: 10,
+        el_balance: 15,
+      },
+    ]);
+
+    if (dbErr) {
+      // Local state update even if hr_employees table schema differs
+      setEmployees((prev) => [newRecord, ...prev]);
+    } else {
+      await fetchEmployees();
     }
 
-    setStaffList((prev) =>
-      prev.map((s) => (s.id === activeStaff.id ? updated : s))
-    );
-    setMessage(
-      `Saved Employee Master & Letters for ${updated.fullName} (${updated.department}).`
-    );
-  }
+    // 2. Forward directly to IT Provisioning Queue (Supabase it_provisioning_requests)
+    const itRes = await forwardEmployeeToIT({
+      employee_code: newRecord.employee_code,
+      employee_name: newRecord.full_name,
+      department: newRecord.department,
+      designation: newRecord.designation,
+      site_location: newRecord.site_location,
+      job_profile: newRecord.job_profile,
+      requested_by: 'HR / Dept Head',
+      corporate_email: newRecord.corporate_email,
+      assigned_role: newRecord.assigned_role,
+    });
 
-  function handleRunPayroll(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeStaff) return;
-    const gross =
-      (Number(basic) || 0) + (Number(hra) || 0) + (Number(siteAllow) || 0);
-    const ded = Number(pfEsic) || 0;
-    const advUsed = Math.min(
-      Math.max(Number(advDeduction) || 0, 0),
-      activeStaff.advanceBalance
-    );
-    const net = Math.max(gross - ded - advUsed, 0);
-    const remAdv = Math.max(activeStaff.advanceBalance - advUsed, 0);
+    setSubmitting(false);
 
-    setPayrollRows((prev) => [
-      {
-        id: `pay-${Date.now()}`,
-        month: payMonth,
-        staffName: activeStaff.fullName,
-        gross,
-        pfEsic: ded,
-        advanceDeducted: advUsed,
-        netPayable: net,
-      },
-      ...prev,
-    ]);
-
-    if (advUsed > 0) {
-      setAdvanceRows((prev) => [
-        {
-          id: `adv-${Date.now()}`,
-          date: new Date().toISOString().slice(0, 10),
-          staffName: activeStaff.fullName,
-          type: 'RECOVERED',
-          amount: advUsed,
-          remarks: `Payroll deduction (${payMonth})`,
-        },
-        ...prev,
-      ]);
+    if (!itRes.ok && !itRes.alreadyExists) {
+      setErrorMsg(itRes.message);
+    } else {
+      showToast(itRes.message);
+      setOnboardStep(1);
+      setOnboardForm({
+        employee_code: '',
+        full_name: '',
+        phone: '',
+        personal_email: '',
+        joining_date: new Date().toISOString().split('T')[0],
+        aadhaar_no: '',
+        pan_no: '',
+        address: '',
+        basic_salary: '',
+        hra: '',
+        allowances: '',
+        department: 'Civil Execution & Site',
+        designation: '',
+        site_location: 'Head Office - Patna',
+        assigned_role: 'SITE_ENGINEER',
+        job_profile: '',
+        corporate_email: '',
+        offer_letter_ref: '',
+        appointment_letter_ref: '',
+      });
     }
+  };
 
-    setStaffList((prev) =>
-      prev.map((s) =>
-        s.id === activeStaff.id ? { ...s, advanceBalance: remAdv } : s
+  // Manual Forward to IT from Employee Master
+  const handleManualForwardToIT = async (emp: EmployeeRecord) => {
+    setErrorMsg(null);
+    const itRes = await forwardEmployeeToIT({
+      employee_code: emp.employee_code,
+      employee_name: emp.full_name,
+      department: emp.department,
+      designation: emp.designation,
+      site_location: emp.site_location,
+      job_profile: emp.job_profile,
+      requested_by: 'HR / Dept Head',
+      corporate_email: emp.corporate_email,
+      assigned_role: emp.assigned_role,
+    });
+
+    if (!itRes.ok) {
+      setErrorMsg(itRes.message);
+    } else {
+      setEmployees((prev) =>
+        prev.map((item) => (item.id === emp.id ? { ...item, it_forwarded: true } : item))
+      );
+      showToast(itRes.message);
+    }
+  };
+
+  // Site Transfer Handler
+  const handleSiteTransfer = async () => {
+    if (!transferEmp || !newSiteLocation.trim()) return;
+    await supabase
+      .from('hr_employees')
+      .update({ site_location: newSiteLocation.trim() })
+      .eq('employee_code', transferEmp.employee_code);
+
+    setEmployees((prev) =>
+      prev.map((e) =>
+        e.id === transferEmp.id ? { ...e, site_location: newSiteLocation.trim() } : e
       )
     );
-    setAdvDeduction(String(Math.min(remAdv, 5000)));
-    setMessage(`Payroll generated for ${activeStaff.fullName}: Net ${formatINR(net)}.`);
-  }
+    showToast(`${transferEmp.full_name} ko ${newSiteLocation.trim()} transfer kar diya gaya.`);
+    setTransferEmp(null);
+    setNewSiteLocation('');
+  };
 
-  function handleSaveAdvance(e: React.FormEvent) {
+  // Salary Advance Handler
+  const handleAddAdvance = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeStaff) return;
-    const amt = Math.max(Number(advAmount) || 0, 0);
-    if (amt <= 0) return;
+    const emp = employees.find((x) => x.employee_code === advanceForm.employee_code);
+    if (!emp || !advanceForm.amount) {
+      setErrorMsg('Valid employee aur advance amount select karein.');
+      return;
+    }
+    const rec: AdvanceRecord = {
+      id: crypto.randomUUID(),
+      employee_code: emp.employee_code,
+      employee_name: emp.full_name,
+      amount: Number(advanceForm.amount),
+      recovered_amount: 0,
+      reason: advanceForm.reason.trim() || 'Salary Advance',
+      date: advanceForm.date,
+      status: 'OPEN',
+    };
+    setAdvances((prev) => [rec, ...prev]);
+    setAdvanceForm({
+      employee_code: '',
+      amount: '',
+      reason: '',
+      date: new Date().toISOString().split('T')[0],
+    });
+    showToast(`₹${rec.amount.toLocaleString('en-IN')} advance ledger mein record ho gaya.`);
+  };
 
-    const actualAmt =
-      advType === 'RECOVERED' ? Math.min(amt, activeStaff.advanceBalance) : amt;
-    const nextBal =
-      advType === 'ISSUED'
-        ? activeStaff.advanceBalance + actualAmt
-        : Math.max(activeStaff.advanceBalance - actualAmt, 0);
+  // Contractor Muster Roll Handler
+  const handleAddMuster = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!musterForm.contractor_name.trim()) {
+      setErrorMsg('Contractor ka naam enter karein.');
+      return;
+    }
+    const rec: MusterRecord = {
+      id: crypto.randomUUID(),
+      date: musterForm.date,
+      site_location: musterForm.site_location.trim(),
+      contractor_name: musterForm.contractor_name.trim(),
+      mason_count: Number(musterForm.mason_count) || 0,
+      helper_count: Number(musterForm.helper_count) || 0,
+      daily_wage_total: Number(musterForm.daily_wage_total) || 0,
+      remarks: musterForm.remarks.trim(),
+    };
+    setMusterRolls((prev) => [rec, ...prev]);
+    setMusterForm({
+      date: new Date().toISOString().split('T')[0],
+      site_location: 'Patna Site',
+      contractor_name: '',
+      mason_count: '0',
+      helper_count: '0',
+      daily_wage_total: '',
+      remarks: '',
+    });
+    showToast('Contractor labour muster roll entry save ho gayi.');
+  };
 
-    setAdvanceRows((prev) => [
-      {
-        id: `adv-${Date.now()}`,
-        date: advDate,
-        staffName: activeStaff.fullName,
-        type: advType,
-        amount: actualAmt,
-        remarks: advRemarks.trim() || advType,
-      },
-      ...prev,
-    ]);
-
-    setStaffList((prev) =>
-      prev.map((s) =>
-        s.id === activeStaff.id ? { ...s, advanceBalance: nextBal } : s
-      )
+  const filteredEmployees = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter(
+      (e) =>
+        e.full_name.toLowerCase().includes(q) ||
+        e.employee_code.toLowerCase().includes(q) ||
+        e.department.toLowerCase().includes(q) ||
+        e.site_location.toLowerCase().includes(q)
     );
-    setMessage(`Advance ${advType} (${formatINR(actualAmt)}) saved for ${activeStaff.fullName}.`);
-  }
+  }, [employees, searchQuery]);
 
-  function handleAddMuster(e: React.FormEvent) {
-    e.preventDefault();
-    const w = Math.max(Number(workers) || 1, 1);
-    const r = Math.max(Number(rate) || 0, 0);
-    const total = w * r;
-    setMusterRows((prev) => [
-      {
-        id: `mst-${Date.now()}`,
-        date: musterDate,
-        contractor: contractor.trim() || 'Contractor',
-        site: musterSite.trim() || 'Site',
-        trade: trade.trim() || 'Labour',
-        workers: w,
-        rate: r,
-        total,
-      },
-      ...prev,
-    ]);
-    setMessage(`Muster logged: ${w} ${trade} (${formatINR(total)}).`);
-  }
-
-  const grossPreview =
-    (Number(basic) || 0) + (Number(hra) || 0) + (Number(siteAllow) || 0);
-  const advPreview = Math.min(
-    Math.max(Number(advDeduction) || 0, 0),
-    activeStaff ? activeStaff.advanceBalance : 0
-  );
-  const netPreview = Math.max(grossPreview - (Number(pfEsic) || 0) - advPreview, 0);
+  const getPendingAdvanceForEmployee = (empCode: string) => {
+    return advances
+      .filter((a) => a.employee_code === empCode && a.status === 'OPEN')
+      .reduce((sum, a) => sum + (a.amount - a.recovered_amount), 0);
+  };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-slate-900 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header + Dropdowns */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-amber-700">
-              UNIVERSAL ENGICON PVT LTD • HR &amp; IT DEPARTMENT SETUP
-            </p>
-            <h1 className="text-2xl font-bold text-slate-900 mt-0.5">
-              HR &amp; Payroll Workspace
-            </h1>
+    <div className="min-h-screen bg-slate-50 text-slate-900 p-4 md:p-6">
+      {/* Header */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 bg-blue-600 text-white rounded-lg shadow-sm">
+            <Users className="w-6 h-6" />
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full lg:w-auto">
-            <div>
-              <label
-                htmlFor="hr-section-dropdown"
-                className="block text-[11px] font-bold uppercase text-slate-600 mb-1"
-              >
-                HR &amp; Payroll Dropdown
-              </label>
-              <select
-                id="hr-section-dropdown"
-                value={activeTab}
-                onChange={(e) => handleTabChange(e.target.value as HrTab)}
-                className="w-full rounded-xl border border-slate-300 bg-[#FAF8F5] px-3.5 py-2 text-sm font-semibold text-slate-900"
-              >
-                <option value="ONBOARDING">Staff Onboarding &amp; IT Department</option>
-                <option value="MASTER">Employee Master, KYC &amp; Letters</option>
-                <option value="PAYROLL">Corporate Payroll</option>
-                <option value="ADVANCE">Salary Advance Ledger</option>
-                <option value="MUSTER">Contractor Labour Muster Roll</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="hr-employee-dropdown"
-                className="block text-[11px] font-bold uppercase text-slate-600 mb-1"
-              >
-                Employee Dropdown
-              </label>
-              <select
-                id="hr-employee-dropdown"
-                value={selectedStaffId}
-                onChange={(e) => setSelectedStaffId(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-[#FAF8F5] px-3.5 py-2 text-sm font-semibold text-slate-900"
-              >
-                {staffList.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.empCode} — {st.fullName} ({st.department} • {st.role})
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <h1 className="text-xl md:text-2xl font-bold text-slate-900">
+              HR, Staff Onboarding &amp; Corporate Payroll
+            </h1>
+            <p className="text-xs md:text-sm text-slate-500">
+              UNIVERSAL ENGICON PVT LTD • 3-Step Onboarding → IT Provisioning Queue, Payroll &amp; Site Muster Roll
+            </p>
           </div>
         </div>
 
-        {message && (
-          <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">
-            {message}
+        <button
+          onClick={fetchEmployees}
+          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg shadow-[0_2px_0_0_#cbd5e1] hover:bg-slate-100 transition-all"
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          Sync HR Data
+        </button>
+      </div>
+
+      {/* Alerts */}
+      {errorMsg && (
+        <div className="mb-4 flex items-center justify-between gap-2 bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm font-medium">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMsg}</span>
           </div>
-        )}
+          <button onClick={() => setErrorMsg(null)}>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
-        {/* TAB 1: ONBOARDING + DEDICATED IT DEPARTMENT & IT ROLES */}
-        {activeTab === 'ONBOARDING' && activeStaff && (
-          <div className="space-y-6">
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      {successMsg && (
+        <div className="mb-4 flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-lg text-sm font-medium">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{successMsg}</span>
+        </div>
+      )}
+
+      {/* Module Navigation Tabs */}
+      <div className="flex flex-wrap gap-2 mb-6">
+        {[
+          { key: 'ONBOARDING', label: '3-Step Onboarding', icon: UserPlus },
+          { key: 'EMPLOYEES', label: 'Employee Master & Transfer', icon: Users },
+          { key: 'PAYROLL', label: 'Corporate Payroll', icon: Wallet },
+          { key: 'ADVANCES', label: 'Salary Advance Ledger', icon: CreditCard },
+          { key: 'ATTENDANCE', label: 'Attendance & CL/SL/EL', icon: CalendarCheck },
+          { key: 'MUSTER_ROLL', label: 'Contractor Muster Roll', icon: HardHat },
+          { key: 'DOCUMENTS', label: 'KYC & Letters Database', icon: FileText },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key as HrTab)}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs md:text-sm font-semibold transition-all ${
+                isActive
+                  ? 'bg-blue-600 text-white shadow-[0_3px_0_0_#1e40af]'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: 3-STEP STAFF ONBOARDING -> IT PROVISIONING */}
+      {activeTab === 'ONBOARDING' && (
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 mb-6 border-b border-slate-200">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                3-Step Staff Onboarding &amp; IT Access Handover
+              </h2>
+              <p className="text-xs text-slate-500">
+                Step 1: HR Basic &amp; KYC → Step 2: Dept Head Role &amp; Job Profile → Step 3: Forward to IT Provisioning Queue
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs font-bold">
+              <span
+                className={`px-3 py-1.5 rounded-full ${
+                  onboardStep === 1 ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                1. HR &amp; KYC
+              </span>
+              <span
+                className={`px-3 py-1.5 rounded-full ${
+                  onboardStep === 2 ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                2. Dept Head Scope
+              </span>
+              <span
+                className={`px-3 py-1.5 rounded-full ${
+                  onboardStep === 3 ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                3. Forward to IT
+              </span>
+            </div>
+          </div>
+
+          <form onSubmit={handleCompleteOnboarding} className="space-y-6">
+            {onboardStep === 1 && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <h2 className="text-lg font-bold">
-                    Staff Onboarding &amp; IT Department Provisioning — {activeStaff.fullName}
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Department: <strong>{activeStaff.department}</strong> • Role:{' '}
-                    <strong>{activeStaff.role}</strong> • Access:{' '}
-                    {(ROLE_SCOPES[activeStaff.role]?.permissions || []).join(' • ')}
-                  </p>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Employee Code *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={onboardForm.employee_code}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, employee_code: e.target.value })}
+                    placeholder="UEPL-EMP-001"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
                 </div>
-                <span className="text-xs font-semibold text-slate-600">
-                  {activeStaff.companyEmail}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <form
-                  onSubmit={handleCreateStaff}
-                  className="rounded-xl border border-slate-200 bg-[#FAF8F5]/60 p-4 space-y-3"
-                >
-                  <div className="text-xs font-bold uppercase text-amber-800">
-                    HR New Staff Entry (Select Department)
-                  </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Full Name *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={onboardForm.full_name}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, full_name: e.target.value })}
+                    placeholder="Employee Full Name"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Joining Date
+                  </label>
+                  <input
+                    type="date"
+                    value={onboardForm.joining_date}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, joining_date: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Mobile Number
+                  </label>
                   <input
                     type="text"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    placeholder="New Staff Full Name *"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    value={onboardForm.phone}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, phone: e.target.value })}
+                    placeholder="+91 98XXXXXXXX"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <select
-                      value={newDept}
-                      onChange={(e) => setNewDept(e.target.value)}
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
-                    >
-                      {DEPARTMENTS.map((d) => (
-                        <option key={d} value={d}>
-                          {d} Department
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={newSite}
-                      onChange={(e) => setNewSite(e.target.value)}
-                      placeholder="Site / Office"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold py-2.5"
-                  >
-                    Create Staff in {newDept} Dept
-                  </button>
-                </form>
-
-                <form
-                  onSubmit={handleSaveItProvisioning}
-                  className="rounded-xl border border-slate-200 bg-[#FAF8F5]/60 p-4 space-y-3"
-                >
-                  <div className="text-xs font-bold uppercase text-blue-800">
-                    IT Department Role &amp; Access Assignment ({activeStaff.fullName})
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <input
-                      type="text"
-                      value={hodDesignation}
-                      onChange={(e) => setHodDesignation(e.target.value)}
-                      placeholder="Designation"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    />
-                    <input
-                      type="email"
-                      value={itCompanyEmail}
-                      onChange={(e) => setItCompanyEmail(e.target.value)}
-                      placeholder="name@universalengicon.com"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <select
-                    value={itRole}
-                    onChange={(e) => handleRoleSelectInIt(e.target.value as ErpRole)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
-                  >
-                    <optgroup label="IT Department Roles">
-                      <option value="IT_HEAD">IT_HEAD (IT Department Lead &amp; Full IT)</option>
-                      <option value="IT_SECURITY_RBAC_LEAD">
-                        IT_SECURITY_RBAC_LEAD (RBAC &amp; Access Permissions)
-                      </option>
-                      <option value="IT_SYSTEM_ADMIN">
-                        IT_SYSTEM_ADMIN (System &amp; Deployment Health)
-                      </option>
-                      <option value="IT_SUPPORT_ENGINEER">
-                        IT_SUPPORT_ENGINEER (Email &amp; Ticket Support)
-                      </option>
-                    </optgroup>
-                    <optgroup label="Other Enterprise Roles">
-                      <option value="SITE_ENGINEER">SITE_ENGINEER (Restricted Site)</option>
-                      <option value="PURCHASE_OFFICER">PURCHASE_OFFICER (Up to ₹20,000)</option>
-                      <option value="PURCHASE_MANAGER">PURCHASE_MANAGER (₹20,000 – ₹5,00,000)</option>
-                      <option value="VP_PROCUREMENT">VP_PROCUREMENT (Above ₹5,00,000)</option>
-                      <option value="FINANCE_ACCOUNTS">FINANCE_ACCOUNTS</option>
-                      <option value="HR_ADMIN">HR_ADMIN</option>
-                      <option value="MANAGING_DIRECTOR">MANAGING_DIRECTOR</option>
-                    </optgroup>
-                  </select>
-                  <div className="rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs text-slate-700">
-                    <strong>Assigned Scope ({itRole}):</strong>{' '}
-                    {(ROLE_SCOPES[itRole]?.permissions || []).join(' • ')}
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold py-2.5"
-                  >
-                    Save IT Department Role &amp; Access
-                  </button>
-                </form>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Aadhaar Number
+                  </label>
+                  <input
+                    type="text"
+                    value={onboardForm.aadhaar_no}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, aadhaar_no: e.target.value })}
+                    placeholder="XXXX-XXXX-XXXX"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    PAN Number
+                  </label>
+                  <input
+                    type="text"
+                    value={onboardForm.pan_no}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, pan_no: e.target.value })}
+                    placeholder="ABCDE1234F"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Basic Salary (₹/Month)
+                  </label>
+                  <input
+                    type="number"
+                    value={onboardForm.basic_salary}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, basic_salary: e.target.value })}
+                    placeholder="0"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    HRA (₹/Month)
+                  </label>
+                  <input
+                    type="number"
+                    value={onboardForm.hra}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, hra: e.target.value })}
+                    placeholder="0"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Site / Other Allowances (₹)
+                  </label>
+                  <input
+                    type="number"
+                    value={onboardForm.allowances}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, allowances: e.target.value })}
+                    placeholder="0"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Permanent / Present Address
+                  </label>
+                  <input
+                    type="text"
+                    value={onboardForm.address}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, address: e.target.value })}
+                    placeholder="Full residential address"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* IT Department Role Matrix Table */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm overflow-x-auto">
-              <h3 className="text-base font-bold mb-3">
-                IT Department Role Matrix &amp; Assigned Staff
-              </h3>
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b uppercase text-slate-600">
-                  <tr>
-                    <th className="py-2.5 px-3">IT Role</th>
-                    <th className="py-2.5 px-3">Department</th>
-                    <th className="py-2.5 px-3">Access &amp; Responsibilities</th>
-                    <th className="py-2.5 px-3">Assigned Staff</th>
+            {onboardStep === 2 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Department *
+                  </label>
+                  <select
+                    value={onboardForm.department}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, department: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    {DEPARTMENTS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Designation *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={onboardForm.designation}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, designation: e.target.value })}
+                    placeholder="e.g. Site Engineer, Purchase Officer"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Assigned Site / Project Location
+                  </label>
+                  <input
+                    type="text"
+                    value={onboardForm.site_location}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, site_location: e.target.value })}
+                    placeholder="Head Office - Patna"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    ERP Access Role (Dept Head Recommendation)
+                  </label>
+                  <select
+                    value={onboardForm.assigned_role}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, assigned_role: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    {ERP_ROLES.map((r) => (
+                      <option key={r.value} value={r.value}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Offer Letter Ref No.
+                  </label>
+                  <input
+                    type="text"
+                    value={onboardForm.offer_letter_ref}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, offer_letter_ref: e.target.value })}
+                    placeholder="UEPL/HR/OFFER/2026-01"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Appointment Letter Ref No.
+                  </label>
+                  <input
+                    type="text"
+                    value={onboardForm.appointment_letter_ref}
+                    onChange={(e) =>
+                      setOnboardForm({ ...onboardForm, appointment_letter_ref: e.target.value })
+                    }
+                    placeholder="UEPL/HR/APPT/2026-01"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Job Profile &amp; Restricted Scope Notes (For IT Team)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={onboardForm.job_profile}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, job_profile: e.target.value })}
+                    placeholder="e.g. Site execution, DPR entry, material indents aur site daily payment verification only..."
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+            )}
+
+            {onboardStep === 3 && (
+              <div className="space-y-4">
+                <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4 flex items-start gap-3">
+                  <ShieldCheck className="w-5 h-5 text-indigo-600 mt-0.5 shrink-0" />
+                  <div className="text-sm text-indigo-950">
+                    <p className="font-bold">Direct IT Department Provisioning Handover</p>
+                    <p className="text-xs text-indigo-800 mt-1">
+                      Submit karne par employee HR Master mein save hoga aur seedha{' '}
+                      <strong>IT Provisioning Queue (/it-provisioning)</strong> mein chala jayega jahan IT Admin corporate email aur RBAC modules activate karega.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-lg border border-slate-200 text-sm">
+                  <div>
+                    <span className="text-xs text-slate-500 block">Employee</span>
+                    <strong>
+                      {onboardForm.full_name || '-'} ({onboardForm.employee_code || '-'})
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">Department &amp; Designation</span>
+                    <strong>
+                      {onboardForm.department} — {onboardForm.designation || '-'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">Assigned Site</span>
+                    <strong>{onboardForm.site_location}</strong>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">Recommended ERP Role</span>
+                    <strong>{onboardForm.assigned_role}</strong>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Suggested Corporate Email ID (Optional — IT can edit)
+                  </label>
+                  <input
+                    type="email"
+                    value={onboardForm.corporate_email}
+                    onChange={(e) => setOnboardForm({ ...onboardForm, corporate_email: e.target.value })}
+                    placeholder="name@universalengicon.com"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Step Navigation Buttons */}
+            <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
+              <button
+                type="button"
+                disabled={onboardStep === 1}
+                onClick={() => setOnboardStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3) : s))}
+                className="px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 disabled:opacity-40"
+              >
+                Previous Step
+              </button>
+
+              {onboardStep < 3 ? (
+                <button
+                  type="button"
+                  onClick={() => setOnboardStep((s) => (s < 3 ? ((s + 1) as 1 | 2 | 3) : s))}
+                  className="px-5 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg shadow-[0_3px_0_0_#1e40af] hover:bg-blue-700"
+                >
+                  Next Step →
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-emerald-600 rounded-lg shadow-[0_3px_0_0_#065f46] hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  <Send className="w-4 h-4" />
+                  {submitting ? 'Forwarding to IT...' : 'Complete Onboarding & Forward to IT'}
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 2: EMPLOYEE MASTER & SITE TRANSFER */}
+      {activeTab === 'EMPLOYEES' && (
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <h2 className="text-base font-bold text-slate-900">
+              Employee Master Directory ({employees.length})
+            </h2>
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search employee, code, site..."
+                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            {filteredEmployees.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                Abhi koi employee record nahi hai. <strong>3-Step Onboarding</strong> se staff add karein.
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
+                    <th className="py-3 px-4">Employee</th>
+                    <th className="py-3 px-4">Department</th>
+                    <th className="py-3 px-4">Current Site</th>
+                    <th className="py-3 px-4">ERP Role</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(
-                    [
-                      'IT_HEAD',
-                      'IT_SECURITY_RBAC_LEAD',
-                      'IT_SYSTEM_ADMIN',
-                      'IT_SUPPORT_ENGINEER',
-                    ] as ErpRole[]
-                  ).map((rKey) => {
-                    const matched = staffList.filter((s) => s.role === rKey);
+                <tbody className="divide-y divide-slate-200">
+                  {filteredEmployees.map((emp) => (
+                    <tr key={emp.id} className="hover:bg-slate-50">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900">{emp.full_name}</div>
+                        <div className="text-xs text-slate-500">
+                          {emp.employee_code} • {emp.designation}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">{emp.department}</td>
+                      <td className="py-3 px-4">
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-700">
+                          <Building2 className="w-3.5 h-3.5 text-blue-600" />
+                          {emp.site_location}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="px-2 py-1 text-xs font-bold bg-slate-100 border border-slate-300 rounded">
+                          {emp.assigned_role}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right space-x-2">
+                        <button
+                          onClick={() => {
+                            setTransferEmp(emp);
+                            setNewSiteLocation(emp.site_location);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5" />
+                          Transfer Site
+                        </button>
+                        <button
+                          onClick={() => handleManualForwardToIT(emp)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          Forward to IT
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: CORPORATE PAYROLL */}
+      {activeTab === 'PAYROLL' && (
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-slate-200">
+            <h2 className="text-base font-bold text-slate-900">
+              Monthly Corporate Payroll &amp; Advance Deduction Sheet
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            {employees.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                Payroll calculate karne ke liye pehle employees onboard karein.
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
+                    <th className="py-3 px-4">Employee</th>
+                    <th className="py-3 px-4 text-right">Basic (₹)</th>
+                    <th className="py-3 px-4 text-right">HRA + Allow. (₹)</th>
+                    <th className="py-3 px-4 text-right">Gross (₹)</th>
+                    <th className="py-3 px-4 text-right">Advance Ded. (₹)</th>
+                    <th className="py-3 px-4 text-right">Net Payable (₹)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {employees.map((emp) => {
+                    const gross = emp.basic_salary + emp.hra + emp.allowances;
+                    const advDed = getPendingAdvanceForEmployee(emp.employee_code);
+                    const net = Math.max(0, gross - advDed);
                     return (
-                      <tr key={rKey}>
-                        <td className="py-2.5 px-3 font-bold text-blue-900">{rKey}</td>
-                        <td className="py-2.5 px-3 font-semibold">IT</td>
-                        <td className="py-2.5 px-3">
-                          {ROLE_SCOPES[rKey].permissions.join(' • ')}
+                      <tr key={emp.id} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 font-semibold">
+                          {emp.full_name}{' '}
+                          <span className="text-xs text-slate-500 block font-normal">
+                            {emp.employee_code}
+                          </span>
                         </td>
-                        <td className="py-2.5 px-3">
-                          {matched.length > 0
-                            ? matched
-                                .map((m) => `${m.fullName} (${m.companyEmail})`)
-                                .join(', ')
-                            : 'Unassigned — Select employee & save role'}
+                        <td className="py-3 px-4 text-right">
+                          {emp.basic_salary.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {(emp.hra + emp.allowances).toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 px-4 text-right font-semibold">
+                          {gross.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 px-4 text-right text-rose-600 font-semibold">
+                          -{advDed.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 px-4 text-right font-bold text-emerald-700">
+                          ₹{net.toLocaleString('en-IN')}
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
-            </div>
+            )}
           </div>
-        )}
+        </div>
+      )}
 
-        {/* TAB 2: EMPLOYEE MASTER, ADDRESS, PAN, AADHAAR KYC & LETTERS */}
-        {activeTab === 'MASTER' && activeStaff && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <form
-                onSubmit={handleSaveMasterProfile}
-                className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4"
-              >
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <div>
-                    <h2 className="text-lg font-bold">
-                      Employee Database ({activeStaff.empCode} • {mDept} Dept)
-                    </h2>
-                    <p className="text-xs text-slate-600">
-                      Address, PAN, Aadhaar KYC Ref, Offer/Appointment &amp; Resignation Details
-                    </p>
-                  </div>
-                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100">
-                    {mExitStatus}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Full Name *
-                    </label>
-                    <input
-                      type="text"
-                      value={mFullName}
-                      onChange={(e) => setMFullName(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Father / Spouse Name
-                    </label>
-                    <input
-                      type="text"
-                      value={mFatherName}
-                      onChange={(e) => setMFatherName(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Department
-                    </label>
-                    <select
-                      value={mDept}
-                      onChange={(e) => setMDept(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    >
-                      {DEPARTMENTS.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      DOB
-                    </label>
-                    <input
-                      type="date"
-                      value={mDob}
-                      onChange={(e) => setMDob(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Mobile No.
-                    </label>
-                    <input
-                      type="text"
-                      value={mPhone}
-                      onChange={(e) => setMPhone(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Designation
-                    </label>
-                    <input
-                      type="text"
-                      value={mDesignation}
-                      onChange={(e) => setMDesignation(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Annual CTC (₹)
-                    </label>
-                    <input
-                      type="number"
-                      value={mCtc}
-                      onChange={(e) => setMCtc(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Permanent Address
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={mPermAddress}
-                      onChange={(e) => setMPermAddress(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Current Address
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={mCurrAddress}
-                      onChange={(e) => setMCurrAddress(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      PAN Number
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={10}
-                      value={mPan}
-                      onChange={(e) => setMPan(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Aadhaar KYC Ref
-                    </label>
-                    <input
-                      type="text"
-                      value={mAadhaarRef}
-                      onChange={(e) => setMAadhaarRef(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Bank A/c No.
-                    </label>
-                    <input
-                      type="text"
-                      value={mBankAcc}
-                      onChange={(e) => setMBankAcc(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      IFSC Code
-                    </label>
-                    <input
-                      type="text"
-                      value={mIfsc}
-                      onChange={(e) => setMIfsc(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-[#FAF8F5] p-3 rounded-xl border border-slate-200">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Offer Letter No.
-                    </label>
-                    <input
-                      type="text"
-                      value={mOfferNo}
-                      onChange={(e) => setMOfferNo(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Offer Date
-                    </label>
-                    <input
-                      type="date"
-                      value={mOfferDate}
-                      onChange={(e) => setMOfferDate(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Appointment No.
-                    </label>
-                    <input
-                      type="text"
-                      value={mApptNo}
-                      onChange={(e) => setMApptNo(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Appointment Date
-                    </label>
-                    <input
-                      type="date"
-                      value={mApptDate}
-                      onChange={(e) => setMApptDate(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-rose-50/70 p-3 rounded-xl border border-rose-200">
-                  <div>
-                    <label className="block text-xs font-semibold text-rose-900 mb-1">
-                      Status
-                    </label>
-                    <select
-                      value={mExitStatus}
-                      onChange={(e) =>
-                        setMExitStatus(
-                          e.target.value as 'ACTIVE' | 'NOTICE_PERIOD' | 'RESIGNED'
-                        )
-                      }
-                      className="w-full rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
-                    >
-                      <option value="ACTIVE">ACTIVE</option>
-                      <option value="NOTICE_PERIOD">NOTICE_PERIOD</option>
-                      <option value="RESIGNED">RESIGNED</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-rose-900 mb-1">
-                      Resign Date
-                    </label>
-                    <input
-                      type="date"
-                      value={mResignDate}
-                      onChange={(e) => setMResignDate(e.target.value)}
-                      className="w-full rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-rose-900 mb-1">
-                      Last Working Date
-                    </label>
-                    <input
-                      type="date"
-                      value={mLastWorkingDate}
-                      onChange={(e) => setMLastWorkingDate(e.target.value)}
-                      className="w-full rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-rose-900 mb-1">
-                      Reason
-                    </label>
-                    <input
-                      type="text"
-                      value={mResignReason}
-                      onChange={(e) => setMResignReason(e.target.value)}
-                      className="w-full rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold py-2.5"
-                >
-                  Save Employee Record &amp; Letters
-                </button>
-              </form>
-
-              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col justify-between space-y-4">
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                    <h2 className="text-base font-bold">Official HR Letters</h2>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedLetter('OFFER')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                          selectedLetter === 'OFFER'
-                            ? 'bg-amber-600 text-white'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        Offer
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedLetter('APPOINTMENT')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                          selectedLetter === 'APPOINTMENT'
-                            ? 'bg-blue-700 text-white'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        Appointment
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedLetter('RESIGNATION')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                          selectedLetter === 'RESIGNATION'
-                            ? 'bg-rose-700 text-white'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        Resignation
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="border border-slate-300 rounded-xl p-5 bg-[#FAF8F5] text-xs leading-relaxed space-y-3">
-                    <div className="border-b border-slate-300 pb-2 text-center">
-                      <div className="text-sm font-extrabold text-slate-900">
-                        UNIVERSAL ENGICON PVT LTD
-                      </div>
-                      <div className="text-[11px] text-slate-600">
-                        Civil Construction, Infrastructure &amp; Real Estate • Patna, Bihar
-                      </div>
-                    </div>
-
-                    {selectedLetter === 'OFFER' && (
-                      <div className="space-y-2">
-                        <div className="flex justify-between font-semibold">
-                          <span>Ref: {mOfferNo || 'UE/HR/OFR/2026'}</span>
-                          <span>Date: {mOfferDate || '2026-11-29'}</span>
-                        </div>
-                        <p>
-                          To, <strong>{mFullName}</strong> ({mDept} Dept)
-                          <br />
-                          Address: {mPermAddress || 'Patna, Bihar'}
-                          <br />
-                          PAN: <strong>{mPan || 'N/A'}</strong> | KYC:{' '}
-                          <strong>{mAadhaarRef || 'Verified'}</strong>
-                        </p>
-                        <p>
-                          Offer for <strong>{mDesignation}</strong> at{' '}
-                          <strong>UNIVERSAL ENGICON PVT LTD</strong> ({mSite}), Annual CTC:{' '}
-                          <strong>{formatINR(Number(mCtc) || 0)}</strong>.
-                        </p>
-                      </div>
-                    )}
-
-                    {selectedLetter === 'APPOINTMENT' && (
-                      <div className="space-y-2">
-                        <div className="flex justify-between font-semibold">
-                          <span>Ref: {mApptNo || 'UE/HR/APT/2026'}</span>
-                          <span>Date: {mApptDate || '2026-11-29'}</span>
-                        </div>
-                        <p>
-                          Code: <strong>{activeStaff.empCode}</strong> • Name:{' '}
-                          <strong>{mFullName}</strong>
-                          <br />
-                          Dept: <strong>{mDept}</strong> • Role: <strong>{itRole}</strong>
-                          <br />
-                          Address: {mCurrAddress || mPermAddress || 'Patna, Bihar'}
-                        </p>
-                        <p>
-                          Appointed as <strong>{mDesignation}</strong> effective{' '}
-                          <strong>{mApptDate}</strong> at <strong>{mSite}</strong> on CTC{' '}
-                          <strong>{formatINR(Number(mCtc) || 0)}</strong>.
-                        </p>
-                      </div>
-                    )}
-
-                    {selectedLetter === 'RESIGNATION' && (
-                      <div className="space-y-2">
-                        <div className="flex justify-between font-semibold">
-                          <span>Code: {activeStaff.empCode}</span>
-                          <span>Date: {mLastWorkingDate || mResignDate || '2026-11-29'}</span>
-                        </div>
-                        <p>
-                          To, <strong>{mFullName}</strong> ({mDesignation}, {mDept} Dept)
-                          <br />
-                          Address: {mPermAddress || 'Patna, Bihar'}
-                        </p>
-                        <p>
-                          Resignation dated <strong>{mResignDate || '—'}</strong> (Reason:{' '}
-                          {mResignReason || 'Personal'}) accepted. Relieved effective{' '}
-                          <strong>{mLastWorkingDate || '—'}</strong>.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="w-full rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold py-2.5"
-                >
-                  Print / Save Letter as PDF
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 3: CORPORATE PAYROLL */}
-        {activeTab === 'PAYROLL' && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <h2 className="text-lg font-bold">
-                Corporate Payroll — {activeStaff?.fullName}
-              </h2>
-              <div className="text-sm font-bold text-emerald-800">
-                Net Payable: {formatINR(netPreview)} • Pending Advance:{' '}
-                <span className="text-rose-700">
-                  {formatINR(activeStaff?.advanceBalance || 0)}
-                </span>
-              </div>
-            </div>
-
-            <form
-              onSubmit={handleRunPayroll}
-              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3 items-end"
-            >
-              <input
-                type="month"
-                value={payMonth}
-                onChange={(e) => setPayMonth(e.target.value)}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                value={basic}
-                onChange={(e) => setBasic(e.target.value)}
-                placeholder="Basic ₹"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                value={hra}
-                onChange={(e) => setHra(e.target.value)}
-                placeholder="HRA ₹"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                value={siteAllow}
-                onChange={(e) => setSiteAllow(e.target.value)}
-                placeholder="Site Allow ₹"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                value={pfEsic}
-                onChange={(e) => setPfEsic(e.target.value)}
-                placeholder="PF/ESIC ₹"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                value={advDeduction}
-                onChange={(e) => setAdvDeduction(e.target.value)}
-                placeholder="Advance Ded ₹"
-                className="rounded-lg border border-rose-300 px-3 py-2 text-sm"
-              />
-              <button
-                type="submit"
-                className="rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold py-2.5 px-3"
-              >
-                Generate Pay
-              </button>
-            </form>
-
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 border-b text-xs uppercase text-slate-600">
-                  <tr>
-                    <th className="py-2.5 px-3">Month</th>
-                    <th className="py-2.5 px-3">Staff</th>
-                    <th className="py-2.5 px-3">Gross</th>
-                    <th className="py-2.5 px-3">PF/ESIC</th>
-                    <th className="py-2.5 px-3">Advance Ded.</th>
-                    <th className="py-2.5 px-3">Net Payable</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {payrollRows.map((p) => (
-                    <tr key={p.id}>
-                      <td className="py-2.5 px-3 text-xs">{p.month}</td>
-                      <td className="py-2.5 px-3 font-semibold">{p.staffName}</td>
-                      <td className="py-2.5 px-3">{formatINR(p.gross)}</td>
-                      <td className="py-2.5 px-3">{formatINR(p.pfEsic)}</td>
-                      <td className="py-2.5 px-3 text-rose-700 font-semibold">
-                        -{formatINR(p.advanceDeducted)}
-                      </td>
-                      <td className="py-2.5 px-3 font-bold text-emerald-800">
-                        {formatINR(p.netPayable)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 4: SALARY ADVANCE LEDGER */}
-        {activeTab === 'ADVANCE' && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <h2 className="text-lg font-bold">
-                Salary Advance Ledger — {activeStaff?.fullName}
-              </h2>
-              <span className="text-sm font-bold text-rose-700">
-                Pending Advance: {formatINR(activeStaff?.advanceBalance || 0)}
-              </span>
-            </div>
-
-            <form
-              onSubmit={handleSaveAdvance}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
-            >
+      {/* TAB 4: SALARY ADVANCE LEDGER */}
+      {activeTab === 'ADVANCES' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <form
+            onSubmit={handleAddAdvance}
+            className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4 h-fit"
+          >
+            <h2 className="text-base font-bold text-slate-900">Issue Salary Advance</h2>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                Select Employee
+              </label>
               <select
-                value={advType}
-                onChange={(e) => setAdvType(e.target.value as 'ISSUED' | 'RECOVERED')}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                required
+                value={advanceForm.employee_code}
+                onChange={(e) => setAdvanceForm({ ...advanceForm, employee_code: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               >
-                <option value="ISSUED">ISSUED (Give Advance)</option>
-                <option value="RECOVERED">RECOVERED (Deduct)</option>
+                <option value="">-- Select Employee --</option>
+                {employees.map((e) => (
+                  <option key={e.id} value={e.employee_code}>
+                    {e.employee_code} — {e.full_name}
+                  </option>
+                ))}
               </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                Amount (₹)
+              </label>
               <input
+                required
                 type="number"
-                value={advAmount}
-                onChange={(e) => setAdvAmount(e.target.value)}
-                placeholder="Amount ₹"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                value={advanceForm.amount}
+                onChange={(e) => setAdvanceForm({ ...advanceForm, amount: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
-              <input
-                type="date"
-                value={advDate}
-                onChange={(e) => setAdvDate(e.target.value)}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                Reason / Remarks
+              </label>
               <input
                 type="text"
-                value={advRemarks}
-                onChange={(e) => setAdvRemarks(e.target.value)}
-                placeholder="Remarks"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                value={advanceForm.reason}
+                onChange={(e) => setAdvanceForm({ ...advanceForm, reason: e.target.value })}
+                placeholder="Medical / Site emergency"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
-              <button
-                type="submit"
-                className="rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold py-2.5 px-3"
-              >
-                Save Advance
-              </button>
-            </form>
-
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 border-b text-xs uppercase text-slate-600">
-                  <tr>
-                    <th className="py-2.5 px-3">Date</th>
-                    <th className="py-2.5 px-3">Staff</th>
-                    <th className="py-2.5 px-3">Type</th>
-                    <th className="py-2.5 px-3">Remarks</th>
-                    <th className="py-2.5 px-3">Amount</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {advanceRows.map((a) => (
-                    <tr key={a.id}>
-                      <td className="py-2.5 px-3 text-xs">{a.date}</td>
-                      <td className="py-2.5 px-3 font-semibold">{a.staffName}</td>
-                      <td className="py-2.5 px-3 text-xs font-bold">{a.type}</td>
-                      <td className="py-2.5 px-3 text-xs">{a.remarks}</td>
-                      <td className="py-2.5 px-3 font-bold">{formatINR(a.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
-          </div>
-        )}
-
-        {/* TAB 5: CONTRACTOR LABOUR MUSTER ROLL */}
-        {activeTab === 'MUSTER' && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
-            <div className="border-b border-slate-100 pb-3">
-              <h2 className="text-lg font-bold">Contractor Labour Muster Roll</h2>
-            </div>
-
-            <form
-              onSubmit={handleAddMuster}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3"
+            <button
+              type="submit"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-lg shadow-[0_3px_0_0_#1e40af] hover:bg-blue-700"
             >
-              <input
-                type="text"
-                value={contractor}
-                onChange={(e) => setContractor(e.target.value)}
-                placeholder="Contractor"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="text"
-                value={musterSite}
-                onChange={(e) => setMusterSite(e.target.value)}
-                placeholder="Site"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="text"
-                value={trade}
-                onChange={(e) => setTrade(e.target.value)}
-                placeholder="Trade"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                value={workers}
-                onChange={(e) => setWorkers(e.target.value)}
-                placeholder="Workers"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                value={rate}
-                onChange={(e) => setRate(e.target.value)}
-                placeholder="Daily Rate ₹"
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="date"
-                value={musterDate}
-                onChange={(e) => setMusterDate(e.target.value)}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <button
-                type="submit"
-                className="rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold py-2.5 px-3"
-              >
-                Add Muster
-              </button>
-            </form>
+              <Plus className="w-4 h-4" /> Record Advance
+            </button>
+          </form>
 
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 border-b text-xs uppercase text-slate-600">
-                  <tr>
-                    <th className="py-2.5 px-3">Date</th>
-                    <th className="py-2.5 px-3">Contractor &amp; Site</th>
-                    <th className="py-2.5 px-3">Trade</th>
-                    <th className="py-2.5 px-3">Workers</th>
-                    <th className="py-2.5 px-3">Rate</th>
-                    <th className="py-2.5 px-3">Total</th>
+          <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-200 font-bold text-slate-900">
+              Advance Ledger Entries ({advances.length})
+            </div>
+            {advances.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                Koi salary advance record nahi hai.
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Employee</th>
+                    <th className="py-3 px-4">Reason</th>
+                    <th className="py-3 px-4 text-right">Amount (₹)</th>
+                    <th className="py-3 px-4">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {musterRows.map((m) => (
-                    <tr key={m.id}>
-                      <td className="py-2.5 px-3 text-xs">{m.date}</td>
-                      <td className="py-2.5 px-3 font-medium">
-                        {m.contractor} ({m.site})
+                <tbody className="divide-y divide-slate-200">
+                  {advances.map((a) => (
+                    <tr key={a.id}>
+                      <td className="py-3 px-4">{a.date}</td>
+                      <td className="py-3 px-4 font-semibold">{a.employee_name}</td>
+                      <td className="py-3 px-4">{a.reason}</td>
+                      <td className="py-3 px-4 text-right font-bold">
+                        ₹{a.amount.toLocaleString('en-IN')}
                       </td>
-                      <td className="py-2.5 px-3 text-xs">{m.trade}</td>
-                      <td className="py-2.5 px-3 font-bold">{m.workers}</td>
-                      <td className="py-2.5 px-3 text-xs">{formatINR(m.rate)}</td>
-                      <td className="py-2.5 px-3 font-bold">{formatINR(m.total)}</td>
+                      <td className="py-3 px-4">
+                        <span className="px-2 py-0.5 text-xs font-bold bg-amber-100 text-amber-800 rounded-full">
+                          {a.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: ATTENDANCE & LEAVE (CL / SL / EL) */}
+      {activeTab === 'ATTENDANCE' && (
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-slate-200 font-bold text-slate-900">
+            Staff Leave Balances (CL / SL / EL)
+          </div>
+          {employees.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500">
+              Abhi koi employee record nahi hai.
+            </div>
+          ) : (
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
+                  <th className="py-3 px-4">Employee</th>
+                  <th className="py-3 px-4">Site</th>
+                  <th className="py-3 px-4 text-center">Casual Leave (CL)</th>
+                  <th className="py-3 px-4 text-center">Sick Leave (SL)</th>
+                  <th className="py-3 px-4 text-center">Earned Leave (EL)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {employees.map((emp) => (
+                  <tr key={emp.id}>
+                    <td className="py-3 px-4 font-semibold">
+                      {emp.full_name} ({emp.employee_code})
+                    </td>
+                    <td className="py-3 px-4">{emp.site_location}</td>
+                    <td className="py-3 px-4 text-center font-bold text-blue-700">
+                      {emp.cl_balance}
+                    </td>
+                    <td className="py-3 px-4 text-center font-bold text-amber-700">
+                      {emp.sl_balance}
+                    </td>
+                    <td className="py-3 px-4 text-center font-bold text-emerald-700">
+                      {emp.el_balance}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {/* TAB 6: CONTRACTOR LABOUR MUSTER ROLL */}
+      {activeTab === 'MUSTER_ROLL' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <form
+            onSubmit={handleAddMuster}
+            className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4 h-fit"
+          >
+            <h2 className="text-base font-bold text-slate-900">Daily Labour Muster Entry</h2>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Date</label>
+              <input
+                type="date"
+                value={musterForm.date}
+                onChange={(e) => setMusterForm({ ...musterForm, date: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                Contractor Name *
+              </label>
+              <input
+                required
+                type="text"
+                value={musterForm.contractor_name}
+                onChange={(e) => setMusterForm({ ...musterForm, contractor_name: e.target.value })}
+                placeholder="Contractor / Agency Name"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  Masons
+                </label>
+                <input
+                  type="number"
+                  value={musterForm.mason_count}
+                  onChange={(e) => setMusterForm({ ...musterForm, mason_count: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  Helpers
+                </label>
+                <input
+                  type="number"
+                  value={musterForm.helper_count}
+                  onChange={(e) => setMusterForm({ ...musterForm, helper_count: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                Total Daily Wage (₹)
+              </label>
+              <input
+                type="number"
+                value={musterForm.daily_wage_total}
+                onChange={(e) => setMusterForm({ ...musterForm, daily_wage_total: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-lg shadow-[0_3px_0_0_#1e40af] hover:bg-blue-700"
+            >
+              Save Muster Entry
+            </button>
+          </form>
+
+          <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-200 font-bold text-slate-900">
+              Contractor Labour Muster Register ({musterRolls.length})
+            </div>
+            {musterRolls.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                Koi muster roll entry nahi hai.
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Contractor</th>
+                    <th className="py-3 px-4 text-center">Masons</th>
+                    <th className="py-3 px-4 text-center">Helpers</th>
+                    <th className="py-3 px-4 text-right">Wage (₹)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {musterRolls.map((m) => (
+                    <tr key={m.id}>
+                      <td className="py-3 px-4">{m.date}</td>
+                      <td className="py-3 px-4 font-semibold">{m.contractor_name}</td>
+                      <td className="py-3 px-4 text-center">{m.mason_count}</td>
+                      <td className="py-3 px-4 text-center">{m.helper_count}</td>
+                      <td className="py-3 px-4 text-right font-bold">
+                        ₹{m.daily_wage_total.toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 7: KYC & LETTERS DATABASE */}
+      {activeTab === 'DOCUMENTS' && (
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-slate-200 font-bold text-slate-900">
+            Employee KYC, Address &amp; Official Letters Database
+          </div>
+          {employees.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500">
+              Abhi koi employee document record nahi hai.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
+                    <th className="py-3 px-4">Employee</th>
+                    <th className="py-3 px-4">Aadhaar / PAN</th>
+                    <th className="py-3 px-4">Address</th>
+                    <th className="py-3 px-4">Offer / Appointment Ref</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {employees.map((emp) => (
+                    <tr key={emp.id}>
+                      <td className="py-3 px-4 font-semibold">
+                        {emp.full_name}
+                        <span className="block text-xs text-slate-500 font-normal">
+                          {emp.employee_code}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-xs">
+                        <div>Aadhaar: {emp.aadhaar_no || '-'}</div>
+                        <div>PAN: {emp.pan_no || '-'}</div>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600">{emp.address || '-'}</td>
+                      <td className="py-3 px-4 text-xs">
+                        <div>Offer: {emp.offer_letter_ref || '-'}</div>
+                        <div>Appt: {emp.appointment_letter_ref || '-'}</div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
+          )}
+        </div>
+      )}
 
-export default function HrPage() {
-  return (
-    <Suspense fallback={<div className="p-6 text-sm text-slate-600">Loading HR Workspace...</div>}>
-      <HrWorkspaceInner />
-    </Suspense>
+      {/* Site Transfer Modal */}
+      {transferEmp && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">
+                Transfer Site — {transferEmp.full_name}
+              </h3>
+              <button onClick={() => setTransferEmp(null)}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                New Site / Project Location
+              </label>
+              <input
+                type="text"
+                value={newSiteLocation}
+                onChange={(e) => setNewSiteLocation(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setTransferEmp(null)}
+                className="px-4 py-2 text-sm font-semibold text-slate-700 border border-slate-300 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSiteTransfer}
+                className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+              >
+                Confirm Transfer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
