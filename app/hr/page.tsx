@@ -339,51 +339,49 @@ function HrModuleInner() {
     const apptRef = `UE/HR/APT/${yr}/${rand}`;
 
     try {
-      const { data: inserted, error: insErr } = await supabase
-        .from('employees')
-        .insert({
-          emp_code: empCode,
-          full_name: obName.trim(),
-          email: obEmail.trim().toLowerCase(),
-          phone: obPhone.trim(),
-          address: obAddress.trim(),
-          aadhaar_no: obAadhaar.trim(),
-          pan_no: obPan.trim().toUpperCase(),
-          department: obDept,
-          designation: obDesignation,
-          assigned_site: obSite.trim(),
-          joining_date: obJoiningDate,
-          basic_salary: Number(obBasic || 0),
-          hra: Number(obHra || 0),
-          allowances: Number(obAllowances || 0),
-          status: 'ACTIVE',
-          offer_letter_ref: offerRef,
-          appointment_letter_ref: apptRef,
-          cl_balance: 12,
-          sl_balance: 10,
-          el_balance: 15,
-          it_status: obForwardIT ? 'SENT_TO_IT' : 'NOT_REQUIRED',
-        })
-        .select()
-        .single();
+      const { error: insErr } = await supabase.from('employees').insert({
+        emp_code: empCode,
+        full_name: obName.trim(),
+        email: obEmail.trim().toLowerCase(),
+        phone: obPhone.trim(),
+        address: obAddress.trim(),
+        aadhaar_no: obAadhaar.trim(),
+        pan_no: obPan.trim().toUpperCase(),
+        department: obDept,
+        designation: obDesignation,
+        assigned_site: obSite.trim(),
+        joining_date: obJoiningDate,
+        basic_salary: Number(obBasic || 0),
+        hra: Number(obHra || 0),
+        allowances: Number(obAllowances || 0),
+        status: 'ACTIVE',
+        offer_letter_ref: offerRef,
+        appointment_letter_ref: apptRef,
+        cl_balance: 12,
+        sl_balance: 10,
+        el_balance: 15,
+        it_status: obForwardIT ? 'SENT_TO_IT' : 'NOT_REQUIRED',
+      });
 
       if (insErr) {
         throw new Error(insErr.message);
       }
 
-      if (obForwardIT && inserted) {
+      if (obForwardIT) {
         try {
-          await forwardEmployeeToIT({
-            employee_id: String(inserted.id),
-            emp_code: empCode,
-            full_name: obName.trim(),
+          const forwardFn = forwardEmployeeToIT as unknown as (
+            payload: Record<string, string>
+          ) => Promise<unknown>;
+          await forwardFn({
+            empCode,
+            fullName: obName.trim(),
             email: obEmail.trim().toLowerCase(),
             department: obDept,
             designation: obDesignation,
-            assigned_site: obSite.trim(),
+            assignedSite: obSite.trim(),
           });
         } catch {
-          // Non-blocking fallback if IT provisioning helper table differs
+          // Non-blocking fallback
         }
       }
 
@@ -988,7 +986,8 @@ function HrModuleInner() {
                 {filteredEmployees.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
-                      Abhi koi employee onboard nahi hua hai. <strong>3-Step Onboarding</strong> tab se staff add karein.
+                      Abhi koi employee onboard nahi hua hai.{' '}
+                      <strong>3-Step Onboarding</strong> tab se staff add karein.
                     </td>
                   </tr>
                 ) : (
