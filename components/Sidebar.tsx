@@ -1,294 +1,247 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
-  LayoutDashboard,
-  FolderKanban,
-  FileSpreadsheet,
-  ClipboardCheck,
-  ShoppingCart,
-  PackageCheck,
-  Warehouse,
-  HardHat,
+  ArrowLeftRight,
+  Banknote,
   Building2,
-  Building,
-  Landmark,
-  Wallet,
-  ShieldCheck,
-  History,
-  Users,
-  Truck,
+  CalendarCheck,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
-  LogOut,
-  UserCheck,
-} from 'lucide-react';
-import { canAccessRoute, type ErpRole } from '@/lib/rbac';
-import { clearErpRoleSession, getClientErpRole } from '@/lib/erp-session';
+  ClipboardCheck,
+  FileSpreadsheet,
+  FolderOpen,
+  HardHat,
+  IndianRupee,
+  Landmark,
+  LayoutDashboard,
+  MonitorCheck,
+  PackageCheck,
+  Receipt,
+  ShieldCheck,
+  ShoppingCart,
+  Sparkles,
+  Truck,
+  UserPlus,
+  Users,
+  WalletCards,
+  Warehouse,
+} from "lucide-react";
 
-interface NavItem {
-  label: string;
-  href: string;
-  icon: React.ReactNode;
-  children?: { label: string; href: string; tab?: string }[];
+interface SidebarProps {
+  role?: string;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  {
-    label: 'Command Center',
-    href: '/',
-    icon: <LayoutDashboard className="w-4 h-4" />,
-  },
-  {
-    label: 'Projects & Sites',
-    href: '/projects',
-    icon: <FolderKanban className="w-4 h-4" />,
-  },
-  {
-    label: 'MD Approval Center',
-    href: '/md-approvals',
-    icon: <ShieldCheck className="w-4 h-4" />,
-  },
-  {
-    label: 'BOQ & Estimates',
-    href: '/boq',
-    icon: <FileSpreadsheet className="w-4 h-4" />,
-  },
-  {
-    label: 'Daily Progress (DPR)',
-    href: '/dpr',
-    icon: <ClipboardCheck className="w-4 h-4" />,
-  },
-  {
-    label: 'Material Requests (MR)',
-    href: '/mr',
-    icon: <ClipboardCheck className="w-4 h-4" />,
-  },
-  {
-    label: 'Purchase Orders (PO)',
-    href: '/po',
-    icon: <ShoppingCart className="w-4 h-4" />,
-  },
-  {
-    label: 'Central Store & GRN',
-    href: '/grn',
-    icon: <PackageCheck className="w-4 h-4" />,
-  },
-  {
-    label: 'Inventory Stock',
-    href: '/inventory',
-    icon: <Warehouse className="w-4 h-4" />,
-  },
-  {
-    label: 'Contractor RA Billing',
-    href: '/mb-bills',
-    icon: <HardHat className="w-4 h-4" />,
-  },
-  {
-    label: 'Site Daily Payments',
-    href: '/site-payments',
-    icon: <Wallet className="w-4 h-4" />,
-  },
-  {
-    label: 'Real Estate Sales',
-    href: '/sales',
-    icon: <Building2 className="w-4 h-4" />,
-    children: [
-      { label: 'Unit Matrix & Receipts', href: '/sales' },
-      { label: 'CLP Milestones', href: '/milestones' },
-    ],
-  },
-  {
-    label: 'Bank & Treasury',
-    href: '/bank',
-    icon: <Building className="w-4 h-4" />,
-  },
-  {
-    label: 'Finance & GST Ledger',
-    href: '/finance',
-    icon: <Landmark className="w-4 h-4" />,
-  },
-  {
-    label: 'Plant & Machinery',
-    href: '/machinery',
-    icon: <Truck className="w-4 h-4" />,
-  },
-  {
-    label: 'HR & Payroll',
-    href: '/hr',
-    icon: <Users className="w-4 h-4" />,
-    children: [
-      { label: 'Employee Master & Letters', href: '/hr?tab=MASTER', tab: 'MASTER' },
-      { label: 'Staff Onboarding & IT', href: '/hr?tab=ONBOARDING', tab: 'ONBOARDING' },
-      { label: 'Corporate Payroll', href: '/hr?tab=PAYROLL', tab: 'PAYROLL' },
-      { label: 'Salary Advance Ledger', href: '/hr?tab=ADVANCE', tab: 'ADVANCE' },
-      { label: 'Contractor Labour Muster', href: '/hr?tab=MUSTER', tab: 'MUSTER' },
-    ],
-  },
-  {
-    label: 'System Audit Logs',
-    href: '/audit-logs',
-    icon: <History className="w-4 h-4" />,
-  },
+const HR_SUB_ITEMS = [
+  { label: "3-Step Staff Onboarding", tab: "onboarding", icon: UserPlus },
+  { label: "Corporate Payroll", tab: "payroll", icon: Banknote },
+  { label: "Salary Advance Ledger", tab: "advances", icon: WalletCards },
+  { label: "Contractor Labour Muster", tab: "muster", icon: HardHat },
+  { label: "Site Transfers", tab: "transfers", icon: ArrowLeftRight },
+  { label: "Attendance & Leaves (CL/SL/EL)", tab: "leaves", icon: CalendarCheck },
+  { label: "Employee Records & Letters", tab: "records", icon: FolderOpen },
 ];
 
-function checkRouteAllowed(role: ErpRole | null, href: string): boolean {
-  if (!role) return true;
-  const baseHref = href.split('?')[0];
-  if (baseHref === '/projects' || baseHref === '/site-payments') {
-    const allowed = canAccessRoute(role, baseHref);
-    return allowed || canAccessRoute(role, '/mr') || canAccessRoute(role, '/');
-  }
-  return canAccessRoute(role, baseHref);
-}
+const MAIN_NAV_ITEMS = [
+  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { label: "MD Approval Desk", href: "/md-approvals", icon: Sparkles },
+  { label: "Projects & BOQ", href: "/boq", icon: FileSpreadsheet },
+  { label: "Daily Progress (DPR)", href: "/dpr", icon: ClipboardCheck },
+  { label: "Material Requests (MR)", href: "/mr", icon: ShoppingCart },
+  { label: "Purchase Orders (PO)", href: "/po", icon: Receipt },
+  { label: "Central Store GRN", href: "/grn", icon: PackageCheck },
+  { label: "Store & Site Issue", href: "/inventory", icon: Warehouse },
+  { label: "Contractor RA Billing", href: "/billings", icon: HardHat },
+  { label: "Finance & Treasury", href: "/finance", icon: Landmark },
+  { label: "Real Estate Sales & CLP", href: "/sales", icon: Building2 },
+  { label: "Vendors Master", href: "/vendors", icon: Truck },
+  { label: "GST & Compliance", href: "/compliance", icon: ShieldCheck },
+  { label: "Bank & Ledger", href: "/bank", icon: IndianRupee },
+];
 
-export default function Sidebar() {
-  const pathname = usePathname();
-  const router = useRouter();
-  const [role, setRole] = useState<ErpRole | null>(null);
-  const [salesOpen, setSalesOpen] = useState(true);
-  const [hrOpen, setHrOpen] = useState(true);
+export default function Sidebar({ role }: SidebarProps) {
+  const pathname = usePathname() || "";
+  const searchParams = useSearchParams();
+  const currentTab = searchParams?.get("tab") || "onboarding";
+
+  const isHrRoute = pathname === "/hr" || pathname.startsWith("/hr/");
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  const [hrOpen, setHrOpen] = useState<boolean>(true);
 
   useEffect(() => {
-    setRole(getClientErpRole());
-    if (pathname === '/hr') {
+    if (isHrRoute) {
       setHrOpen(true);
     }
-  }, [pathname]);
+  }, [isHrRoute]);
 
-  const handleLogout = () => {
-    clearErpRoleSession();
-    router.push('/login');
-    router.refresh();
+  const handleToggleHr = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (isCollapsed) {
+      setIsCollapsed(false);
+      setHrOpen(true);
+      return;
+    }
+    setHrOpen((prev) => !prev);
   };
 
-  const visibleItems = NAV_ITEMS.filter((item) => checkRouteAllowed(role, item.href));
-
   return (
-    <aside className="w-72 h-screen sticky top-0 shrink-0 bg-slate-950 text-slate-100 border-r border-slate-800 flex flex-col justify-between overflow-hidden select-none shadow-2xl">
-      <div className="p-5 border-b border-slate-800 bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/30 shrink-0">
-        <div className="text-[11px] font-bold tracking-widest text-amber-400 uppercase">
-          Enterprise ERP Portal
-        </div>
-        <div className="text-base font-extrabold text-white tracking-tight mt-0.5">
-          UNIVERSAL ENGICON PVT. LTD.
-        </div>
-        <div className="mt-3 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
-          <UserCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          <span className="text-xs font-semibold text-slate-200 truncate">
-            Role: {role ?? 'Not Authenticated'}
-          </span>
-        </div>
+    <aside
+      className={`flex min-h-screen flex-col border-r border-slate-200 bg-white text-slate-800 transition-all duration-200 ${
+        isCollapsed ? "w-20" : "w-72"
+      }`}
+    >
+      {/* Brand Header */}
+      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4">
+        {!isCollapsed ? (
+          <div className="overflow-hidden">
+            <div className="truncate text-sm font-black tracking-tight text-slate-900">
+              UNIVERSAL ENGICON
+            </div>
+            <div className="truncate text-[11px] font-semibold uppercase tracking-wider text-amber-700">
+              PVT LTD • ERP PORTAL
+            </div>
+          </div>
+        ) : (
+          <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-xs font-black text-white">
+            UE
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setIsCollapsed((prev) => !prev)}
+          title={isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+          className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+        >
+          {isCollapsed ? (
+            <ChevronRight className="h-4 w-4" />
+          ) : (
+            <ChevronLeft className="h-4 w-4" />
+          )}
+        </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto p-3 space-y-1.5">
-        {visibleItems.map((item) => {
-          const isHrGroup = item.label === 'HR & Payroll';
-          const isOpen = isHrGroup ? hrOpen : salesOpen;
-          const toggleOpen = () => {
-            if (isHrGroup) {
-              setHrOpen((prev) => !prev);
-            } else {
-              setSalesOpen((prev) => !prev);
-            }
-          };
-
-          const isActive =
-            pathname === item.href ||
-            pathname.startsWith(`${item.href}/`) ||
-            (item.children &&
-              item.children.some((c) => pathname === c.href.split('?')[0]));
-
-          if (item.children) {
-            return (
-              <div key={item.label} className="space-y-1">
-                <button
-                  type="button"
-                  onClick={toggleOpen}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-all duration-150 ${
-                    isActive
-                      ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-[0_3px_0_#92400e]'
-                      : 'bg-slate-900 text-slate-200 border-slate-800 shadow-[0_2px_0_#020617] hover:bg-amber-500/15 hover:border-amber-400/60 hover:text-amber-300'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    {item.icon}
-                    {item.label}
-                  </span>
-                  {isOpen ? (
-                    <ChevronDown className="w-4 h-4" />
-                  ) : (
-                    <ChevronRight className="w-4 h-4" />
-                  )}
-                </button>
-
-                {isOpen && (
-                  <div className="pl-5 space-y-1 border-l-2 border-slate-800 ml-3">
-                    {item.children.map((sub) => {
-                      const subBase = sub.href.split('?')[0];
-                      const subActive = pathname === subBase && !isHrGroup;
-                      return (
-                        <Link
-                          key={sub.href}
-                          href={sub.href}
-                          onClick={(e) => {
-                            if (isHrGroup && sub.tab) {
-                              e.preventDefault();
-                              setHrOpen(true);
-                              if (typeof window !== 'undefined') {
-                                window.history.pushState(null, '', sub.href);
-                                window.dispatchEvent(
-                                  new CustomEvent('hr-tab-change', { detail: sub.tab })
-                                );
-                              }
-                              router.push(sub.href);
-                            }
-                          }}
-                          className={`block px-3 py-2 rounded-lg text-xs font-semibold border transition-all duration-150 ${
-                            subActive
-                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                              : 'bg-slate-900/60 text-slate-300 border-transparent hover:bg-slate-800 hover:border-amber-500/30 hover:text-amber-200'
-                          }`}
-                        >
-                          {sub.label}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          }
-
+      {/* Scrollable Menu List */}
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        {/* Top Main Links */}
+        {MAIN_NAV_ITEMS.slice(0, 2).map((item) => {
+          const Icon = item.icon;
+          const active =
+            pathname === item.href || pathname.startsWith(`${item.href}/`);
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-all duration-150 ${
-                isActive
-                  ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-[0_3px_0_#92400e]'
-                  : 'bg-slate-900 text-slate-200 border-slate-800 shadow-[0_2px_0_#020617] hover:bg-amber-500/15 hover:border-amber-400/60 hover:text-amber-300'
+              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
+                active
+                  ? "bg-slate-900 text-white shadow-xs"
+                  : "text-slate-700 hover:bg-amber-50 hover:text-amber-900"
               }`}
             >
-              {item.icon}
-              <span>{item.label}</span>
+              <Icon className="h-4 w-4 shrink-0" />
+              {!isCollapsed && <span className="truncate">{item.label}</span>}
             </Link>
           );
         })}
+
+        {/* HR & PAYROLL COLLAPSIBLE DROPDOWN */}
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={handleToggleHr}
+            aria-expanded={hrOpen}
+            className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-bold transition ${
+              isHrRoute
+                ? "bg-amber-600 text-white shadow-xs"
+                : "text-slate-800 hover:bg-amber-50 hover:text-amber-900"
+            }`}
+          >
+            <span className="flex items-center gap-3">
+              <Users className="h-4 w-4 shrink-0" />
+              {!isCollapsed && <span>HR &amp; Payroll</span>}
+            </span>
+
+            {!isCollapsed &&
+              (hrOpen ? (
+                <ChevronDown className="h-4 w-4 shrink-0" />
+              ) : (
+                <ChevronRight className="h-4 w-4 shrink-0" />
+              ))}
+          </button>
+
+          {!isCollapsed && hrOpen && (
+            <div className="mt-1 ml-3 space-y-1 border-l-2 border-amber-300 pl-2.5">
+              {HR_SUB_ITEMS.map((sub) => {
+                const SubIcon = sub.icon;
+                const isSubActive = isHrRoute && currentTab === sub.tab;
+                return (
+                  <Link
+                    key={sub.tab}
+                    href={`/hr?tab=${sub.tab}`}
+                    className={`flex items-center gap-2 rounded-md px-2.5 py-2 text-xs font-semibold transition ${
+                      isSubActive
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    }`}
+                  >
+                    <SubIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{sub.label}</span>
+                  </Link>
+                );
+              })}
+
+              <Link
+                href="/it-provisioning"
+                className={`flex items-center gap-2 rounded-md px-2.5 py-2 text-xs font-semibold transition ${
+                  pathname === "/it-provisioning"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
+              >
+                <MonitorCheck className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">IT Provisioning Queue</span>
+              </Link>
+            </div>
+          )}
+        </div>
+
+        {/* Remaining Enterprise Modules */}
+        <div className="space-y-1 pt-1">
+          {MAIN_NAV_ITEMS.slice(2).map((item) => {
+            const Icon = item.icon;
+            const active =
+              pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
+                  active
+                    ? "bg-slate-900 text-white shadow-xs"
+                    : "text-slate-700 hover:bg-amber-50 hover:text-amber-900"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                {!isCollapsed && <span className="truncate">{item.label}</span>}
+              </Link>
+            );
+          })}
+        </div>
       </nav>
 
-      <div className="p-4 border-t border-slate-800 bg-slate-900/60 shrink-0">
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-950/60 hover:bg-red-600 text-red-200 hover:text-white border border-red-800/70 shadow-[0_3px_0_#450a0a] font-bold text-xs uppercase tracking-wider transition-all"
-        >
-          <LogOut className="w-4 h-4" />
-          Switch Role / Sign Out
-        </button>
-      </div>
+      {/* Footer Role Badge */}
+      {!isCollapsed && (
+        <div className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+          <div className="font-bold text-slate-800">
+            Role: {role ? role.toUpperCase() : "AUTHORIZED USER"}
+          </div>
+          <div className="text-[11px] text-slate-500">Patna Head Office</div>
+        </div>
+      )}
     </aside>
   );
 }
