@@ -1,1218 +1,1092 @@
-﻿'use client';
+﻿"use client";
 
-import React, { useEffect, useState, useMemo } from 'react';
-import { supabase } from '@/lib/supabase';
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
 import {
-  Landmark,
-  ShieldCheck,
-  Lock,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  AlertCircle,
-  Search,
-  RefreshCw,
-  Printer,
-  IndianRupee,
   Building2,
-  FileSpreadsheet,
-  X,
-  Eye,
-} from 'lucide-react';
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  FileCheck2,
+  HardHat,
+  IndianRupee,
+  Landmark,
+  Lock,
+  Printer,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Wallet,
+} from "lucide-react";
 
-type ErpRole =
-  | 'ACCOUNTANT'
-  | 'MD'
-  | 'SITE_ENGINEER'
-  | 'VP_PROCUREMENT'
-  | 'PURCHASE_MANAGER'
-  | 'PURCHASE_OFFICER'
-  | 'STORE_MANAGER';
+type UserRole =
+  | "MD"
+  | "ADMIN"
+  | "ACCOUNTANT"
+  | "VP_PROCUREMENT"
+  | "PURCHASE_MANAGER"
+  | "PURCHASE_OFFICER"
+  | "SITE_ENGINEER"
+  | "STORE_MANAGER";
 
-interface PORecord {
+interface VendorPaymentItem {
   id: string;
   po_number: string;
-  po_date: string;
-  project_id: string;
-  project_name: string;
-  vendor_id: string;
   vendor_name: string;
-  vendor_gstin: string;
-  grand_total: number;
+  vendor_code: string;
+  project_name: string;
+  total_amount: number;
   status: string;
-  grn_status: string;
-}
-
-interface GRNRecord {
-  id: string;
+  grn_verified: boolean;
   grn_number: string;
-  grn_date: string;
-  po_id: string;
-  po_number: string;
-  project_id: string;
-  project_name: string;
-  vendor_id: string;
-  vendor_name: string;
-  vendor_gstin: string;
-  invoice_number: string;
-  challan_number: string;
-  qc_status: string;
-  taxable_value: number;
-  gst_amount: number;
-  total_value: number;
-}
-
-interface VendorPaymentRecord {
-  id: string;
-  voucher_no: string;
-  payment_date: string;
-  po_id: string;
-  po_number: string;
-  grn_id: string;
-  grn_number: string;
-  project_name: string;
-  vendor_name: string;
-  vendor_gstin: string;
-  payment_mode: string;
-  bank_account: string;
-  utr_cheque_no: string;
-  gross_paid: number;
-  tds_deducted: number;
-  net_paid: number;
-  released_by: string;
-  released_by_role: string;
-  remarks: string;
+  payment_status: string;
   created_at: string;
+}
+
+interface ContractorRABill {
+  id: string;
+  ra_number: string;
+  contractor_name: string;
+  contractor_code: string;
+  project_name: string;
+  bill_date: string;
+  gross_amount: number;
+  gst_amount: number;
+  tds_amount: number;
+  retention_amount: number;
+  net_payable: number;
+  status: string;
+  payment_status: string;
+  payment_mode: string;
+  payment_ref: string;
+  paid_at: string;
 }
 
 interface LedgerEntry {
   id: string;
   entry_date: string;
-  voucher_no: string;
   voucher_type: string;
-  account_head: string;
+  voucher_no: string;
   party_name: string;
-  project_name: string;
-  reference_no: string;
+  description: string;
   debit_amount: number;
   credit_amount: number;
-  narration: string;
+  payment_mode: string;
 }
 
-interface GateRow {
-  gateKey: string;
-  gateStatus: 'READY_TO_PAY' | 'LOCKED_NO_GRN' | 'LOCKED_UNAPPROVED_PO' | 'SETTLED';
-  gateReason: string;
-  po: PORecord;
-  grn: GRNRecord | null;
-  verifiedPayable: number;
-  alreadyPaid: number;
-  balancePayable: number;
-  latestUTR: string;
+interface SelectedPaymentItem {
+  kind: "VENDOR_PO" | "CONTRACTOR_RA";
+  id: string;
+  refNo: string;
+  partyName: string;
+  projectName: string;
+  amount: number;
 }
 
-const ROLE_LABELS: Record<ErpRole, string> = {
-  ACCOUNTANT: 'Finance & GST Accountant (Payment Release Authority)',
-  MD: 'Managing Director (Full Treasury & Payment Authority)',
-  SITE_ENGINEER: 'Site Engineer (View-Only Payment Status Check)',
-  PURCHASE_MANAGER: 'Purchase Manager (View-Only)',
-  VP_PROCUREMENT: 'VP Procurement (View-Only)',
-  PURCHASE_OFFICER: 'Purchase Officer (View-Only)',
-  STORE_MANAGER: 'Central Store Manager (View-Only)',
+const formatINR = (val: number | string | null | undefined): string => {
+  const num = Number(val || 0);
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  }).format(Number.isFinite(num) ? num : 0);
 };
 
-const BANK_ACCOUNTS = [
-  'HDFC Bank Current A/c - Patna',
-  'SBI Corporate Project A/c - Patna',
-  'ICICI Bank Escrow / Treasury A/c',
-  'Petty Cash / Site Treasury Imprest',
-];
+const formatDateIN = (raw: string | null | undefined): string => {
+  if (!raw) return "-";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw);
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
 
-const PAYMENT_MODES = ['NEFT/RTGS', 'Cheque', 'UPI', 'Cash/Treasury'];
+export default function FinanceTreasuryPage() {
+  const supabase = useMemo(() => {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+    return createClient(url, key);
+  }, []);
 
-function canReleasePayment(role: ErpRole): boolean {
-  return role === 'ACCOUNTANT' || role === 'MD';
-}
-
-export default function FinancePaymentGatePage() {
-  const [currentRole, setCurrentRole] = useState<ErpRole>('ACCOUNTANT');
-  const [activeTab, setActiveTab] = useState<'PAYMENT_GATE' | 'VOUCHERS' | 'LEDGER'>(
-    'PAYMENT_GATE'
+  const [activeTab, setActiveTab] = useState<"VENDOR_PO" | "CONTRACTOR_RA" | "LEDGER">(
+    "CONTRACTOR_RA"
+  );
+  const [userRole, setUserRole] = useState<UserRole>("MD");
+  const [loading, setLoading] = useState<boolean>(true);
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<"PENDING" | "PAID" | "ALL">("PENDING");
+  const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(
+    null
   );
 
-  const [poList, setPoList] = useState<PORecord[]>([]);
-  const [grnList, setGrnList] = useState<GRNRecord[]>([]);
-  const [payments, setPayments] = useState<VendorPaymentRecord[]>([]);
-  const [ledger, setLedger] = useState<LedgerEntry[]>([]);
+  // Payment modal state
+  const [selectedItem, setSelectedItem] = useState<SelectedPaymentItem | null>(null);
+  const [paymentMode, setPaymentMode] = useState<"NEFT" | "RTGS" | "CHEQUE" | "UPI">(
+    "RTGS"
+  );
+  const [paymentRef, setPaymentRef] = useState<string>("");
+  const [bankAccount, setBankAccount] = useState<string>(
+    "HDFC Bank - Universal Engicon Main A/c"
+  );
 
-  const [loading, setLoading] = useState<boolean>(true);
-  const [submitting, setSubmitting] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [gateFilter, setGateFilter] = useState<'ALL' | 'READY_TO_PAY' | 'LOCKED' | 'SETTLED'>('ALL');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  // A4 Printable RA Bill Modal State
+  const [printRA, setPrintRA] = useState<ContractorRABill | null>(null);
 
-  // Payment Release Modal State
-  const [selectedGateRow, setSelectedGateRow] = useState<GateRow | null>(null);
-  const [payForm, setPayForm] = useState({
-    voucher_no: '',
-    payment_date: new Date().toISOString().split('T')[0],
-    payment_mode: 'NEFT/RTGS',
-    bank_account: BANK_ACCOUNTS[0],
-    utr_cheque_no: '',
-    gross_paid: 0,
-    tds_deducted: 0,
-    released_by: 'Finance & Accounts Officer',
-    remarks: '',
+  // Data states
+  const [vendorPOs, setVendorPOs] = useState<VendorPaymentItem[]>([]);
+  const [raBills, setRaBills] = useState<ContractorRABill[]>([]);
+  const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([]);
+
+  const isViewOnly = userRole === "SITE_ENGINEER";
+  const canReleasePayment = ["MD", "ADMIN", "ACCOUNTANT"].includes(userRole);
+
+  const showToast = useCallback((type: "success" | "error", text: string) => {
+    setToast({ type, text });
+    setTimeout(() => {
+      setToast(null);
+    }, 5000);
+  }, []);
+
+  const loadFinanceData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      if (authData?.user) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", authData.user.id)
+          .maybeSingle();
+
+        if (profile?.role) {
+          setUserRole(String(profile.role).toUpperCase() as UserRole);
+        }
+      }
+
+      const [poRes, grnRes, raRes, ledgerRes] = await Promise.all([
+        supabase
+          .from("purchase_orders")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("goods_receipt_notes")
+          .select("id, po_id, po_number, grn_number, status"),
+        supabase
+          .from("ra_bills")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("finance_ledger")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(50),
+      ]);
+
+      const grnByPoId = new Map<string, { grn_number: string; verified: boolean }>();
+      const grnByPoNo = new Map<string, { grn_number: string; verified: boolean }>();
+
+      if (!grnRes.error && Array.isArray(grnRes.data)) {
+        grnRes.data.forEach((g: Record<string, unknown>) => {
+          const st = String(g.status || "").toUpperCase();
+          const verified = ["VERIFIED", "APPROVED", "COMPLETED"].includes(st);
+          const grnNo = String(g.grn_number || "GRN-VERIFIED");
+          if (g.po_id) {
+            grnByPoId.set(String(g.po_id), { grn_number: grnNo, verified });
+          }
+          if (g.po_number) {
+            grnByPoNo.set(String(g.po_number), { grn_number: grnNo, verified });
+          }
+        });
+      }
+
+      if (!poRes.error && Array.isArray(poRes.data)) {
+        const mappedPOs: VendorPaymentItem[] = poRes.data
+          .filter((p: Record<string, unknown>) =>
+            ["APPROVED", "PARTIALLY_RECEIVED", "COMPLETED"].includes(
+              String(p.status || "").toUpperCase()
+            )
+          )
+          .map((p: Record<string, unknown>) => {
+            const idStr = String(p.id || "");
+            const poNo = String(
+              p.po_number || `PO-${idStr.slice(0, 6).toUpperCase()}`
+            );
+            const grnMatch = grnByPoId.get(idStr) || grnByPoNo.get(poNo);
+            return {
+              id: idStr,
+              po_number: poNo,
+              vendor_name: String(
+                p.vendor_name || p.supplier_name || "Registered Vendor"
+              ),
+              vendor_code: String(p.vendor_code || ""),
+              project_name: String(p.project_name || p.site_name || "General Site"),
+              total_amount: Number(p.total_amount ?? p.grand_total ?? p.amount ?? 0),
+              status: String(p.status || "APPROVED").toUpperCase(),
+              grn_verified: Boolean(grnMatch?.verified || p.grn_verified),
+              grn_number: String(grnMatch?.grn_number || p.grn_number || ""),
+              payment_status: String(p.payment_status || "UNPAID").toUpperCase(),
+              created_at: String(p.created_at || ""),
+            };
+          });
+        setVendorPOs(mappedPOs);
+      } else {
+        setVendorPOs([]);
+      }
+
+      if (!raRes.error && Array.isArray(raRes.data)) {
+        const mappedRA: ContractorRABill[] = raRes.data.map(
+          (r: Record<string, unknown>) => {
+            const idStr = String(r.id || "");
+            const gross = Number(
+              r.gross_amount ?? r.work_done_amount ?? r.bill_amount ?? 0
+            );
+            const gst = Number(r.gst_amount ?? 0);
+            const tds = Number(r.tds_amount ?? 0);
+            const retention = Number(r.retention_amount ?? 0);
+            const computedNet = gross + gst - tds - retention;
+            const net = Number(r.net_payable ?? r.net_amount ?? computedNet);
+
+            return {
+              id: idStr,
+              ra_number: String(
+                r.ra_number || r.bill_number || `RA-${idStr.slice(0, 6).toUpperCase()}`
+              ),
+              contractor_name: String(
+                r.contractor_name || r.vendor_name || "Sub-Contractor"
+              ),
+              contractor_code: String(r.contractor_code || r.vendor_code || ""),
+              project_name: String(r.project_name || r.site_name || "Active Project"),
+              bill_date: String(r.bill_date || r.created_at || ""),
+              gross_amount: gross,
+              gst_amount: gst,
+              tds_amount: tds,
+              retention_amount: retention,
+              net_payable: net,
+              status: String(r.status || "APPROVED").toUpperCase(),
+              payment_status: String(r.payment_status || "UNPAID").toUpperCase(),
+              payment_mode: String(r.payment_mode || ""),
+              payment_ref: String(r.payment_ref || ""),
+              paid_at: String(r.paid_at || ""),
+            };
+          }
+        );
+        setRaBills(mappedRA);
+      } else {
+        setRaBills([]);
+      }
+
+      if (!ledgerRes.error && Array.isArray(ledgerRes.data)) {
+        const mappedLedger: LedgerEntry[] = ledgerRes.data.map(
+          (l: Record<string, unknown>) => ({
+            id: String(l.id || ""),
+            entry_date: String(
+              l.entry_date || l.created_at || new Date().toISOString()
+            ),
+            voucher_type: String(l.voucher_type || "PAYMENT"),
+            voucher_no: String(l.voucher_no || l.reference_no || ""),
+            party_name: String(l.party_name || l.account_head || "Treasury Account"),
+            description: String(l.description || l.narration || ""),
+            debit_amount: Number(l.debit_amount ?? l.amount ?? 0),
+            credit_amount: Number(l.credit_amount ?? 0),
+            payment_mode: String(l.payment_mode || ""),
+          })
+        );
+        setLedgerEntries(mappedLedger);
+      } else {
+        setLedgerEntries([]);
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Finance data load karne mein error aaya.";
+      showToast("error", msg);
+    } finally {
+      setLoading(false);
+    }
+  }, [supabase, showToast]);
+
+  useEffect(() => {
+    loadFinanceData();
+  }, [loadFinanceData]);
+
+  const handleConfirmRelease = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!selectedItem) return;
+
+    if (!canReleasePayment || isViewOnly) {
+      showToast("error", "Aapke role ko payment release karne ki anumati nahi hai.");
+      return;
+    }
+
+    if (!paymentRef.trim()) {
+      showToast("error", "UTR / Cheque / Transaction Reference number zaroori hai.");
+      return;
+    }
+
+    setSubmittingId(selectedItem.id);
+    const nowIso = new Date().toISOString();
+    const voucherNo = `VCH-${new Date().getFullYear()}-${Math.floor(
+      100000 + Math.random() * 900000
+    )}`;
+
+    try {
+      if (selectedItem.kind === "CONTRACTOR_RA") {
+        const { error: updateErr } = await supabase
+          .from("ra_bills")
+          .update({
+            payment_status: "PAID",
+            payment_mode: paymentMode,
+            payment_ref: paymentRef.trim(),
+            paid_at: nowIso,
+          })
+          .eq("id", selectedItem.id);
+
+        if (updateErr) {
+          throw new Error(updateErr.message);
+        }
+
+        const { error: ledgerErr } = await supabase.from("finance_ledger").insert({
+          entry_date: nowIso.slice(0, 10),
+          voucher_type: "CONTRACTOR_RA_PAYMENT",
+          voucher_no: voucherNo,
+          party_name: selectedItem.partyName,
+          description: `RA Bill Payment Released (${selectedItem.refNo}) | Project: ${selectedItem.projectName} | Bank: ${bankAccount} | Ref: ${paymentRef.trim()}`,
+          debit_amount: selectedItem.amount,
+          credit_amount: 0,
+          payment_mode: paymentMode,
+        });
+
+        if (ledgerErr) {
+          throw new Error(ledgerErr.message);
+        }
+      } else {
+        const { error: poErr } = await supabase
+          .from("purchase_orders")
+          .update({
+            payment_status: "PAID",
+          })
+          .eq("id", selectedItem.id);
+
+        if (poErr) {
+          throw new Error(poErr.message);
+        }
+
+        const { error: ledgerErr } = await supabase.from("finance_ledger").insert({
+          entry_date: nowIso.slice(0, 10),
+          voucher_type: "VENDOR_PO_PAYMENT",
+          voucher_no: voucherNo,
+          party_name: selectedItem.partyName,
+          description: `Vendor PO Payment Released (${selectedItem.refNo}) | Project: ${selectedItem.projectName} | Bank: ${bankAccount} | Ref: ${paymentRef.trim()}`,
+          debit_amount: selectedItem.amount,
+          credit_amount: 0,
+          payment_mode: paymentMode,
+        });
+
+        if (ledgerErr) {
+          throw new Error(ledgerErr.message);
+        }
+      }
+
+      showToast(
+        "success",
+        `${selectedItem.refNo} ka payment (${formatINR(
+          selectedItem.amount
+        )}) release ho gaya aur Voucher ${voucherNo} post ho gaya.`
+      );
+      setSelectedItem(null);
+      setPaymentRef("");
+      await loadFinanceData();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Payment release fail ho gaya.";
+      showToast("error", msg);
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const filteredRA = raBills.filter((r) => {
+    const isApproved = ["APPROVED", "VERIFIED", "CERTIFIED"].includes(r.status);
+    if (!isApproved) return false;
+    const isPaid = r.payment_status === "PAID";
+    if (statusFilter === "PENDING" && isPaid) return false;
+    if (statusFilter === "PAID" && !isPaid) return false;
+    if (!searchTerm.trim()) return true;
+    const q = searchTerm.toLowerCase();
+    return (
+      r.ra_number.toLowerCase().includes(q) ||
+      r.contractor_name.toLowerCase().includes(q) ||
+      r.project_name.toLowerCase().includes(q)
+    );
   });
 
-  // A4 Print Voucher Modal State
-  const [printVoucher, setPrintVoucher] = useState<VendorPaymentRecord | null>(null);
-
-  const showToast = (msg: string) => {
-    setSuccessMsg(msg);
-    setTimeout(() => setSuccessMsg(null), 5000);
-  };
-
-  useEffect(() => {
-    try {
-      const saved =
-        typeof window !== 'undefined' ? (localStorage.getItem('erp_role') as ErpRole | null) : null;
-      if (saved && ROLE_LABELS[saved]) {
-        setCurrentRole(saved);
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const fetchFinanceData = async () => {
-    setLoading(true);
-    setErrorMsg(null);
-
-    const [poRes, grnRes, payRes, ledRes] = await Promise.all([
-      supabase.from('purchase_orders').select('*').order('created_at', { ascending: false }),
-      supabase.from('goods_receipt_notes').select('*').order('created_at', { ascending: false }),
-      supabase.from('vendor_payments').select('*').order('created_at', { ascending: false }),
-      supabase.from('finance_ledger').select('*').order('created_at', { ascending: false }),
-    ]);
-
-    if (poRes.error) {
-      setErrorMsg(`Data load error: ${poRes.error.message}`);
-    } else {
-      setPoList(
-        ((poRes.data as any[]) || []).map((r) => ({
-          id: String(r.id),
-          po_number: String(r.po_number || ''),
-          po_date: String(r.po_date || ''),
-          project_id: String(r.project_id || ''),
-          project_name: String(r.project_name || ''),
-          vendor_id: String(r.vendor_id || ''),
-          vendor_name: String(r.vendor_name || ''),
-          vendor_gstin: String(r.vendor_gstin || ''),
-          grand_total: Number(r.grand_total ?? 0),
-          status: String(r.status || 'PENDING_APPROVAL'),
-          grn_status: String(r.grn_status || 'PENDING'),
-        }))
-      );
-    }
-
-    if (!grnRes.error && grnRes.data) {
-      setGrnList(
-        (grnRes.data as any[]).map((g) => ({
-          id: String(g.id),
-          grn_number: String(g.grn_number || ''),
-          grn_date: String(g.grn_date || ''),
-          po_id: String(g.po_id || ''),
-          po_number: String(g.po_number || ''),
-          project_id: String(g.project_id || ''),
-          project_name: String(g.project_name || ''),
-          vendor_id: String(g.vendor_id || ''),
-          vendor_name: String(g.vendor_name || ''),
-          vendor_gstin: String(g.vendor_gstin || ''),
-          invoice_number: String(g.invoice_number || ''),
-          challan_number: String(g.challan_number || ''),
-          qc_status: String(g.qc_status || 'PASSED'),
-          taxable_value: Number(g.taxable_value ?? 0),
-          gst_amount: Number(g.gst_amount ?? 0),
-          total_value: Number(g.total_value ?? 0),
-        }))
-      );
-    }
-
-    if (!payRes.error && payRes.data) {
-      setPayments(
-        (payRes.data as any[]).map((p) => ({
-          id: String(p.id),
-          voucher_no: String(p.voucher_no || ''),
-          payment_date: String(p.payment_date || ''),
-          po_id: String(p.po_id || ''),
-          po_number: String(p.po_number || ''),
-          grn_id: String(p.grn_id || ''),
-          grn_number: String(p.grn_number || ''),
-          project_name: String(p.project_name || ''),
-          vendor_name: String(p.vendor_name || ''),
-          vendor_gstin: String(p.vendor_gstin || ''),
-          payment_mode: String(p.payment_mode || 'NEFT/RTGS'),
-          bank_account: String(p.bank_account || ''),
-          utr_cheque_no: String(p.utr_cheque_no || ''),
-          gross_paid: Number(p.gross_paid ?? 0),
-          tds_deducted: Number(p.tds_deducted ?? 0),
-          net_paid: Number(p.net_paid ?? 0),
-          released_by: String(p.released_by || ''),
-          released_by_role: String(p.released_by_role || ''),
-          remarks: String(p.remarks || ''),
-          created_at: String(p.created_at || ''),
-        }))
-      );
-    }
-
-    if (!ledRes.error && ledRes.data) {
-      setLedger(
-        (ledRes.data as any[]).map((l) => ({
-          id: String(l.id),
-          entry_date: String(l.entry_date || ''),
-          voucher_no: String(l.voucher_no || ''),
-          voucher_type: String(l.voucher_type || ''),
-          account_head: String(l.account_head || ''),
-          party_name: String(l.party_name || ''),
-          project_name: String(l.project_name || ''),
-          reference_no: String(l.reference_no || ''),
-          debit_amount: Number(l.debit_amount ?? 0),
-          credit_amount: Number(l.credit_amount ?? 0),
-          narration: String(l.narration || ''),
-        }))
-      );
-    }
-
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    fetchFinanceData();
-  }, []);
-
-  // Build 3-Way Match Gate Matrix (PO + GRN + Paid Status)
-  const gateRows = useMemo<GateRow[]>(() => {
-    const rows: GateRow[] = [];
-
-    poList.forEach((po) => {
-      const matchingGRNs = grnList.filter(
-        (g) => g.po_id === po.id || g.po_number === po.po_number
-      );
-
-      // Case A: PO is NOT APPROVED -> Gate Locked
-      if (po.status !== 'APPROVED') {
-        rows.push({
-          gateKey: `po-${po.id}`,
-          gateStatus: 'LOCKED_UNAPPROVED_PO',
-          gateReason: `PO Status is ${po.status} (Approval Required)`,
-          po,
-          grn: null,
-          verifiedPayable: 0,
-          alreadyPaid: 0,
-          balancePayable: 0,
-          latestUTR: '-',
-        });
-        return;
-      }
-
-      // Case B: PO is APPROVED, but NO GRN received yet -> Gate Locked
-      if (matchingGRNs.length === 0) {
-        rows.push({
-          gateKey: `po-nogrn-${po.id}`,
-          gateStatus: 'LOCKED_NO_GRN',
-          gateReason: 'PO Approved, Awaiting Store GRN Verification',
-          po,
-          grn: null,
-          verifiedPayable: 0,
-          alreadyPaid: 0,
-          balancePayable: 0,
-          latestUTR: '-',
-        });
-        return;
-      }
-
-      // Case C: PO APPROVED + GRN(s) exist -> Evaluate per GRN
-      matchingGRNs.forEach((grn) => {
-        const grnPayments = payments.filter(
-          (p) => p.grn_id === grn.id || p.grn_number === grn.grn_number
-        );
-        const alreadyPaid = Number(
-          grnPayments.reduce((sum, p) => sum + p.gross_paid, 0).toFixed(2)
-        );
-        const verifiedPayable = Number(grn.total_value.toFixed(2));
-        const balancePayable = Math.max(0, Number((verifiedPayable - alreadyPaid).toFixed(2)));
-        const latestUTR =
-          grnPayments.length > 0
-            ? `${grnPayments[0].payment_mode}: ${grnPayments[0].utr_cheque_no || grnPayments[0].voucher_no}`
-            : '-';
-
-        const isQcValid = grn.qc_status === 'PASSED' || grn.qc_status === 'CONDITIONAL';
-
-        if (!isQcValid) {
-          rows.push({
-            gateKey: `grn-qc-${grn.id}`,
-            gateStatus: 'LOCKED_NO_GRN',
-            gateReason: `GRN QC Status is ${grn.qc_status}`,
-            po,
-            grn,
-            verifiedPayable,
-            alreadyPaid,
-            balancePayable,
-            latestUTR,
-          });
-        } else if (balancePayable <= 0.5) {
-          rows.push({
-            gateKey: `grn-settled-${grn.id}`,
-            gateStatus: 'SETTLED',
-            gateReason: '100% Paid against Verified GRN',
-            po,
-            grn,
-            verifiedPayable,
-            alreadyPaid,
-            balancePayable: 0,
-            latestUTR,
-          });
-        } else {
-          rows.push({
-            gateKey: `grn-open-${grn.id}`,
-            gateStatus: 'READY_TO_PAY',
-            gateReason: 'PO Approved + GRN Verified',
-            po,
-            grn,
-            verifiedPayable,
-            alreadyPaid,
-            balancePayable,
-            latestUTR,
-          });
-        }
-      });
-    });
-
-    return rows;
-  }, [poList, grnList, payments]);
-
-  const openPaymentModal = (row: GateRow) => {
-    if (!canReleasePayment(currentRole)) {
-      setErrorMsg(
-        `Access Restricted: Role ${currentRole} ko payment release karne ki permission nahi hai.`
-      );
-      return;
-    }
-    if (row.gateStatus !== 'READY_TO_PAY' || !row.grn) {
-      setErrorMsg(`Payment Gate Locked: ${row.gateReason}`);
-      return;
-    }
-
-    const nextSeq = String(payments.length + 1).padStart(3, '0');
-    setSelectedGateRow(row);
-    setPayForm({
-      voucher_no: `UEPL/PV/2026-27/${nextSeq}`,
-      payment_date: new Date().toISOString().split('T')[0],
-      payment_mode: 'NEFT/RTGS',
-      bank_account: BANK_ACCOUNTS[0],
-      utr_cheque_no: '',
-      gross_paid: row.balancePayable,
-      tds_deducted: 0,
-      released_by: currentRole === 'MD' ? 'Managing Director' : 'Finance & Accounts Officer',
-      remarks: '',
-    });
-  };
-
-  const netBankOutflow = useMemo(() => {
-    const gross = Number(payForm.gross_paid) || 0;
-    const tds = Number(payForm.tds_deducted) || 0;
-    return Math.max(0, Number((gross - tds).toFixed(2)));
-  }, [payForm.gross_paid, payForm.tds_deducted]);
-
-  const handleReleasePayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedGateRow || !selectedGateRow.grn) return;
-
-    if (!canReleasePayment(currentRole)) {
-      setErrorMsg(`Role ${currentRole} is not authorized to release vendor payments.`);
-      return;
-    }
-
-    const gross = Number(payForm.gross_paid) || 0;
-    const tds = Number(payForm.tds_deducted) || 0;
-
-    if (gross <= 0 || gross > selectedGateRow.balancePayable + 0.5) {
-      setErrorMsg(
-        `Gross settlement amount ₹1 se ₹${selectedGateRow.balancePayable.toLocaleString('en-IN')} ke beech hona chahiye.`
-      );
-      return;
-    }
-    if (tds < 0 || tds > gross) {
-      setErrorMsg('TDS amount gross settlement amount se zyada nahi ho sakta.');
-      return;
-    }
-
-    setSubmitting(true);
-    setErrorMsg(null);
-
-    const { error } = await supabase.rpc('post_vendor_payment', {
-      p_voucher_no: payForm.voucher_no.trim(),
-      p_payment_date: payForm.payment_date,
-      p_po_id: selectedGateRow.po.id,
-      p_po_number: selectedGateRow.po.po_number,
-      p_grn_id: selectedGateRow.grn.id,
-      p_grn_number: selectedGateRow.grn.grn_number,
-      p_project_id: selectedGateRow.po.project_id || '',
-      p_project_name: selectedGateRow.po.project_name,
-      p_vendor_id: selectedGateRow.po.vendor_id || '',
-      p_vendor_name: selectedGateRow.po.vendor_name,
-      p_vendor_gstin: selectedGateRow.po.vendor_gstin || '',
-      p_payment_mode: payForm.payment_mode,
-      p_bank_account: payForm.bank_account,
-      p_utr_cheque_no: payForm.utr_cheque_no.trim().toUpperCase(),
-      p_gross_paid: gross,
-      p_tds_deducted: tds,
-      p_net_paid: netBankOutflow,
-      p_released_by: payForm.released_by.trim(),
-      p_released_by_role: currentRole,
-      p_remarks: payForm.remarks.trim(),
-    });
-
-    setSubmitting(false);
-
-    if (error) {
-      setErrorMsg(`Payment Gate Rejected: ${error.message}`);
-    } else {
-      const vNo = payForm.voucher_no;
-      setSelectedGateRow(null);
-      showToast(
-        `${vNo} release ho gaya — Bank/Treasury voucher aur Finance Ledger double-entry update ho gayi.`
-      );
-      fetchFinanceData();
-    }
-  };
-
-  // KPI Metrics
-  const kpis = useMemo(() => {
-    const readyRows = gateRows.filter((r) => r.gateStatus === 'READY_TO_PAY');
-    const lockedRows = gateRows.filter(
-      (r) => r.gateStatus === 'LOCKED_NO_GRN' || r.gateStatus === 'LOCKED_UNAPPROVED_PO'
+  const filteredPO = vendorPOs.filter((p) => {
+    const isPaid = p.payment_status === "PAID";
+    if (statusFilter === "PENDING" && isPaid) return false;
+    if (statusFilter === "PAID" && !isPaid) return false;
+    if (!searchTerm.trim()) return true;
+    const q = searchTerm.toLowerCase();
+    return (
+      p.po_number.toLowerCase().includes(q) ||
+      p.vendor_name.toLowerCase().includes(q) ||
+      p.project_name.toLowerCase().includes(q)
     );
-    const totalPayableBalance = readyRows.reduce((s, r) => s + r.balancePayable, 0);
-    const totalDisbursed = payments.reduce((s, p) => s + p.net_paid, 0);
+  });
 
-    return {
-      readyCount: readyRows.length,
-      totalPayableBalance,
-      lockedCount: lockedRows.length,
-      totalDisbursed,
-    };
-  }, [gateRows, payments]);
+  const pendingVendorTotal = vendorPOs
+    .filter((p) => p.payment_status !== "PAID" && p.grn_verified)
+    .reduce((acc, item) => acc + item.total_amount, 0);
 
-  const filteredGateRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return gateRows.filter((row) => {
-      const matchesFilter =
-        gateFilter === 'ALL'
-          ? true
-          : gateFilter === 'LOCKED'
-          ? row.gateStatus === 'LOCKED_NO_GRN' || row.gateStatus === 'LOCKED_UNAPPROVED_PO'
-          : row.gateStatus === gateFilter;
+  const pendingRATotal = raBills
+    .filter(
+      (r) =>
+        ["APPROVED", "VERIFIED", "CERTIFIED"].includes(r.status) &&
+        r.payment_status !== "PAID"
+    )
+    .reduce((acc, item) => acc + item.net_payable, 0);
 
-      const matchesSearch =
-        !q ||
-        row.po.po_number.toLowerCase().includes(q) ||
-        (row.grn?.grn_number || '').toLowerCase().includes(q) ||
-        row.po.vendor_name.toLowerCase().includes(q) ||
-        row.po.project_name.toLowerCase().includes(q);
-
-      return matchesFilter && matchesSearch;
-    });
-  }, [gateRows, gateFilter, searchQuery]);
-
-  const filteredPayments = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return payments.filter((p) => {
-      if (!q) return true;
-      return (
-        p.voucher_no.toLowerCase().includes(q) ||
-        p.vendor_name.toLowerCase().includes(q) ||
-        p.po_number.toLowerCase().includes(q) ||
-        p.grn_number.toLowerCase().includes(q) ||
-        p.utr_cheque_no.toLowerCase().includes(q)
-      );
-    });
-  }, [payments, searchQuery]);
-
-  const filteredLedger = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return ledger.filter((l) => {
-      if (!q) return true;
-      return (
-        l.voucher_no.toLowerCase().includes(q) ||
-        l.account_head.toLowerCase().includes(q) ||
-        l.party_name.toLowerCase().includes(q) ||
-        l.reference_no.toLowerCase().includes(q)
-      );
-    });
-  }, [ledger, searchQuery]);
-
-  const ledgerTotals = useMemo(() => {
-    const debit = filteredLedger.reduce((s, l) => s + l.debit_amount, 0);
-    const credit = filteredLedger.reduce((s, l) => s + l.credit_amount, 0);
-    return { debit, credit };
-  }, [filteredLedger]);
+  const totalDisbursed = ledgerEntries.reduce(
+    (acc, item) => acc + Number(item.debit_amount || 0),
+    0
+  );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 p-4 md:p-6">
-      {/* Top Header */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm mb-6 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-blue-700 text-white rounded-lg shadow-sm">
-            <Landmark className="w-6 h-6" />
+    <div className="min-h-screen bg-slate-50 p-6 text-slate-900">
+      {/* Print Styles for A4 RA Bill Sheet */}
+      <style jsx global>{`
+        @media print {
+          body * {
+            visibility: hidden;
+          }
+          #printable-a4-ra-bill,
+          #printable-a4-ra-bill * {
+            visibility: visible;
+          }
+          #printable-a4-ra-bill {
+            position: fixed;
+            left: 0;
+            top: 0;
+            width: 210mm;
+            min-height: 297mm;
+            padding: 14mm;
+            background: #ffffff !important;
+            box-shadow: none !important;
+            border: none !important;
+          }
+          .no-print {
+            display: none !important;
+          }
+        }
+      `}</style>
+
+      {/* Header */}
+      <div className="mb-6 flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm md:flex-row md:items-center">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-700">
+            <Landmark className="h-4 w-4" />
+            UNIVERSAL ENGICON PVT LTD • FINANCE &amp; TREASURY GATE
           </div>
-          <div>
-            <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
-              Finance, Treasury &amp; Vendor Payment Gate
-            </h1>
-            <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • 3-Way Match Enforcement (Approved PO + Verified GRN → Bank/Treasury Release)
-            </p>
-          </div>
+          <h1 className="mt-1 text-2xl font-extrabold text-slate-900">
+            Vendor Payment Gate &amp; Contractor RA Disbursement
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Approved PO + Verified GRN aur Certified Contractor RA Bills ka direct bank
+            release, A4 certificate print aur{" "}
+            <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">
+              finance_ledger
+            </code>{" "}
+            posting.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Role Authority Switcher */}
-          <div className="flex items-center gap-2 bg-slate-100 border border-slate-300 px-3 py-1.5 rounded-lg">
-            <span className="text-xs font-bold text-slate-600 uppercase">Active Role:</span>
+          <div className="flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">
+            <span>Active Role:</span>
             <select
-              value={currentRole}
-              onChange={(e) => setCurrentRole(e.target.value as ErpRole)}
-              className="text-xs font-bold text-blue-800 bg-transparent focus:outline-none"
+              value={userRole}
+              onChange={(e) => setUserRole(e.target.value as UserRole)}
+              className="bg-transparent font-bold text-slate-900 outline-none"
             >
-              {(Object.keys(ROLE_LABELS) as ErpRole[]).map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABELS[r]}
-                </option>
-              ))}
+              <option value="MD">MD</option>
+              <option value="ACCOUNTANT">ACCOUNTANT</option>
+              <option value="ADMIN">ADMIN</option>
+              <option value="VP_PROCUREMENT">VP_PROCUREMENT</option>
+              <option value="SITE_ENGINEER">SITE_ENGINEER (View Only)</option>
             </select>
           </div>
 
           <button
-            onClick={fetchFinanceData}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg shadow-[0_2px_0_0_#cbd5e1] hover:bg-slate-100 transition-all"
+            type="button"
+            onClick={loadFinanceData}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-100"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            Sync Ledger
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            Refresh
           </button>
         </div>
       </div>
 
-      {/* Site Engineer View-Only Payment Check Banner */}
-      {currentRole === 'SITE_ENGINEER' && (
-        <div className="mb-5 bg-blue-50 border border-blue-300 text-blue-950 px-4 py-3 rounded-xl text-sm flex items-center gap-3">
-          <Eye className="w-5 h-5 text-blue-700 shrink-0" />
-          <div>
-            <strong>Site Engineer — View-Only Payment Check Mode:</strong> Aap site vendors ke payments ka live status, UTR/Cheque number, aur pending GRN payables check kar sakte hain. Fund release aur Bank Voucher posting sirf <strong>Accountant / MD</strong> ke paas locked hai.
-          </div>
+      {/* Role Notice for Site Engineer */}
+      {isViewOnly && (
+        <div className="mb-6 flex items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+          <Lock className="h-5 w-5 shrink-0 text-amber-700" />
+          <span>
+            <strong>SITE_ENGINEER View-Only Mode:</strong> Aap PO, GRN aur Contractor RA
+            payment status dekh sakte hain, lekin treasury payment release sirf{" "}
+            <strong>MD / Accountant / Admin</strong> kar sakte hain.
+          </span>
         </div>
       )}
 
-      {!canReleasePayment(currentRole) && currentRole !== 'SITE_ENGINEER' && (
-        <div className="mb-5 bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-xl text-sm flex items-center gap-3">
-          <Lock className="w-5 h-5 text-amber-600 shrink-0" />
-          <div>
-            <strong>View-Only Access ({currentRole}):</strong> Payment release karne ka adhikar sirf Finance &amp; Accounts Department aur Managing Director ke paas hai.
-          </div>
-        </div>
-      )}
-
-      {/* Alerts */}
-      {errorMsg && (
-        <div className="mb-4 flex items-center justify-between gap-2 bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm font-medium">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-          <button onClick={() => setErrorMsg(null)}>
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {successMsg && (
-        <div className="mb-4 flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-lg text-sm font-medium">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{successMsg}</span>
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className={`mb-6 rounded-xl border px-4 py-3 text-sm font-semibold shadow-sm ${
+            toast.type === "success"
+              ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+              : "border-rose-300 bg-rose-50 text-rose-900"
+          }`}
+        >
+          {toast.text}
         </div>
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <div className="bg-white p-4 rounded-xl border border-emerald-200 shadow-sm">
-          <p className="text-xs font-bold uppercase text-emerald-700">Gate Open (Ready to Pay)</p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">{kpis.readyCount} Bills</p>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Payable: ₹{kpis.totalPayableBalance.toLocaleString('en-IN')}
+      <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Pending Contractor RA Payable
+            </span>
+            <HardHat className="h-5 w-5 text-amber-600" />
+          </div>
+          <div className="mt-2 text-2xl font-extrabold text-slate-900">
+            {formatINR(pendingRATotal)}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Net Payable (After GST, TDS &amp; Retention)
           </p>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-rose-200 shadow-sm">
-          <p className="text-xs font-bold uppercase text-rose-700">Gate Locked (Blocked)</p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">{kpis.lockedCount} POs</p>
-          <p className="text-xs text-slate-500 mt-0.5">Missing PO Approval or GRN</p>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-blue-200 shadow-sm">
-          <p className="text-xs font-bold uppercase text-blue-700">Bank / Treasury Disbursed</p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">
-            ₹{kpis.totalDisbursed.toLocaleString('en-IN')}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Verified Vendor PO Payable
+            </span>
+            <ShieldCheck className="h-5 w-5 text-blue-600" />
+          </div>
+          <div className="mt-2 text-2xl font-extrabold text-slate-900">
+            {formatINR(pendingVendorTotal)}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Approved PO + Verified GRN Gate Cleared
           </p>
-          <p className="text-xs text-slate-500 mt-0.5">{payments.length} Payment Vouchers</p>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-indigo-200 shadow-sm">
-          <p className="text-xs font-bold uppercase text-indigo-700">Ledger Double-Entry</p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">{ledger.length} Entries</p>
-          <p className="text-xs text-slate-500 mt-0.5">GRN + GST + Bank + TDS Synced</p>
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Recent Ledger Disbursements
+            </span>
+            <Wallet className="h-5 w-5 text-emerald-600" />
+          </div>
+          <div className="mt-2 text-2xl font-extrabold text-emerald-700">
+            {formatINR(totalDisbursed)}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Posted in <code className="text-xs">finance_ledger</code>
+          </p>
         </div>
       </div>
 
-      {/* Main Content Container */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => setActiveTab('PAYMENT_GATE')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold transition-all ${
-                activeTab === 'PAYMENT_GATE'
-                  ? 'bg-blue-700 text-white shadow-[0_2px_0_0_#1e3a8a]'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4" />
-              3-Way Match Payment Gate ({gateRows.length})
-            </button>
+      {/* Navigation Tabs & Filters */}
+      <div className="mb-5 flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-center">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab("CONTRACTOR_RA")}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold transition ${
+              activeTab === "CONTRACTOR_RA"
+                ? "bg-slate-900 text-white shadow"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <HardHat className="h-4 w-4" />
+            Contractor RA Bills ({filteredRA.length})
+          </button>
 
-            <button
-              onClick={() => setActiveTab('VOUCHERS')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold transition-all ${
-                activeTab === 'VOUCHERS'
-                  ? 'bg-blue-700 text-white shadow-[0_2px_0_0_#1e3a8a]'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <IndianRupee className="w-4 h-4" />
-              Bank &amp; Treasury Vouchers ({payments.length})
-            </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("VENDOR_PO")}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold transition ${
+              activeTab === "VENDOR_PO"
+                ? "bg-slate-900 text-white shadow"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <FileCheck2 className="h-4 w-4" />
+            Vendor PO &amp; GRN Gate ({filteredPO.length})
+          </button>
 
-            <button
-              onClick={() => setActiveTab('LEDGER')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold transition-all ${
-                activeTab === 'LEDGER'
-                  ? 'bg-blue-700 text-white shadow-[0_2px_0_0_#1e3a8a]'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              Finance &amp; GST Ledger ({ledger.length})
-            </button>
-          </div>
-
-          <div className="relative w-full lg:w-80">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search PO, GRN, vendor, UTR..."
-              className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab("LEDGER")}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold transition ${
+              activeTab === "LEDGER"
+                ? "bg-slate-900 text-white shadow"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <IndianRupee className="h-4 w-4" />
+            Finance Ledger Vouchers ({ledgerEntries.length})
+          </button>
         </div>
 
-        {/* TAB 1: 3-WAY MATCH VENDOR PAYMENT GATE */}
-        {activeTab === 'PAYMENT_GATE' && (
-          <div>
-            {/* Filter Pills */}
-            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-bold text-slate-500 uppercase mr-1">Gate Filter:</span>
-              {[
-                { key: 'ALL', label: 'All Records' },
-                { key: 'READY_TO_PAY', label: 'Gate Open (Ready to Pay)' },
-                { key: 'LOCKED', label: 'Gate Locked (Blocked)' },
-                { key: 'SETTLED', label: 'Paid / Settled' },
-              ].map((f) => (
-                <button
-                  key={f.key}
-                  onClick={() => setGateFilter(f.key as any)}
-                  className={`px-3 py-1 rounded-full font-semibold transition-colors ${
-                    gateFilter === f.key
-                      ? 'bg-slate-800 text-white'
-                      : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
+        {activeTab !== "LEDGER" && (
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search RA / PO / Party / Site..."
+                className="rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-slate-900"
+              />
             </div>
 
-            <div className="overflow-x-auto">
-              {loading ? (
-                <div className="p-12 text-center text-sm text-slate-500">
-                  Verifying 3-Way Match Gate (PO + GRN + Payments)...
-                </div>
-              ) : filteredGateRows.length === 0 ? (
-                <div className="p-12 text-center text-sm text-slate-500">
-                  Abhi koi PO ya GRN record nahi hai. PO approve hone aur Store GRN verify hone par payment gate yahan show hoga.
-                </div>
-              ) : (
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead>
-                    <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
-                      <th className="py-3.5 px-4">Vendor &amp; Project</th>
-                      <th className="py-3.5 px-4">1. PO Status</th>
-                      <th className="py-3.5 px-4">2. Store GRN</th>
-                      <th className="py-3.5 px-4 text-right">GRN Payable (₹)</th>
-                      <th className="py-3.5 px-4 text-right">Paid / Balance (₹)</th>
-                      <th className="py-3.5 px-4">3. Payment Gate</th>
-                      <th className="py-3.5 px-4 text-right">Action / Check</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {filteredGateRows.map((row) => (
-                      <tr key={row.gateKey} className="hover:bg-slate-50">
-                        <td className="py-3.5 px-4">
-                          <div className="font-bold text-slate-900">{row.po.vendor_name}</div>
-                          <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                            <Building2 className="w-3 h-3" />
-                            {row.po.project_name}
-                          </div>
-                        </td>
-
-                        <td className="py-3.5 px-4">
-                          <div className="font-semibold text-indigo-700 text-xs">
-                            {row.po.po_number}
-                          </div>
-                          {row.po.status === 'APPROVED' ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
-                              <CheckCircle2 className="w-3 h-3" /> APPROVED
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700">
-                              <XCircle className="w-3 h-3" /> {row.po.status}
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="py-3.5 px-4">
-                          {row.grn ? (
-                            <div>
-                              <div className="font-semibold text-emerald-700 text-xs">
-                                {row.grn.grn_number}
-                              </div>
-                              <div className="text-[11px] text-slate-500">
-                                QC: {row.grn.qc_status}
-                              </div>
-                            </div>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
-                              <Clock className="w-3 h-3" /> No GRN Yet
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="py-3.5 px-4 text-right font-semibold text-slate-800">
-                          {row.verifiedPayable > 0
-                            ? `₹${row.verifiedPayable.toLocaleString('en-IN')}`
-                            : '-'}
-                        </td>
-
-                        <td className="py-3.5 px-4 text-right">
-                          {row.verifiedPayable > 0 ? (
-                            <div>
-                              <div className="text-xs text-emerald-700 font-semibold">
-                                Paid: ₹{row.alreadyPaid.toLocaleString('en-IN')}
-                              </div>
-                              <div className="text-xs font-bold text-slate-900">
-                                Bal: ₹{row.balancePayable.toLocaleString('en-IN')}
-                              </div>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-slate-400">Blocked</span>
-                          )}
-                        </td>
-
-                        <td className="py-3.5 px-4">
-                          {row.gateStatus === 'READY_TO_PAY' && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-full bg-emerald-100 text-emerald-800">
-                              <ShieldCheck className="w-3.5 h-3.5" /> Gate Open — Ready
-                            </span>
-                          )}
-                          {row.gateStatus === 'SETTLED' && (
-                            <div>
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-full bg-blue-100 text-blue-800">
-                                <CheckCircle2 className="w-3.5 h-3.5" /> Paid &amp; Settled
-                              </span>
-                              <div className="text-[11px] text-slate-600 mt-1 font-medium">
-                                {row.latestUTR}
-                              </div>
-                            </div>
-                          )}
-                          {(row.gateStatus === 'LOCKED_NO_GRN' ||
-                            row.gateStatus === 'LOCKED_UNAPPROVED_PO') && (
-                            <div>
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-full bg-rose-100 text-rose-800">
-                                <Lock className="w-3 h-3" /> Gate Locked
-                              </span>
-                              <div className="text-[11px] text-rose-700 mt-0.5">
-                                {row.gateReason}
-                              </div>
-                            </div>
-                          )}
-                        </td>
-
-                        <td className="py-3.5 px-4 text-right">
-                          {row.gateStatus === 'READY_TO_PAY' ? (
-                            canReleasePayment(currentRole) ? (
-                              <button
-                                onClick={() => openPaymentModal(row)}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-lg shadow-[0_2px_0_0_#1e3a8a] hover:bg-blue-800 transition-all"
-                              >
-                                <IndianRupee className="w-3.5 h-3.5" />
-                                Release Payment
-                              </button>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 bg-slate-100 border border-slate-300 rounded-lg">
-                                <Eye className="w-3.5 h-3.5" /> Ready (Finance Queue)
-                              </span>
-                            )
-                          ) : row.gateStatus === 'SETTLED' ? (
-                            <span className="text-xs font-semibold text-blue-700">
-                              Verified Paid
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400">
-                              <Lock className="w-3.5 h-3.5" /> Blocked
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
+            <select
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as "PENDING" | "PAID" | "ALL")
+              }
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 outline-none focus:border-slate-900"
+            >
+              <option value="PENDING">Pending Release</option>
+              <option value="PAID">Paid / Released</option>
+              <option value="ALL">All Records</option>
+            </select>
           </div>
         )}
+      </div>
 
-        {/* TAB 2: BANK & TREASURY PAYMENT VOUCHERS */}
-        {activeTab === 'VOUCHERS' && (
+      {/* TAB 1: CONTRACTOR RA BILL PAYMENT RELEASE */}
+      {activeTab === "CONTRACTOR_RA" && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="overflow-x-auto">
-            {filteredPayments.length === 0 ? (
-              <div className="p-12 text-center text-sm text-slate-500">
-                Abhi tak koi vendor payment voucher release nahi hua hai.
-              </div>
-            ) : (
-              <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
-                    <th className="py-3.5 px-4">Voucher &amp; Date</th>
-                    <th className="py-3.5 px-4">Vendor &amp; Linked GRN/PO</th>
-                    <th className="py-3.5 px-4">Bank / Treasury &amp; UTR</th>
-                    <th className="py-3.5 px-4 text-right">Gross (₹)</th>
-                    <th className="py-3.5 px-4 text-right">TDS (₹)</th>
-                    <th className="py-3.5 px-4 text-right">Net Paid (₹)</th>
-                    <th className="py-3.5 px-4 text-right">Voucher</th>
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-slate-200 bg-slate-100 text-xs font-bold uppercase text-slate-700">
+                <tr>
+                  <th className="px-4 py-3.5">RA Bill No</th>
+                  <th className="px-4 py-3.5">Contractor &amp; Project</th>
+                  <th className="px-4 py-3.5 text-right">Gross + GST</th>
+                  <th className="px-4 py-3.5 text-right">TDS &amp; Retention</th>
+                  <th className="px-4 py-3.5 text-right">Net Payable</th>
+                  <th className="px-4 py-3.5">Payment Status</th>
+                  <th className="px-4 py-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {loading ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                      Loading certified Contractor RA Bills...
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filteredPayments.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50">
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-blue-700">{p.voucher_no}</div>
-                        <div className="text-xs text-slate-500">{p.payment_date}</div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-slate-900">{p.vendor_name}</div>
-                        <div className="text-xs text-slate-500">
-                          GRN: {p.grn_number} • PO: {p.po_number}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-xs">
-                        <div className="font-semibold text-slate-800">{p.bank_account}</div>
-                        <div className="text-indigo-700 font-medium">
-                          {p.payment_mode} • Ref: {p.utr_cheque_no || '-'}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        ₹{p.gross_paid.toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-3.5 px-4 text-right text-amber-700">
-                        {p.tds_deducted > 0 ? `₹${p.tds_deducted.toLocaleString('en-IN')}` : '-'}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-extrabold text-emerald-700">
-                        ₹{p.net_paid.toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <button
-                          onClick={() => setPrintVoucher(p)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
-                        >
-                          <Printer className="w-3.5 h-3.5" /> A4 Voucher
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
+                ) : filteredRA.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                      Koi matching Approved Contractor RA Bill nahi mila. Pehle{" "}
+                      <strong>/billings</strong> se RA Bill approve karein.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRA.map((ra) => {
+                    const isPaid = ra.payment_status === "PAID";
+                    return (
+                      <tr key={ra.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3.5 font-bold text-slate-900">
+                          {ra.ra_number}
+                          <div className="text-xs font-normal text-slate-500">
+                            {formatDateIN(ra.bill_date)}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="font-semibold text-slate-900">
+                            {ra.contractor_name}
+                          </div>
+                          <div className="flex items-center gap-1 text-xs text-slate-500">
+                            <Building2 className="h-3.5 w-3.5" />
+                            {ra.project_name}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <div className="font-semibold text-slate-800">
+                            {formatINR(ra.gross_amount)}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            + GST: {formatINR(ra.gst_amount)}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-right text-xs">
+                          <div className="text-rose-700">
+                            - TDS: {formatINR(ra.tds_amount)}
+                          </div>
+                          <div className="text-amber-700">
+                            - Ret: {formatINR(ra.retention_amount)}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-right text-base font-extrabold text-slate-900">
+                          {formatINR(ra.net_payable)}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {isPaid ? (
+                            <div>
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                PAID ({ra.payment_mode || "BANK"})
+                              </span>
+                              {ra.payment_ref && (
+                                <div className="mt-1 text-xs text-slate-500">
+                                  Ref: {ra.payment_ref}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">
+                              <Clock className="h-3.5 w-3.5" />
+                              READY FOR RELEASE
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setPrintRA(ra)}
+                              title="Print A4 RA Certificate"
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-100"
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                              Print A4
+                            </button>
 
-        {/* TAB 3: DOUBLE-ENTRY FINANCE & GST LEDGER */}
-        {activeTab === 'LEDGER' && (
-          <div>
-            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs">
-              <span className="font-bold text-slate-600 uppercase">
-                Double-Entry General &amp; GST Ledger
-              </span>
-              <div className="flex items-center gap-4 font-bold">
-                <span className="text-slate-800">
-                  Total Debit: ₹{ledgerTotals.debit.toLocaleString('en-IN')}
-                </span>
-                <span className="text-slate-800">
-                  Total Credit: ₹{ledgerTotals.credit.toLocaleString('en-IN')}
-                </span>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              {filteredLedger.length === 0 ? (
-                <div className="p-12 text-center text-sm text-slate-500">
-                  Finance Ledger abhi empty hai. GRN aur Vendor Payment post hote hi entries yahan automatically dikhengi.
-                </div>
-              ) : (
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-100 border-b border-slate-200 font-bold uppercase text-slate-600">
-                      <th className="py-3 px-4">Date &amp; Voucher</th>
-                      <th className="py-3 px-4">Account Head</th>
-                      <th className="py-3 px-4">Party / Project</th>
-                      <th className="py-3 px-4">Narration</th>
-                      <th className="py-3 px-4 text-right">Debit (₹)</th>
-                      <th className="py-3 px-4 text-right">Credit (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {filteredLedger.map((l) => (
-                      <tr key={l.id} className="hover:bg-slate-50">
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-slate-800">{l.voucher_no}</div>
-                          <div className="text-slate-500">{l.entry_date}</div>
-                        </td>
-                        <td className="py-3 px-4 font-bold text-indigo-900">{l.account_head}</td>
-                        <td className="py-3 px-4">
-                          <div className="font-semibold">{l.party_name || '-'}</div>
-                          <div className="text-slate-500">{l.project_name || '-'}</div>
-                        </td>
-                        <td className="py-3 px-4 text-slate-600 max-w-xs">{l.narration}</td>
-                        <td className="py-3 px-4 text-right font-bold text-slate-900">
-                          {l.debit_amount > 0 ? l.debit_amount.toLocaleString('en-IN') : '-'}
-                        </td>
-                        <td className="py-3 px-4 text-right font-bold text-emerald-700">
-                          {l.credit_amount > 0 ? l.credit_amount.toLocaleString('en-IN') : '-'}
+                            {!isPaid && (
+                              <button
+                                type="button"
+                                disabled={!canReleasePayment || isViewOnly}
+                                onClick={() =>
+                                  setSelectedItem({
+                                    kind: "CONTRACTOR_RA",
+                                    id: ra.id,
+                                    refNo: ra.ra_number,
+                                    partyName: ra.contractor_name,
+                                    projectName: ra.project_name || "Active Project",
+                                    amount: ra.net_payable,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+                              >
+                                <CreditCard className="h-3.5 w-3.5" />
+                                Release
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* RELEASE VENDOR PAYMENT MODAL */}
-      {selectedGateRow && selectedGateRow.grn && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between p-5 border-b border-slate-200 bg-slate-50">
+      {/* TAB 2: VENDOR PO & GRN PAYMENT GATE */}
+      {activeTab === "VENDOR_PO" && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-slate-200 bg-slate-100 text-xs font-bold uppercase text-slate-700">
+                <tr>
+                  <th className="px-4 py-3.5">PO Number</th>
+                  <th className="px-4 py-3.5">Vendor &amp; Site</th>
+                  <th className="px-4 py-3.5">3-Way Gate (PO + GRN)</th>
+                  <th className="px-4 py-3.5 text-right">PO Amount</th>
+                  <th className="px-4 py-3.5">Payment Status</th>
+                  <th className="px-4 py-3.5 text-right">Treasury Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {loading ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                      Loading Vendor Purchase Orders...
+                    </td>
+                  </tr>
+                ) : filteredPO.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                      Koi matching Approved Purchase Order nahi mila.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredPO.map((po) => {
+                    const isPaid = po.payment_status === "PAID";
+                    const gateOpen = po.grn_verified;
+                    return (
+                      <tr key={po.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3.5 font-bold text-slate-900">
+                          {po.po_number}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="font-semibold text-slate-900">
+                            {po.vendor_name}
+                          </div>
+                          <div className="text-xs text-slate-500">{po.project_name}</div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {gateOpen ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              GRN Verified ({po.grn_number || "OK"})
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-1 text-xs font-bold text-rose-800">
+                              <Lock className="h-3.5 w-3.5" />
+                              Awaiting Central Store GRN
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-extrabold text-slate-900">
+                          {formatINR(po.total_amount)}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {isPaid ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
+                              PAID
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700">
+                              UNPAID
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          {isPaid ? (
+                            <span className="text-xs font-semibold text-slate-400">
+                              Settled
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!gateOpen || !canReleasePayment || isViewOnly}
+                              onClick={() =>
+                                setSelectedItem({
+                                  kind: "VENDOR_PO",
+                                  id: po.id,
+                                  refNo: po.po_number,
+                                  partyName: po.vendor_name,
+                                  projectName: po.project_name || "General Site",
+                                  amount: po.total_amount,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+                            >
+                              <CreditCard className="h-3.5 w-3.5" />
+                              {gateOpen ? "Pay Vendor" : "GRN Locked"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: FINANCE LEDGER VOUCHERS */}
+      {activeTab === "LEDGER" && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-slate-200 bg-slate-100 text-xs font-bold uppercase text-slate-700">
+                <tr>
+                  <th className="px-4 py-3.5">Date</th>
+                  <th className="px-4 py-3.5">Voucher Type</th>
+                  <th className="px-4 py-3.5">Party / Account</th>
+                  <th className="px-4 py-3.5">Narration</th>
+                  <th className="px-4 py-3.5 text-right">Debit (Outflow)</th>
+                  <th className="px-4 py-3.5 text-right">Credit (Inflow)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {ledgerEntries.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                      Finance Ledger mein abhi koi entry nahi hai.
+                    </td>
+                  </tr>
+                ) : (
+                  ledgerEntries.map((entry) => (
+                    <tr key={entry.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3 text-xs font-semibold text-slate-600">
+                        {formatDateIN(entry.entry_date)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="rounded bg-slate-100 px-2 py-1 text-xs font-bold text-slate-800">
+                          {entry.voucher_type}
+                        </span>
+                        {entry.voucher_no && (
+                          <div className="mt-0.5 text-xs text-slate-500">
+                            {entry.voucher_no}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-slate-900">
+                        {entry.party_name}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">
+                        {entry.description}
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-rose-700">
+                        {entry.debit_amount > 0 ? formatINR(entry.debit_amount) : "-"}
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-emerald-700">
+                        {entry.credit_amount > 0 ? formatINR(entry.credit_amount) : "-"}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* PAYMENT RELEASE MODAL */}
+      {selectedItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  Release Vendor Payment — {selectedGateRow.po.vendor_name}
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                  Treasury Payment Authorization
+                </span>
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  Release {selectedItem.refNo}
                 </h2>
-                <p className="text-xs text-slate-500">
-                  PO: {selectedGateRow.po.po_number} • Verified GRN:{' '}
-                  {selectedGateRow.grn.grn_number}
-                </p>
               </div>
               <button
-                onClick={() => setSelectedGateRow(null)}
-                className="p-1.5 text-slate-500 hover:text-slate-800 rounded-lg"
+                type="button"
+                onClick={() => setSelectedItem(null)}
+                className="rounded-lg px-2.5 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100"
               >
-                <X className="w-5 h-5" />
+                ✕
               </button>
             </div>
 
-            <form onSubmit={handleReleasePayment} className="p-5 space-y-4">
-              {/* 3-Way Match Verified Banner */}
-              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3.5 text-xs text-emerald-950 flex items-center justify-between">
-                <div className="flex items-center gap-2 font-semibold">
-                  <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
-                  <span>
-                    3-Way Match Passed: PO Approved + GRN QC {selectedGateRow.grn.qc_status}
+            <form onSubmit={handleConfirmRelease} className="mt-4 space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div className="flex justify-between text-xs text-slate-500">
+                  <span>Beneficiary Party</span>
+                  <span>Project / Site</span>
+                </div>
+                <div className="mt-1 flex justify-between text-sm font-bold text-slate-900">
+                  <span>{selectedItem.partyName}</span>
+                  <span>{selectedItem.projectName}</span>
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-3">
+                  <span className="text-xs font-bold uppercase text-slate-600">
+                    Net Disbursement Amount
+                  </span>
+                  <span className="text-xl font-extrabold text-emerald-700">
+                    {formatINR(selectedItem.amount)}
                   </span>
                 </div>
-                <span className="font-bold">
-                  Max Payable: ₹{selectedGateRow.balancePayable.toLocaleString('en-IN')}
-                </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Payment Voucher No.
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={payForm.voucher_no}
-                    onChange={(e) => setPayForm({ ...payForm, voucher_no: e.target.value })}
-                    className="w-full px-3 py-2 text-sm font-bold text-blue-700 bg-slate-50 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Payment Date
-                  </label>
-                  <input
-                    required
-                    type="date"
-                    value={payForm.payment_date}
-                    onChange={(e) => setPayForm({ ...payForm, payment_date: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                  />
-                </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
+                  Company Bank Account
+                </label>
+                <select
+                  value={bankAccount}
+                  onChange={(e) => setBankAccount(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-slate-900"
+                >
+                  <option value="HDFC Bank - Universal Engicon Main A/c">
+                    HDFC Bank - Universal Engicon Main A/c
+                  </option>
+                  <option value="ICICI Bank - Project Escrow A/c">
+                    ICICI Bank - Project Escrow A/c
+                  </option>
+                  <option value="SBI Corporate Current A/c - Patna">
+                    SBI Corporate Current A/c - Patna
+                  </option>
+                </select>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Bank / Treasury Account
-                  </label>
-                  <select
-                    value={payForm.bank_account}
-                    onChange={(e) => setPayForm({ ...payForm, bank_account: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                  >
-                    {BANK_ACCOUNTS.map((b) => (
-                      <option key={b} value={b}>
-                        {b}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
                     Payment Mode
                   </label>
                   <select
-                    value={payForm.payment_mode}
-                    onChange={(e) => setPayForm({ ...payForm, payment_mode: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                    value={paymentMode}
+                    onChange={(e) =>
+                      setPaymentMode(
+                        e.target.value as "NEFT" | "RTGS" | "CHEQUE" | "UPI"
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-slate-900"
                   >
-                    {PAYMENT_MODES.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
+                    <option value="RTGS">RTGS</option>
+                    <option value="NEFT">NEFT</option>
+                    <option value="CHEQUE">Cheque</option>
+                    <option value="UPI">Corporate UPI</option>
                   </select>
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  UTR Number / Cheque No. / Transaction Ref *
-                </label>
-                <input
-                  required
-                  type="text"
-                  value={payForm.utr_cheque_no}
-                  onChange={(e) => setPayForm({ ...payForm, utr_cheque_no: e.target.value })}
-                  placeholder="HDFCN26333984512 / CHQ-004821"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-50 p-3.5 rounded-lg border border-slate-200">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Gross Bill Settlement (₹) *
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
+                    UTR / Cheque Number *
                   </label>
                   <input
+                    type="text"
                     required
-                    type="number"
-                    min="1"
-                    max={selectedGateRow.balancePayable}
-                    step="any"
-                    value={payForm.gross_paid}
-                    onChange={(e) =>
-                      setPayForm({ ...payForm, gross_paid: Number(e.target.value) })
-                    }
-                    className="w-full px-3 py-2 text-sm font-bold border border-slate-300 rounded-lg bg-white"
+                    value={paymentRef}
+                    onChange={(e) => setPaymentRef(e.target.value)}
+                    placeholder="e.g. HDFCR520261129..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-slate-900"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    TDS Deducted (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={payForm.tds_deducted}
-                    onChange={(e) =>
-                      setPayForm({ ...payForm, tds_deducted: Number(e.target.value) })
-                    }
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-emerald-800 uppercase mb-1">
-                    Net Bank Outflow (₹)
-                  </label>
-                  <div className="px-3 py-2 text-sm font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-300 rounded-lg">
-                    ₹{netBankOutflow.toLocaleString('en-IN')}
-                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Treasury / Audit Remarks
-                </label>
-                <input
-                  type="text"
-                  value={payForm.remarks}
-                  onChange={(e) => setPayForm({ ...payForm, remarks: e.target.value })}
-                  placeholder="Bill verified with GRN & weighbridge slip..."
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
+              <div className="flex justify-end gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setSelectedGateRow(null)}
-                  className="px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
+                  onClick={() => setSelectedItem(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 rounded-lg shadow-[0_3px_0_0_#1e3a8a] hover:bg-blue-800 disabled:opacity-50"
+                  disabled={submittingId === selectedItem.id}
+                  className="rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white shadow transition hover:bg-emerald-800 disabled:bg-slate-400"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
-                  {submitting ? 'Posting Voucher...' : 'Release Payment & Post Ledger'}
+                  {submittingId === selectedItem.id
+                    ? "Posting Voucher..."
+                    : "Confirm & Post to Ledger"}
                 </button>
               </div>
             </form>
@@ -1220,121 +1094,176 @@ export default function FinancePaymentGatePage() {
         </div>
       )}
 
-      {/* A4 PRINTABLE PAYMENT VOUCHER MODAL */}
-      {printVoucher && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden">
-            <div className="p-4 bg-slate-100 border-b border-slate-200 flex items-center justify-between print:hidden">
-              <span className="text-sm font-bold text-slate-800">
-                A4 Bank / Treasury Payment Voucher
+      {/* A4 PRINTABLE CONTRACTOR RA BILL & PAYMENT CERTIFICATE MODAL */}
+      {printRA && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl">
+            {/* Top Action Bar (Hidden in Print) */}
+            <div className="no-print flex items-center justify-between border-b border-slate-200 bg-slate-100 px-6 py-3.5 rounded-t-2xl">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                A4 Print Preview — Contractor RA Bill Certificate
               </span>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-blue-700 rounded-lg hover:bg-blue-800"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
                 >
-                  <Printer className="w-4 h-4" /> Print / Save A4 Voucher
+                  <Printer className="h-4 w-4" />
+                  Print / Save A4 PDF
                 </button>
                 <button
-                  onClick={() => setPrintVoucher(null)}
-                  className="p-1.5 text-slate-600 hover:bg-slate-200 rounded-lg"
+                  type="button"
+                  onClick={() => setPrintRA(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200"
                 >
-                  <X className="w-5 h-5" />
+                  Close
                 </button>
               </div>
             </div>
 
-            <div className="p-8 space-y-6 text-slate-900 text-xs">
-              <div className="border-b-2 border-slate-900 pb-4 flex items-start justify-between">
-                <div>
-                  <h1 className="text-xl font-extrabold tracking-wide">
-                    UNIVERSAL ENGICON PVT LTD
-                  </h1>
-                  <p className="text-[11px] text-slate-600 font-medium">
-                    Finance, Accounts &amp; Treasury Division
-                  </p>
-                  <p className="text-[11px] text-slate-600">Head Office: Patna, Bihar, India</p>
-                </div>
-                <div className="text-right">
-                  <div className="text-base font-extrabold uppercase text-blue-800">
-                    PAYMENT VOUCHER
+            {/* A4 Printable Sheet */}
+            <div id="printable-a4-ra-bill" className="p-8 text-slate-900">
+              {/* Company Letterhead */}
+              <div className="border-b-2 border-slate-900 pb-4 text-center">
+                <h2 className="text-2xl font-black tracking-wide text-slate-900">
+                  UNIVERSAL ENGICON PVT LTD
+                </h2>
+                <p className="mt-0.5 text-xs font-semibold uppercase tracking-widest text-slate-600">
+                  Civil Construction, Infrastructure &amp; Real Estate Developers
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Registered Office: Patna, Bihar, India • Corporate ERP Certified Voucher
+                </p>
+              </div>
+
+              <div className="mt-4 bg-slate-900 py-1.5 text-center text-xs font-extrabold uppercase tracking-widest text-white">
+                CONTRACTOR RUNNING ACCOUNT (RA) BILL &amp; PAYMENT CERTIFICATE
+              </div>
+
+              {/* Meta Details */}
+              <div className="mt-5 grid grid-cols-2 gap-4 rounded-lg border border-slate-300 p-4 text-xs">
+                <div className="space-y-1.5">
+                  <div>
+                    <span className="font-bold text-slate-500">RA Bill Number: </span>
+                    <span className="font-extrabold text-slate-900">
+                      {printRA.ra_number}
+                    </span>
                   </div>
-                  <div className="font-bold mt-1">Voucher No: {printVoucher.voucher_no}</div>
-                  <div>Date: {printVoucher.payment_date}</div>
+                  <div>
+                    <span className="font-bold text-slate-500">Bill Date: </span>
+                    <span className="font-semibold">
+                      {formatDateIN(printRA.bill_date)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-bold text-slate-500">Project / Site: </span>
+                    <span className="font-bold">{printRA.project_name}</span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 border-l border-slate-200 pl-4">
+                  <div>
+                    <span className="font-bold text-slate-500">Sub-Contractor: </span>
+                    <span className="font-extrabold text-slate-900">
+                      {printRA.contractor_name}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-bold text-slate-500">Certification Status: </span>
+                    <span className="font-bold text-emerald-700">{printRA.status}</span>
+                  </div>
+                  <div>
+                    <span className="font-bold text-slate-500">Payment Status: </span>
+                    <span className="font-bold">
+                      {printRA.payment_status}
+                      {printRA.payment_ref ? ` (${printRA.payment_mode} - ${printRA.payment_ref})` : ""}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 border border-slate-300 rounded p-3">
-                <div>
-                  <div className="font-bold uppercase text-slate-500 text-[10px] mb-1">
-                    Paid To (Vendor)
-                  </div>
-                  <div className="font-bold text-sm">{printVoucher.vendor_name}</div>
-                  {printVoucher.vendor_gstin && <div>GSTIN: {printVoucher.vendor_gstin}</div>}
-                  <div>Project: {printVoucher.project_name}</div>
-                </div>
-                <div className="border-l border-slate-300 pl-4">
-                  <div className="font-bold uppercase text-slate-500 text-[10px] mb-1">
-                    Treasury &amp; 3-Way Match Reference
-                  </div>
-                  <div>Bank A/c: {printVoucher.bank_account}</div>
-                  <div>
-                    Mode: {printVoucher.payment_mode} • Ref: {printVoucher.utr_cheque_no}
-                  </div>
-                  <div>
-                    PO: {printVoucher.po_number} | GRN: {printVoucher.grn_number}
-                  </div>
-                </div>
-              </div>
-
-              <table className="w-full border-collapse border border-slate-400">
+              {/* Financial Abstract Table */}
+              <table className="mt-6 w-full border-collapse border border-slate-400 text-sm">
                 <thead>
-                  <tr className="bg-slate-100 font-bold">
-                    <th className="border border-slate-400 py-2 px-3 text-left">Particulars</th>
-                    <th className="border border-slate-400 py-2 px-3 text-right">Amount (₹)</th>
+                  <tr className="bg-slate-100 text-xs font-bold uppercase text-slate-800">
+                    <th className="border border-slate-400 px-3 py-2 text-left">S.No</th>
+                    <th className="border border-slate-400 px-3 py-2 text-left">
+                      Billing Abstract &amp; Statutory Deductions
+                    </th>
+                    <th className="border border-slate-400 px-3 py-2 text-right">
+                      Amount (INR)
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td className="border border-slate-400 py-2 px-3">
-                      Gross Settlement against Verified GRN ({printVoucher.grn_number}) &amp; PO (
-                      {printVoucher.po_number})
+                    <td className="border border-slate-400 px-3 py-2.5">1</td>
+                    <td className="border border-slate-400 px-3 py-2.5 font-semibold">
+                      Gross Value of Certified Work Done (BOQ / DPR Sync)
                     </td>
-                    <td className="border border-slate-400 py-2 px-3 text-right font-semibold">
-                      ₹{printVoucher.gross_paid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    <td className="border border-slate-400 px-3 py-2.5 text-right font-bold">
+                      {formatINR(printRA.gross_amount)}
                     </td>
                   </tr>
                   <tr>
-                    <td className="border border-slate-400 py-2 px-3">Less: TDS Deducted</td>
-                    <td className="border border-slate-400 py-2 px-3 text-right text-rose-700">
-                      -₹
-                      {printVoucher.tds_deducted.toLocaleString('en-IN', {
-                        minimumFractionDigits: 2,
-                      })}
+                    <td className="border border-slate-400 px-3 py-2.5">2</td>
+                    <td className="border border-slate-400 px-3 py-2.5">
+                      Add: Applicable GST
+                    </td>
+                    <td className="border border-slate-400 px-3 py-2.5 text-right font-semibold text-slate-800">
+                      + {formatINR(printRA.gst_amount)}
                     </td>
                   </tr>
-                  <tr className="bg-slate-50 font-extrabold text-sm">
-                    <td className="border border-slate-400 py-2 px-3">
-                      Net Amount Disbursed via {printVoucher.payment_mode}
+                  <tr>
+                    <td className="border border-slate-400 px-3 py-2.5">3</td>
+                    <td className="border border-slate-400 px-3 py-2.5 text-rose-800">
+                      Less: Income Tax TDS Deduction (Sec 194C)
                     </td>
-                    <td className="border border-slate-400 py-2 px-3 text-right">
-                      ₹{printVoucher.net_paid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    <td className="border border-slate-400 px-3 py-2.5 text-right font-semibold text-rose-800">
+                      - {formatINR(printRA.tds_amount)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="border border-slate-400 px-3 py-2.5">4</td>
+                    <td className="border border-slate-400 px-3 py-2.5 text-amber-800">
+                      Less: Security / Retention Money Deducted
+                    </td>
+                    <td className="border border-slate-400 px-3 py-2.5 text-right font-semibold text-amber-800">
+                      - {formatINR(printRA.retention_amount)}
+                    </td>
+                  </tr>
+                  <tr className="bg-slate-100 text-base font-extrabold">
+                    <td colSpan={2} className="border border-slate-400 px-3 py-3 text-right">
+                      NET PAYABLE AMOUNT CERTIFIED
+                    </td>
+                    <td className="border border-slate-400 px-3 py-3 text-right text-slate-950">
+                      {formatINR(printRA.net_payable)}
                     </td>
                   </tr>
                 </tbody>
               </table>
 
-              <div className="pt-10 border-t border-slate-300 flex items-end justify-between">
-                <div>
-                  <div className="mt-6 border-t border-slate-700 pt-1 text-[11px]">
-                    Prepared By ({printVoucher.released_by})
-                  </div>
+              {/* Declaration */}
+              <p className="mt-5 text-xs leading-relaxed text-slate-600">
+                Certified that the quantities billed above have been physically verified on
+                site against approved BOQ/DPR measurements and quality standards of{" "}
+                <strong>UNIVERSAL ENGICON PVT LTD</strong>.
+              </p>
+
+              {/* Signature Footer */}
+              <div className="mt-16 grid grid-cols-3 gap-6 text-center text-xs">
+                <div className="border-t border-slate-500 pt-2">
+                  <div className="font-bold text-slate-900">Site / Billing Engineer</div>
+                  <div className="text-slate-500">Measurement &amp; DPR Verified</div>
                 </div>
-                <div className="text-right">
-                  <div className="font-bold">For UNIVERSAL ENGICON PVT LTD</div>
-                  <div className="mt-6 border-t border-slate-700 pt-1 text-[11px]">
-                    Authorized Signatory / Managing Director
-                  </div>
+                <div className="border-t border-slate-500 pt-2">
+                  <div className="font-bold text-slate-900">Accounts &amp; Finance</div>
+                  <div className="text-slate-500">Tax &amp; Ledger Checked</div>
+                </div>
+                <div className="border-t border-slate-500 pt-2">
+                  <div className="font-bold text-slate-900">Managing Director</div>
+                  <div className="text-slate-500">UNIVERSAL ENGICON PVT LTD</div>
                 </div>
               </div>
             </div>
