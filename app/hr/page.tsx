@@ -12,9 +12,7 @@ type ErpRole =
   | 'HR_ADMIN'
   | 'MANAGING_DIRECTOR';
 
-type OnboardingStage = 'HR_DRAFT' | 'DEPT_HEAD_REVIEW' | 'IT_PROVISIONED';
-
-interface StaffMember {
+interface StaffRecord {
   id: string;
   empCode: string;
   fullName: string;
@@ -23,11 +21,10 @@ interface StaffMember {
   assignedSite: string;
   companyEmail: string;
   role: ErpRole;
-  stage: OnboardingStage;
   advanceBalance: number;
 }
 
-interface PayrollRow {
+interface PayrollRecord {
   id: string;
   month: string;
   staffName: string;
@@ -37,7 +34,7 @@ interface PayrollRow {
   netPayable: number;
 }
 
-interface AdvanceRow {
+interface AdvanceRecord {
   id: string;
   date: string;
   staffName: string;
@@ -46,7 +43,7 @@ interface AdvanceRow {
   remarks: string;
 }
 
-interface MusterRow {
+interface MusterRecord {
   id: string;
   date: string;
   contractor: string;
@@ -57,7 +54,7 @@ interface MusterRow {
   total: number;
 }
 
-const ROLE_MODULES: Record<ErpRole, string[]> = {
+const ROLE_ACCESS_MAP: Record<ErpRole, string[]> = {
   SITE_ENGINEER: ['Material Indents', 'Site Execution', 'Finance Payment Check'],
   PURCHASE_OFFICER: ['Material Indents', 'Vendors', 'PO up to ₹20,000'],
   PURCHASE_MANAGER: ['Material Indents', 'Vendors', 'PO ₹20,000 – ₹5,00,000'],
@@ -67,25 +64,25 @@ const ROLE_MODULES: Record<ErpRole, string[]> = {
   MANAGING_DIRECTOR: ['All ERP Modules'],
 };
 
-function getSupabase() {
+function getSupabaseClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
   return createClient(url, key);
 }
 
-function formatINR(val: number): string {
+function formatINR(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
     maximumFractionDigits: 0,
-  }).format(Number.isFinite(val) ? val : 0);
+  }).format(Number.isFinite(amount) ? amount : 0);
 }
 
-export default function HrCompletePage() {
-  const supabase = useMemo(() => getSupabase(), []);
+export default function HrModulePage() {
+  const supabase = useMemo(() => getSupabaseClient(), []);
 
-  const [staffList, setStaffList] = useState<StaffMember[]>([
+  const [staffList, setStaffList] = useState<StaffRecord[]>([
     {
       id: 'st-101',
       empCode: 'UE-EMP-101',
@@ -95,7 +92,6 @@ export default function HrCompletePage() {
       assignedSite: 'Sahar Apartment (Patna)',
       companyEmail: 'rahul.verma@universalengicon.com',
       role: 'SITE_ENGINEER',
-      stage: 'IT_PROVISIONED',
       advanceBalance: 15000,
     },
     {
@@ -107,7 +103,6 @@ export default function HrCompletePage() {
       assignedSite: 'Kolkata Residential Site',
       companyEmail: 'ananya.sen@universalengicon.com',
       role: 'SITE_ENGINEER',
-      stage: 'DEPT_HEAD_REVIEW',
       advanceBalance: 10000,
     },
     {
@@ -119,30 +114,29 @@ export default function HrCompletePage() {
       assignedSite: 'Patna HQ',
       companyEmail: 'vikram.singh@universalengicon.com',
       role: 'PURCHASE_OFFICER',
-      stage: 'HR_DRAFT',
       advanceBalance: 5000,
     },
   ]);
 
   const [selectedStaffId, setSelectedStaffId] = useState<string>('st-101');
-  const [statusBanner, setStatusBanner] = useState<string>('');
+  const [notice, setNotice] = useState<string>('');
 
-  // 1. Staff Onboarding State
-  const [newName, setNewName] = useState('');
-  const [newDept, setNewDept] = useState('Engineering');
-  const [newSite, setNewSite] = useState('Sahar Apartment (Patna)');
-  const [designation, setDesignation] = useState('Site Engineer');
-  const [companyEmail, setCompanyEmail] = useState('rahul.verma@universalengicon.com');
-  const [role, setRole] = useState<ErpRole>('SITE_ENGINEER');
+  // HR + Dept Head + IT States
+  const [hrName, setHrName] = useState('');
+  const [hrDept, setHrDept] = useState('Engineering');
+  const [hrSite, setHrSite] = useState('Sahar Apartment (Patna)');
+  const [hodDesignation, setHodDesignation] = useState('Site Engineer');
+  const [itCompanyEmail, setItCompanyEmail] = useState('rahul.verma@universalengicon.com');
+  const [itRole, setItRole] = useState<ErpRole>('SITE_ENGINEER');
 
-  // 2. Corporate Payroll State
+  // Corporate Payroll States
   const [payMonth, setPayMonth] = useState('2026-11');
   const [basic, setBasic] = useState('25000');
   const [hra, setHra] = useState('10000');
   const [siteAllow, setSiteAllow] = useState('5000');
   const [pfEsic, setPfEsic] = useState('3000');
-  const [advDeduction, setAdvDeduction] = useState('5000');
-  const [payrollRows, setPayrollRows] = useState<PayrollRow[]>([
+  const [advDed, setAdvDed] = useState('5000');
+  const [payrollRows, setPayrollRows] = useState<PayrollRecord[]>([
     {
       id: 'pay-1',
       month: '2026-10',
@@ -154,30 +148,30 @@ export default function HrCompletePage() {
     },
   ]);
 
-  // 3. Salary Advance Ledger State
+  // Salary Advance Ledger States
   const [advType, setAdvType] = useState<'ISSUED' | 'RECOVERED'>('ISSUED');
   const [advAmount, setAdvAmount] = useState('10000');
   const [advDate, setAdvDate] = useState('2026-11-29');
   const [advRemarks, setAdvRemarks] = useState('Site mobilization advance');
-  const [advanceRows, setAdvanceRows] = useState<AdvanceRow[]>([
+  const [advanceRows, setAdvanceRows] = useState<AdvanceRecord[]>([
     {
       id: 'adv-1',
       date: '2026-11-01',
       staffName: 'Rahul Verma',
       type: 'ISSUED',
       amount: 15000,
-      remarks: 'Initial site mobilization advance',
+      remarks: 'Initial site advance',
     },
   ]);
 
-  // 4. Contractor Labour Muster Roll State
+  // Contractor Labour Muster Roll States
   const [contractor, setContractor] = useState('Apex Civil & Infra Works');
   const [musterSite, setMusterSite] = useState('Sahar Apartment (Patna)');
   const [trade, setTrade] = useState('Mason (Rajmistri)');
   const [workers, setWorkers] = useState('12');
   const [rate, setRate] = useState('600');
   const [musterDate, setMusterDate] = useState('2026-11-29');
-  const [musterRows, setMusterRows] = useState<MusterRow[]>([
+  const [musterRows, setMusterRows] = useState<MusterRecord[]>([
     {
       id: 'mst-1',
       date: '2026-11-29',
@@ -195,17 +189,16 @@ export default function HrCompletePage() {
     [staffList, selectedStaffId]
   );
 
-  // Sync from Supabase if tables exist
   useEffect(() => {
-    let mounted = true;
-    async function syncFromDb() {
+    let active = true;
+    async function loadEmployees() {
       if (!supabase) return;
       try {
-        const { data: empData } = await supabase
+        const { data } = await supabase
           .from('employees')
-          .select('id, emp_code, full_name, department, designation, assigned_site, company_email, erp_role, onboarding_stage, advance_balance');
-        if (empData && empData.length > 0 && mounted) {
-          const mapped: StaffMember[] = empData.map((r: any) => ({
+          .select('id, emp_code, full_name, department, designation, assigned_site, company_email, erp_role, advance_balance');
+        if (data && data.length > 0 && active) {
+          const mapped: StaffRecord[] = data.map((r: any) => ({
             id: String(r.id),
             empCode: String(r.emp_code || 'UE-EMP'),
             fullName: String(r.full_name || 'Staff'),
@@ -214,7 +207,6 @@ export default function HrCompletePage() {
             assignedSite: String(r.assigned_site || 'Patna HQ'),
             companyEmail: String(r.company_email || 'pending@universalengicon.com'),
             role: (r.erp_role || 'SITE_ENGINEER') as ErpRole,
-            stage: (r.onboarding_stage || 'IT_PROVISIONED') as OnboardingStage,
             advanceBalance: Number(r.advance_balance || 0),
           }));
           setStaffList(mapped);
@@ -223,126 +215,78 @@ export default function HrCompletePage() {
           );
         }
       } catch {
-        // Fallback state stays active
+        // Fallback preserved
       }
     }
-    syncFromDb();
+    loadEmployees();
     return () => {
-      mounted = false;
+      active = false;
     };
   }, [supabase]);
 
-  function onSelectStaff(id: string) {
+  function handleDropdownChange(id: string) {
     setSelectedStaffId(id);
     const found = staffList.find((s) => s.id === id);
     if (found) {
-      setDesignation(found.designation);
-      setCompanyEmail(found.companyEmail);
-      setRole(found.role);
-      setNewSite(found.assignedSite);
-      setAdvDeduction(String(Math.min(found.advanceBalance, 5000)));
+      setHodDesignation(found.designation);
+      setItCompanyEmail(found.companyEmail);
+      setItRole(found.role);
+      setHrSite(found.assignedSite);
+      setAdvDed(String(Math.min(found.advanceBalance, 5000)));
     }
   }
 
-  async function handleHrCreate(e: React.FormEvent) {
+  function handleHrCreate(e: React.FormEvent) {
     e.preventDefault();
-    if (!newName.trim()) return;
-    const item: StaffMember = {
+    if (!hrName.trim()) return;
+    const created: StaffRecord = {
       id: `st-${Date.now()}`,
       empCode: `UE-EMP-${101 + staffList.length}`,
-      fullName: newName.trim(),
-      department: newDept,
-      designation: 'Pending HOD',
-      assignedSite: newSite,
+      fullName: hrName.trim(),
+      department: hrDept,
+      designation: 'Site Engineer',
+      assignedSite: hrSite,
       companyEmail: 'pending@universalengicon.com',
       role: 'SITE_ENGINEER',
-      stage: 'DEPT_HEAD_REVIEW',
       advanceBalance: 0,
     };
-
-    if (supabase) {
-      const { data } = await supabase
-        .from('employees')
-        .insert({
-          emp_code: item.empCode,
-          full_name: item.fullName,
-          department: item.department,
-          assigned_site: item.assignedSite,
-          onboarding_stage: 'DEPT_HEAD_REVIEW',
-          erp_role: 'SITE_ENGINEER',
-        })
-        .select('id')
-        .single();
-      if (data?.id) item.id = String(data.id);
-    }
-
-    setStaffList((prev) => [...prev, item]);
-    setSelectedStaffId(item.id);
-    setNewName('');
-    setStatusBanner(`HR added ${item.fullName} (${item.empCode}) for Dept Head review.`);
+    setStaffList((prev) => [...prev, created]);
+    setSelectedStaffId(created.id);
+    setHrName('');
+    setNotice(`HR added ${created.fullName} (${created.empCode}).`);
   }
 
-  async function handleHodAndItSave(e: React.FormEvent) {
+  function handleItSave(e: React.FormEvent) {
     e.preventDefault();
     if (!activeStaff) return;
-
-    if (supabase && !activeStaff.id.startsWith('st-')) {
-      await supabase
-        .from('employees')
-        .update({
-          designation: designation.trim() || activeStaff.designation,
-          assigned_site: newSite,
-          company_email: companyEmail.trim() || activeStaff.companyEmail,
-          erp_role: role,
-          onboarding_stage: 'IT_PROVISIONED',
-        })
-        .eq('id', activeStaff.id);
-    }
-
     setStaffList((prev) =>
       prev.map((s) =>
         s.id === activeStaff.id
           ? {
               ...s,
-              designation: designation.trim() || s.designation,
-              assignedSite: newSite,
-              companyEmail: companyEmail.trim() || s.companyEmail,
-              role,
-              stage: 'IT_PROVISIONED',
+              designation: hodDesignation.trim() || s.designation,
+              assignedSite: hrSite,
+              companyEmail: itCompanyEmail.trim() || s.companyEmail,
+              role: itRole,
             }
           : s
       )
     );
-    setStatusBanner(
-      `Updated Designation, Company Email & Role (${role}) for ${activeStaff.fullName}.`
-    );
+    setNotice(`IT updated email & role (${itRole}) for ${activeStaff.fullName}.`);
   }
 
-  async function handleRunPayroll(e: React.FormEvent) {
+  function handlePayrollRun(e: React.FormEvent) {
     e.preventDefault();
     if (!activeStaff) return;
     const gross =
       (Number(basic) || 0) + (Number(hra) || 0) + (Number(siteAllow) || 0);
     const ded = Number(pfEsic) || 0;
     const advUsed = Math.min(
-      Math.max(Number(advDeduction) || 0, 0),
+      Math.max(Number(advDed) || 0, 0),
       activeStaff.advanceBalance
     );
     const net = Math.max(gross - ded - advUsed, 0);
     const remAdv = Math.max(activeStaff.advanceBalance - advUsed, 0);
-
-    if (supabase && !activeStaff.id.startsWith('st-')) {
-      await supabase.rpc('process_employee_payroll', {
-        p_employee_id: activeStaff.id,
-        p_pay_month: payMonth,
-        p_basic_salary: Number(basic) || 0,
-        p_hra: Number(hra) || 0,
-        p_site_allowance: Number(siteAllow) || 0,
-        p_pf_deduction: ded,
-        p_esic_deduction: 0,
-        p_requested_advance_deduction: advUsed,
-      });
-    }
 
     setPayrollRows((prev) => [
       {
@@ -376,15 +320,11 @@ export default function HrCompletePage() {
         s.id === activeStaff.id ? { ...s, advanceBalance: remAdv } : s
       )
     );
-    setAdvDeduction(String(Math.min(remAdv, 5000)));
-    setStatusBanner(
-      `Payroll generated for ${activeStaff.fullName}: Net Payable ${formatINR(
-        net
-      )}, Remaining Advance ${formatINR(remAdv)}.`
-    );
+    setAdvDed(String(Math.min(remAdv, 5000)));
+    setNotice(`Payroll generated for ${activeStaff.fullName}: Net ${formatINR(net)}.`);
   }
 
-  async function handleAdvanceSubmit(e: React.FormEvent) {
+  function handleAdvanceAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!activeStaff) return;
     const amt = Math.max(Number(advAmount) || 0, 0);
@@ -396,20 +336,6 @@ export default function HrCompletePage() {
       advType === 'ISSUED'
         ? activeStaff.advanceBalance + actualAmt
         : Math.max(activeStaff.advanceBalance - actualAmt, 0);
-
-    if (supabase && !activeStaff.id.startsWith('st-')) {
-      await supabase.from('employee_salary_advances').insert({
-        employee_id: activeStaff.id,
-        entry_type: advType === 'ISSUED' ? 'ADVANCE_ISSUED' : 'RECOVERY_DEDUCTION',
-        entry_date: advDate,
-        amount: actualAmt,
-        remarks: advRemarks.trim() || advType,
-      });
-      await supabase
-        .from('employees')
-        .update({ advance_balance: nextBal })
-        .eq('id', activeStaff.id);
-    }
 
     setAdvanceRows((prev) => [
       {
@@ -428,32 +354,14 @@ export default function HrCompletePage() {
         s.id === activeStaff.id ? { ...s, advanceBalance: nextBal } : s
       )
     );
-    setStatusBanner(
-      `Advance ${advType} (${formatINR(actualAmt)}) saved for ${
-        activeStaff.fullName
-      }. Pending Balance: ${formatINR(nextBal)}.`
-    );
+    setNotice(`Advance ${advType} (${formatINR(actualAmt)}) saved for ${activeStaff.fullName}.`);
   }
 
-  async function handleMusterSubmit(e: React.FormEvent) {
+  function handleMusterAdd(e: React.FormEvent) {
     e.preventDefault();
     const w = Math.max(Number(workers) || 1, 1);
     const r = Math.max(Number(rate) || 0, 0);
     const total = w * r;
-
-    if (supabase) {
-      await supabase.from('site_labour_muster').insert({
-        muster_date: musterDate,
-        site_name: musterSite.trim() || 'Patna Site',
-        contractor_name: contractor.trim() || 'Site Contractor',
-        skill_category: 'SKILLED',
-        trade_role: trade.trim() || 'Labour',
-        headcount: w,
-        daily_wage_rate: r,
-        total_wage_payable: total,
-      });
-    }
-
     setMusterRows((prev) => [
       {
         id: `mst-${Date.now()}`,
@@ -467,13 +375,13 @@ export default function HrCompletePage() {
       },
       ...prev,
     ]);
-    setStatusBanner(`Muster added: ${w} ${trade} (${formatINR(total)}).`);
+    setNotice(`Muster logged: ${w} ${trade} (${formatINR(total)}).`);
   }
 
   const grossPreview =
     (Number(basic) || 0) + (Number(hra) || 0) + (Number(siteAllow) || 0);
   const advPreview = Math.min(
-    Math.max(Number(advDeduction) || 0, 0),
+    Math.max(Number(advDed) || 0, 0),
     activeStaff ? activeStaff.advanceBalance : 0
   );
   const netPreview = Math.max(grossPreview - (Number(pfEsic) || 0) - advPreview, 0);
@@ -496,7 +404,7 @@ export default function HrCompletePage() {
     color: '#0f172a',
   };
 
-  const btnPrimary: React.CSSProperties = {
+  const btnStyle: React.CSSProperties = {
     padding: '10px 16px',
     borderRadius: '8px',
     border: 'none',
@@ -518,7 +426,7 @@ export default function HrCompletePage() {
       }}
     >
       <div style={{ maxWidth: '1280px', margin: '0 auto', display: 'grid', gap: '20px' }}>
-        {/* HEADER & EMPLOYEE DROPDOWN */}
+        {/* HEADER WITH STAFF DROPDOWN */}
         <div
           style={{
             ...cardStyle,
@@ -530,30 +438,31 @@ export default function HrCompletePage() {
           }}
         >
           <div>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#b45309', letterSpacing: '0.06em' }}>
-              UNIVERSAL ENGICON PVT LTD • HR &amp; PAYROLL MODULE
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#b45309' }}>
+              UNIVERSAL ENGICON PVT LTD • HR MODULE
             </div>
             <h1 style={{ fontSize: '22px', fontWeight: 800, margin: '4px 0 0 0' }}>
-              Staff Onboarding, Corporate Payroll, Salary Advance &amp; Labour Muster
+              HR Onboarding, IT Access, Payroll, Advance &amp; Labour Muster
             </h1>
           </div>
 
           <div style={{ minWidth: '300px' }}>
             <label
+              htmlFor="staff-select"
               style={{
                 display: 'block',
                 fontSize: '11px',
                 fontWeight: 700,
                 color: '#475569',
                 marginBottom: '4px',
-                textTransform: 'uppercase',
               }}
             >
-              Select Employee (Dropdown)
+              EMPLOYEE DROPDOWN
             </label>
             <select
+              id="staff-select"
               value={selectedStaffId}
-              onChange={(e) => onSelectStaff(e.target.value)}
+              onChange={(e) => handleDropdownChange(e.target.value)}
               style={{ ...inputStyle, backgroundColor: '#FAF8F5', fontWeight: 600 }}
             >
               {staffList.map((st) => (
@@ -565,7 +474,7 @@ export default function HrCompletePage() {
           </div>
         </div>
 
-        {statusBanner && (
+        {notice && (
           <div
             style={{
               backgroundColor: '#ecfdf5',
@@ -577,29 +486,15 @@ export default function HrCompletePage() {
               fontWeight: 600,
             }}
           >
-            {statusBanner}
+            {notice}
           </div>
         )}
 
-        {/* 1. STAFF ONBOARDING & ROLE ACCESS */}
+        {/* 1. HR ONBOARDING + DEDICATED IT SECTION */}
         <div style={cardStyle}>
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: '14px',
-              gap: '8px',
-            }}
-          >
-            <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
-              1. Staff Onboarding &amp; Role Access ({activeStaff?.fullName})
-            </h2>
-            <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>
-              Allowed: {(ROLE_MODULES[activeStaff?.role || 'SITE_ENGINEER'] || []).join(' • ')}
-            </span>
-          </div>
+          <h2 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 14px 0' }}>
+            1. HR Onboarding &amp; IT Access Section ({activeStaff?.fullName})
+          </h2>
 
           <div
             style={{
@@ -620,38 +515,38 @@ export default function HrCompletePage() {
               }}
             >
               <div style={{ fontSize: '12px', fontWeight: 700, color: '#92400e' }}>
-                STEP A: HR NEW STAFF ENTRY
+                HR NEW STAFF ENTRY
               </div>
               <input
                 type="text"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
+                value={hrName}
+                onChange={(e) => setHrName(e.target.value)}
                 placeholder="New Staff Full Name *"
                 style={inputStyle}
               />
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                 <input
                   type="text"
-                  value={newDept}
-                  onChange={(e) => setNewDept(e.target.value)}
+                  value={hrDept}
+                  onChange={(e) => setHrDept(e.target.value)}
                   placeholder="Department"
                   style={inputStyle}
                 />
                 <input
                   type="text"
-                  value={newSite}
-                  onChange={(e) => setNewSite(e.target.value)}
+                  value={hrSite}
+                  onChange={(e) => setHrSite(e.target.value)}
                   placeholder="Site"
                   style={inputStyle}
                 />
               </div>
-              <button type="submit" style={btnPrimary}>
+              <button type="submit" style={btnStyle}>
                 Add Staff to HR
               </button>
             </form>
 
             <form
-              onSubmit={handleHodAndItSave}
+              onSubmit={handleItSave}
               style={{
                 backgroundColor: '#FAF8F5',
                 border: '1px solid #e7e5e4',
@@ -662,27 +557,27 @@ export default function HrCompletePage() {
               }}
             >
               <div style={{ fontSize: '12px', fontWeight: 700, color: '#1d4ed8' }}>
-                STEP B &amp; C: DEPT HEAD &amp; IT ACCESS ({activeStaff?.fullName})
+                IT PROVISIONING SECTION (EMAIL, DESIGNATION &amp; ROLE)
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                 <input
                   type="text"
-                  value={designation}
-                  onChange={(e) => setDesignation(e.target.value)}
+                  value={hodDesignation}
+                  onChange={(e) => setHodDesignation(e.target.value)}
                   placeholder="Designation"
                   style={inputStyle}
                 />
                 <input
                   type="email"
-                  value={companyEmail}
-                  onChange={(e) => setCompanyEmail(e.target.value)}
+                  value={itCompanyEmail}
+                  onChange={(e) => setItCompanyEmail(e.target.value)}
                   placeholder="Company Email"
                   style={inputStyle}
                 />
               </div>
               <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as ErpRole)}
+                value={itRole}
+                onChange={(e) => setItRole(e.target.value as ErpRole)}
                 style={inputStyle}
               >
                 <option value="SITE_ENGINEER">SITE_ENGINEER (Restricted)</option>
@@ -693,8 +588,12 @@ export default function HrCompletePage() {
                 <option value="HR_ADMIN">HR_ADMIN</option>
                 <option value="MANAGING_DIRECTOR">MANAGING_DIRECTOR</option>
               </select>
-              <button type="submit" style={{ ...btnPrimary, backgroundColor: '#1d4ed8' }}>
-                Save Designation, Email &amp; Role
+              <div style={{ fontSize: '12px', color: '#334155' }}>
+                <strong>Allowed Access:</strong>{' '}
+                {(ROLE_ACCESS_MAP[itRole] || []).join(' • ')}
+              </div>
+              <button type="submit" style={{ ...btnStyle, backgroundColor: '#1d4ed8' }}>
+                Save IT Email &amp; Role Access
               </button>
             </form>
           </div>
@@ -724,7 +623,7 @@ export default function HrCompletePage() {
           </div>
 
           <form
-            onSubmit={handleRunPayroll}
+            onSubmit={handlePayrollRun}
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
@@ -768,12 +667,12 @@ export default function HrCompletePage() {
             />
             <input
               type="number"
-              value={advDeduction}
-              onChange={(e) => setAdvDeduction(e.target.value)}
+              value={advDed}
+              onChange={(e) => setAdvDed(e.target.value)}
               placeholder="Advance Ded ₹"
               style={{ ...inputStyle, borderColor: '#fda4af' }}
             />
-            <button type="submit" style={btnPrimary}>
+            <button type="submit" style={btnStyle}>
               Generate Pay
             </button>
           </form>
@@ -831,7 +730,7 @@ export default function HrCompletePage() {
           </div>
 
           <form
-            onSubmit={handleAdvanceSubmit}
+            onSubmit={handleAdvanceAdd}
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
@@ -867,7 +766,7 @@ export default function HrCompletePage() {
               placeholder="Remarks"
               style={inputStyle}
             />
-            <button type="submit" style={{ ...btnPrimary, backgroundColor: '#b45309' }}>
+            <button type="submit" style={{ ...btnStyle, backgroundColor: '#b45309' }}>
               Save Advance
             </button>
           </form>
@@ -905,7 +804,7 @@ export default function HrCompletePage() {
           </h2>
 
           <form
-            onSubmit={handleMusterSubmit}
+            onSubmit={handleMusterAdd}
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
@@ -954,7 +853,7 @@ export default function HrCompletePage() {
               onChange={(e) => setMusterDate(e.target.value)}
               style={inputStyle}
             />
-            <button type="submit" style={{ ...btnPrimary, backgroundColor: '#1d4ed8' }}>
+            <button type="submit" style={{ ...btnStyle, backgroundColor: '#1d4ed8' }}>
               Add Muster
             </button>
           </form>
