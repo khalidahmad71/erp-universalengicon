@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
-  ArrowLeftRight,
   Banknote,
   Building2,
   CalendarCheck,
@@ -13,7 +12,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   FileSpreadsheet,
-  FolderOpen,
+  FileText,
   HardHat,
   IndianRupee,
   Landmark,
@@ -25,6 +24,7 @@ import {
   ShoppingCart,
   Sparkles,
   Truck,
+  UserCheck,
   UserPlus,
   Users,
   WalletCards,
@@ -36,13 +36,13 @@ interface SidebarProps {
 }
 
 const HR_SUB_ITEMS = [
-  { label: "3-Step Staff Onboarding", tab: "onboarding", icon: UserPlus },
-  { label: "Corporate Payroll", tab: "payroll", icon: Banknote },
-  { label: "Salary Advance Ledger", tab: "advances", icon: WalletCards },
-  { label: "Contractor Labour Muster", tab: "muster", icon: HardHat },
-  { label: "Site Transfers", tab: "transfers", icon: ArrowLeftRight },
-  { label: "Attendance & Leaves (CL/SL/EL)", tab: "leaves", icon: CalendarCheck },
-  { label: "Employee Records & Letters", tab: "records", icon: FolderOpen },
+  { label: "3-Step Staff Onboarding", tab: "ONBOARDING", icon: UserPlus },
+  { label: "Employee Directory & Transfers", tab: "EMPLOYEES", icon: UserCheck },
+  { label: "Corporate Payroll", tab: "PAYROLL", icon: Banknote },
+  { label: "Salary Advance Ledger", tab: "ADVANCES", icon: WalletCards },
+  { label: "Attendance & Leaves (CL/SL/EL)", tab: "ATTENDANCE", icon: CalendarCheck },
+  { label: "Contractor Labour Muster", tab: "MUSTER_ROLL", icon: HardHat },
+  { label: "Employee Records & Letters", tab: "DOCUMENTS", icon: FileText },
 ];
 
 const MAIN_NAV_ITEMS = [
@@ -65,7 +65,7 @@ const MAIN_NAV_ITEMS = [
 export default function Sidebar({ role }: SidebarProps) {
   const pathname = usePathname() || "";
   const searchParams = useSearchParams();
-  const currentTab = searchParams?.get("tab") || "onboarding";
+  const currentTab = (searchParams?.get("tab") || "EMPLOYEES").toUpperCase();
 
   const isHrRoute = pathname === "/hr" || pathname.startsWith("/hr/");
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
@@ -127,7 +127,6 @@ export default function Sidebar({ role }: SidebarProps) {
 
       {/* Scrollable Menu List */}
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {/* Top Main Links */}
         {MAIN_NAV_ITEMS.slice(0, 2).map((item) => {
           const Icon = item.icon;
           const active =
@@ -209,7 +208,6 @@ export default function Sidebar({ role }: SidebarProps) {
           )}
         </div>
 
-        {/* Remaining Enterprise Modules */}
         <div className="space-y-1 pt-1">
           {MAIN_NAV_ITEMS.slice(2).map((item) => {
             const Icon = item.icon;
