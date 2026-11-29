@@ -1,274 +1,145 @@
 ﻿'use client';
 
 import React, { useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { useRouter } from 'next/navigation';
+import { supabase } from '@/lib/supabase';
+import { ShieldCheck, Lock, Mail, AlertCircle, Loader2 } from 'lucide-react';
 
-const supabaseUrl =
-  process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://jvorxidiigvdznnpgxrj.supabase.co';
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-const supabase =
-  supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
+  const [loading, setLoading] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-function normalizeErpRole(rawRole: string, email: string): string {
-  const val = (rawRole || '').trim().toLowerCase();
-  const cleanEmail = (email || '').trim().toLowerCase();
-
-  if (cleanEmail === 'md@universalengicon.com' || val.includes('managing') || val === 'md') {
-    return 'MD';
-  }
-  if (val.includes('admin')) return 'ADMIN';
-  if (val.includes('account')) return 'ACCOUNTANT';
-  if (val.includes('store')) return 'STORE_MANAGER';
-  if (val.includes('site') || val.includes('engineer')) return 'SITE_ENGINEER';
-  if (val.includes('purchase') || val.includes('procurement')) return 'PURCHASE_MANAGER';
-  return rawRole.trim() || 'MD';
-}
-
-export default function EnterpriseLoginModule() {
-  const [email, setEmail] = useState('md@universalengicon.com');
-  const [password, setPassword] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [infoMsg, setInfoMsg] = useState('');
-
-  const triggerDepartmentResetRequest = async (userRecord: any, reasonText: string) => {
-    if (!supabase) return;
-
-    await supabase
-      .from('enterprise_users')
-      .update({
-        reset_requested: true,
-        reset_requested_at: new Date().toISOString(),
-      })
-      .eq('id', userRecord.id);
-
-    await supabase.from('password_reset_requests').insert([
-      {
-        user_email: userRecord.user_email,
-        full_name: userRecord.full_name,
-        department: userRecord.department || 'General',
-        role_designation: userRecord.role_designation,
-        reason: reasonText,
-        status: 'Pending',
-      },
-    ]);
-  };
-
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setIsLoading(true);
-    setErrorMsg('');
-    setInfoMsg('');
+    setErrorMsg(null);
+    setLoading(true);
 
     try {
-      if (!supabase) throw new Error('Database connection missing');
-
       const cleanEmail = email.trim().toLowerCase();
-      const { data: userRecord, error } = await supabase
-        .from('enterprise_users')
-        .select('*')
-        .eq('user_email', cleanEmail)
-        .single();
+      const { data: authData, error: authErr } =
+        await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
 
-      if (error || !userRecord) {
-        setErrorMsg('User not found. Contact MD / Admin to create your department account.');
-        setIsLoading(false);
-        return;
+      if (authErr || !authData.user) {
+        throw new Error(authErr?.message || 'Invalid email or password.');
       }
 
-      if (!userRecord.is_active) {
-        setErrorMsg(
-          `Account Locked! Password reset request is already sent to ${userRecord.department} / Admin.`
-        );
-        setIsLoading(false);
-        return;
+      // Fetch assigned role from public.profiles
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role, is_active')
+        .eq('id', authData.user.id)
+        .maybeSingle();
+
+      if (profile && profile.is_active === false) {
+        await supabase.auth.signOut();
+        throw new Error('Aapka ERP account deactivate hai. MD ya IT Admin se sampark karein.');
       }
 
-      if (userRecord.password_hash !== password) {
-        const nextAttempts = (userRecord.failed_attempts || 0) + 1;
+      const resolvedRole = (
+        profile?.role ||
+        (cleanEmail.startsWith('md@') || cleanEmail.startsWith('khalidahmad')
+          ? 'MD'
+          : cleanEmail.startsWith('admin@')
+          ? 'ADMIN'
+          : 'SITE_ENGINEER')
+      ).toUpperCase();
 
-        if (nextAttempts >= 3) {
-          await supabase
-            .from('enterprise_users')
-            .update({
-              failed_attempts: nextAttempts,
-              is_active: false,
-              reset_requested: true,
-              reset_requested_at: new Date().toISOString(),
-            })
-            .eq('id', userRecord.id);
+      // Set erp_role cookie & localStorage for middleware & Sidebar
+      document.cookie = `erp_role=${encodeURIComponent(
+        resolvedRole
+      )}; path=/; max-age=86400; SameSite=Lax`;
+      localStorage.setItem('erp_role', resolvedRole);
 
-          await triggerDepartmentResetRequest(
-            userRecord,
-            '3 Failed Login Attempts - Auto Lockout Trigger'
-          );
-
-          setErrorMsg(
-            `3 wrong password attempts! Account locked & automatic password reset request sent to ${userRecord.department} Head & Admin.`
-          );
-        } else {
-          await supabase
-            .from('enterprise_users')
-            .update({ failed_attempts: nextAttempts })
-            .eq('id', userRecord.id);
-
-          setErrorMsg(
-            `Invalid password (Attempt ${nextAttempts} of 3). After 3 failed attempts, reset request will be sent to ${userRecord.department}.`
-          );
-        }
-
-        setIsLoading(false);
-        return;
-      }
-
-      if ((userRecord.failed_attempts || 0) > 0) {
-        await supabase
-          .from('enterprise_users')
-          .update({ failed_attempts: 0 })
-          .eq('id', userRecord.id);
-      }
-
-      const normalizedRole = normalizeErpRole(
-        String(userRecord.role_designation || ''),
-        cleanEmail
+      router.push('/');
+      router.refresh();
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Login failed. Credentials check karein.'
       );
-      const deptValue = String(userRecord.department || 'Management');
-      const emailValue = String(userRecord.user_email || cleanEmail);
-
-      const maxAge = 60 * 60 * 24 * 30; // 30 days
-      document.cookie = 'sb-access-token=; path=/; max-age=0';
-      document.cookie = `ue_session=${encodeURIComponent(emailValue)}; path=/; max-age=${maxAge}; SameSite=Lax`;
-      document.cookie = `ue_role=${encodeURIComponent(normalizedRole)}; path=/; max-age=${maxAge}; SameSite=Lax`;
-      document.cookie = `erp_role=${encodeURIComponent(normalizedRole)}; path=/; max-age=${maxAge}; SameSite=Lax`;
-      document.cookie = `ue_dept=${encodeURIComponent(deptValue)}; path=/; max-age=${maxAge}; SameSite=Lax`;
-
-      try {
-        localStorage.setItem('ue_site_pay_device_auth_v1', '1');
-        localStorage.setItem('erp_role', normalizedRole);
-        localStorage.setItem('ue_role', normalizedRole);
-        localStorage.setItem('ue_session', emailValue);
-        localStorage.setItem('ue_dept', deptValue);
-      } catch {}
-
-      const params = new URLSearchParams(window.location.search);
-      const nextRoute = params.get('next');
-      const targetUrl =
-        nextRoute && nextRoute.startsWith('/') && !nextRoute.startsWith('/login')
-          ? nextRoute
-          : '/';
-
-      window.location.replace(targetUrl);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Login failed. Please try again.');
-      setIsLoading(false);
+    } finally {
+      setLoading(false);
     }
-  };
-
-  const handleManualForgotPassword = async () => {
-    setErrorMsg('');
-    setInfoMsg('');
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail) {
-      setErrorMsg('Please enter your Department / Corporate Email first.');
-      return;
-    }
-
-    if (!supabase) return;
-    setIsLoading(true);
-
-    const { data: userRecord } = await supabase
-      .from('enterprise_users')
-      .select('*')
-      .eq('user_email', cleanEmail)
-      .single();
-
-    if (!userRecord) {
-      setErrorMsg('Email not found in Universal Engicon directory.');
-      setIsLoading(false);
-      return;
-    }
-
-    await triggerDepartmentResetRequest(
-      userRecord,
-      'Manual Forgot Password Request by Staff'
-    );
-
-    setIsLoading(false);
-    setInfoMsg(
-      `Password reset request sent to ${userRecord.department} Department & Admin. They will share your new password shortly.`
-    );
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl">
-        <div className="text-center mb-8">
-          <span className="text-xs uppercase tracking-widest text-blue-400 font-bold">
-            Universal Engicon Pvt. Ltd.
-          </span>
-          <h1 className="text-2xl font-black text-white mt-1">
-            Enterprise ERP Secure Login
+    <div className="flex min-h-screen items-center justify-center bg-slate-200 p-4">
+      <div className="w-full max-w-md rounded-2xl border border-slate-300 bg-white p-8 shadow-2xl">
+        <div className="mb-6 border-b border-slate-200 pb-4 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-sky-600 text-white shadow-[0_3px_0_#0369a1]">
+            <ShieldCheck className="h-6 w-6" />
+          </div>
+          <div className="text-xs font-extrabold uppercase tracking-widest text-sky-700">
+            Enterprise ERP Portal
+          </div>
+          <h1 className="mt-1 text-xl font-black text-slate-900">
+            UNIVERSAL ENGICON PVT. LTD.
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Department-Based Role Access • Patna &amp; Kolkata Sites
+          <p className="mt-1 text-xs text-slate-500">
+            Authorized Staff &amp; Management Sign-In
           </p>
         </div>
 
         {errorMsg && (
-          <div className="mb-5 p-3.5 rounded-xl bg-rose-950/80 border border-rose-500 text-rose-200 text-xs font-semibold leading-relaxed">
-            {errorMsg}
+          <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-bold text-rose-800">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{errorMsg}</span>
           </div>
         )}
 
-        {infoMsg && (
-          <div className="mb-5 p-3.5 rounded-xl bg-emerald-950/80 border border-emerald-500 text-emerald-200 text-xs font-semibold leading-relaxed">
-            {infoMsg}
-          </div>
-        )}
-
-        <form onSubmit={handleLogin} className="space-y-5">
+        <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-xs font-bold text-slate-400 uppercase mb-1">
-              Department / Corporate Email
+            <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
+              Official Email ID
             </label>
-            <input
-              type="email"
-              className="w-full p-3.5 bg-slate-800 border border-slate-700 rounded-xl font-bold text-white text-sm focus:outline-none focus:border-blue-500"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
+            <div className="relative">
+              <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@universalengicon.com"
+                className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm font-medium text-slate-900 outline-none focus:border-sky-600"
+              />
+            </div>
           </div>
 
           <div>
-            <div className="flex justify-between items-center mb-1">
-              <label className="block text-xs font-bold text-slate-400 uppercase">
-                Secure Password
-              </label>
-              <button
-                type="button"
-                onClick={handleManualForgotPassword}
-                className="text-[11px] font-bold text-blue-400 hover:text-blue-300 cursor-pointer"
-              >
-                Forgot Password?
-              </button>
+            <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
+              Password
+            </label>
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm font-medium text-slate-900 outline-none focus:border-sky-600"
+              />
             </div>
-            <input
-              type="password"
-              placeholder="Enter your ERP password"
-              className="w-full p-3.5 bg-slate-800 border border-slate-700 rounded-xl font-bold text-white text-sm focus:outline-none focus:border-blue-500"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
           </div>
 
           <button
             type="submit"
-            disabled={isLoading}
-            className="w-full bg-blue-600 hover:bg-blue-500 text-white font-black py-4 rounded-xl shadow-lg transition uppercase tracking-wider text-sm mt-2 cursor-pointer"
+            disabled={loading}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-sky-700 bg-sky-600 px-4 py-2.5 text-sm font-extrabold text-white shadow-[0_3px_0_#0369a1] transition hover:bg-sky-700 active:translate-y-0.5 disabled:opacity-60"
           >
-            {isLoading ? 'Verifying Department Access...' : '🔒 Secure Login to ERP'}
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Signing In...
+              </>
+            ) : (
+              'Sign In to ERP Portal'
+            )}
           </button>
         </form>
       </div>
