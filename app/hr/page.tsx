@@ -78,6 +78,13 @@ function parseTab(raw: string | null): HrTab {
   return 'ONBOARDING';
 }
 
+function readWindowTab(): HrTab | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('tab');
+  return raw ? parseTab(raw) : null;
+}
+
 function formatINR(val: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -89,14 +96,46 @@ function formatINR(val: number): string {
 function HrWorkspaceInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<HrTab>(() => parseTab(searchParams.get('tab')));
+  const [activeTab, setActiveTab] = useState<HrTab>(() =>
+    readWindowTab() ?? parseTab(searchParams.get('tab'))
+  );
 
   useEffect(() => {
-    setActiveTab(parseTab(searchParams.get('tab')));
+    const paramTab = searchParams.get('tab');
+    if (paramTab) {
+      setActiveTab(parseTab(paramTab));
+      return;
+    }
+    const winTab = readWindowTab();
+    if (winTab) {
+      setActiveTab(winTab);
+    }
   }, [searchParams]);
+
+  useEffect(() => {
+    const onCustomTab = (ev: Event) => {
+      const customEv = ev as CustomEvent<string>;
+      if (customEv.detail) {
+        setActiveTab(parseTab(customEv.detail));
+      }
+    };
+    const onPopState = () => {
+      const winTab = readWindowTab();
+      if (winTab) setActiveTab(winTab);
+    };
+    window.addEventListener('hr-tab-change', onCustomTab);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('hr-tab-change', onCustomTab);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
 
   function handleTabChange(next: HrTab) {
     setActiveTab(next);
+    if (typeof window !== 'undefined') {
+      window.history.pushState(null, '', `/hr?tab=${next}`);
+    }
     router.replace(`/hr?tab=${next}`, { scroll: false });
   }
 

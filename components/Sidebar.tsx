@@ -32,7 +32,7 @@ interface NavItem {
   label: string;
   href: string;
   icon: React.ReactNode;
-  children?: { label: string; href: string }[];
+  children?: { label: string; href: string; tab?: string }[];
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -120,10 +120,10 @@ const NAV_ITEMS: NavItem[] = [
     href: '/hr',
     icon: <Users className="w-4 h-4" />,
     children: [
-      { label: 'Staff Onboarding & IT', href: '/hr?tab=ONBOARDING' },
-      { label: 'Corporate Payroll', href: '/hr?tab=PAYROLL' },
-      { label: 'Salary Advance Ledger', href: '/hr?tab=ADVANCE' },
-      { label: 'Contractor Labour Muster', href: '/hr?tab=MUSTER' },
+      { label: 'Staff Onboarding & IT', href: '/hr?tab=ONBOARDING', tab: 'ONBOARDING' },
+      { label: 'Corporate Payroll', href: '/hr?tab=PAYROLL', tab: 'PAYROLL' },
+      { label: 'Salary Advance Ledger', href: '/hr?tab=ADVANCE', tab: 'ADVANCE' },
+      { label: 'Contractor Labour Muster', href: '/hr?tab=MUSTER', tab: 'MUSTER' },
     ],
   },
   {
@@ -233,9 +233,15 @@ export default function Sidebar() {
                           key={sub.href}
                           href={sub.href}
                           onClick={(e) => {
-                            if (isHrGroup) {
+                            if (isHrGroup && sub.tab) {
                               e.preventDefault();
                               setHrOpen(true);
+                              if (typeof window !== 'undefined') {
+                                window.history.pushState(null, '', sub.href);
+                                window.dispatchEvent(
+                                  new CustomEvent('hr-tab-change', { detail: sub.tab })
+                                );
+                              }
                               router.push(sub.href);
                             }
                           }}
