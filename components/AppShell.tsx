@@ -4,26 +4,22 @@ import React from "react";
 import { usePathname } from "next/navigation";
 import Sidebar from "./Sidebar";
 
-interface AppShellProps {
-  children: React.ReactNode;
-}
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const isStandalonePage =
+    pathname === "/login" ||
+    pathname?.startsWith("/login") ||
+    pathname === "/site-payments" ||
+    pathname?.startsWith("/site-payments");
 
-const NO_SIDEBAR_ROUTES = ["/login", "/unauthorized"];
-
-export default function AppShell({ children }: AppShellProps) {
-  const pathname = usePathname() || "";
-  const hideSidebar = NO_SIDEBAR_ROUTES.some(
-    (route) => pathname === route || pathname.startsWith(`${route}/`)
-  );
-
-  if (hideSidebar) {
-    return <main className="min-h-screen w-full bg-slate-50">{children}</main>;
+  if (isStandalonePage) {
+    return <main className="min-h-screen w-full">{children}</main>;
   }
 
   return (
-    <div className="flex min-h-screen w-full bg-slate-50">
+    <div className="flex min-h-screen">
       <Sidebar />
-      <main className="min-w-0 flex-1 overflow-x-hidden">{children}</main>
+      <main className="flex-1 min-w-0">{children}</main>
     </div>
   );
 }

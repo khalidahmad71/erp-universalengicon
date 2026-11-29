@@ -3,7 +3,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { forwardEmployeeToIT } from '@/lib/it-provisioning';
 import {
   Users,
   UserPlus,
@@ -11,7 +10,6 @@ import {
   CreditCard,
   CalendarCheck,
   HardHat,
-  FileText,
   ArrowRightLeft,
   Send,
   CheckCircle2,
@@ -26,13 +24,12 @@ import {
 } from 'lucide-react';
 
 type HrTab =
+  | 'MASTER'
   | 'ONBOARDING'
-  | 'EMPLOYEES'
   | 'PAYROLL'
-  | 'ADVANCES'
+  | 'ADVANCE'
   | 'ATTENDANCE'
-  | 'MUSTER_ROLL'
-  | 'DOCUMENTS';
+  | 'MUSTER';
 
 interface EmployeeRecord {
   id: string;
@@ -53,7 +50,6 @@ interface EmployeeRecord {
   address: string;
   offer_letter_ref: string;
   appointment_letter_ref: string;
-  resignation_status: string;
   cl_balance: number;
   sl_balance: number;
   el_balance: number;
@@ -99,14 +95,22 @@ interface MusterRecord {
 }
 
 const VALID_TABS: HrTab[] = [
+  'MASTER',
   'ONBOARDING',
-  'EMPLOYEES',
   'PAYROLL',
-  'ADVANCES',
+  'ADVANCE',
   'ATTENDANCE',
-  'MUSTER_ROLL',
-  'DOCUMENTS',
+  'MUSTER',
 ];
+
+function normalizeHrTab(raw: string | null | undefined): HrTab | null {
+  const upper = String(raw || '').trim().toUpperCase();
+  if (upper === 'EMPLOYEES' || upper === 'DOCUMENTS' || upper === 'MASTER') return 'MASTER';
+  if (upper === 'ADVANCES' || upper === 'ADVANCE') return 'ADVANCE';
+  if (upper === 'MUSTER_ROLL' || upper === 'MUSTER') return 'MUSTER';
+  if ((VALID_TABS as string[]).includes(upper)) return upper as HrTab;
+  return null;
+}
 
 const formatINR = (val: number | string | null | undefined): string => {
   const num = Number(val || 0);
@@ -119,7 +123,7 @@ const formatINR = (val: number | string | null | undefined): string => {
 
 function HrModuleInner() {
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useState<HrTab>('EMPLOYEES');
+  const [activeTab, setActiveTab] = useState<HrTab>('MASTER');
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -175,7 +179,7 @@ function HrModuleInner() {
   );
   const [musterProject, setMusterProject] = useState<string>('Sahar Apartment');
   const [musterContractor, setMusterContractor] = useState<string>('');
-  const [musterTrade, setMusterTrade] = useState<string>('Mason & Helper Gang');
+  const [musterTrade] = useState<string>('Mason & Helper Gang');
   const [musterHeadcount, setMusterHeadcount] = useState<string>('');
   const [musterRate, setMusterRate] = useState<string>('');
 
@@ -185,11 +189,24 @@ function HrModuleInner() {
 
   // Sync URL ?tab=... with activeTab
   useEffect(() => {
-    const rawTab = searchParams?.get('tab')?.toUpperCase() as HrTab | undefined;
-    if (rawTab && VALID_TABS.includes(rawTab)) {
-      setActiveTab(rawTab);
+    const resolved = normalizeHrTab(searchParams?.get('tab'));
+    if (resolved) {
+      setActiveTab(resolved);
     }
   }, [searchParams]);
+
+  // Listen to Sidebar CustomEvent('hr-tab-change')
+  useEffect(() => {
+    const handleSidebarTabChange = (event: Event) => {
+      const customEv = event as CustomEvent<string>;
+      const resolved = normalizeHrTab(customEv.detail);
+      if (resolved) {
+        setActiveTab(resolved);
+      }
+    };
+    window.addEventListener('hr-tab-change', handleSidebarTabChange);
+    return () => window.removeEventListener('hr-tab-change', handleSidebarTabChange);
+  }, []);
 
   const showToast = useCallback((type: 'success' | 'error', text: string) => {
     setToast({ type, text });
@@ -245,7 +262,6 @@ function HrModuleInner() {
               address: String(e.address || ''),
               offer_letter_ref: String(e.offer_letter_ref || ''),
               appointment_letter_ref: String(e.appointment_letter_ref || ''),
-              resignation_status: String(e.resignation_status || 'NONE'),
               cl_balance: Number(e.cl_balance ?? 12),
               sl_balance: Number(e.sl_balance ?? 10),
               el_balance: Number(e.el_balance ?? 15),
@@ -368,21 +384,15 @@ function HrModuleInner() {
       }
 
       if (obForwardIT) {
-        try {
-          const forwardFn = forwardEmployeeToIT as unknown as (
-            payload: Record<string, string>
-          ) => Promise<unknown>;
-          await forwardFn({
-            empCode,
-            fullName: obName.trim(),
-            email: obEmail.trim().toLowerCase(),
-            department: obDept,
-            designation: obDesignation,
-            assignedSite: obSite.trim(),
-          });
-        } catch {
-          // Non-blocking fallback
-        }
+        await supabase.from('it_provisioning_requests').insert({
+          emp_code: empCode,
+          full_name: obName.trim(),
+          email: obEmail.trim().toLowerCase(),
+          department: obDept,
+          designation: obDesignation,
+          assigned_site: obSite.trim(),
+          status: 'PENDING_IT',
+        });
       }
 
       showToast(
@@ -399,7 +409,7 @@ function HrModuleInner() {
       setObHra('');
       setObAllowances('');
       setOnboardStep(1);
-      setActiveTab('EMPLOYEES');
+      setActiveTab('MASTER');
       await loadHrData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Onboarding save failed.';
@@ -603,8 +613,8 @@ function HrModuleInner() {
             HR Operations, Corporate Payroll &amp; Site Muster Control
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            3-Step Staff Onboarding (IT Provisioning sync), Monthly Payroll, Salary
-            Advances, Site Transfers, Leaves aur Official Letters.
+            Employee Master &amp; Letters, 3-Step Staff Onboarding (IT sync), Corporate
+            Payroll, Salary Advances, Attendance &amp; Labour Muster Roll.
           </p>
         </div>
 
@@ -636,16 +646,15 @@ function HrModuleInner() {
         </div>
       )}
 
-      {/* Horizontal Tab Bar (Synced with Sidebar ?tab=...) */}
+      {/* Horizontal Tab Bar */}
       <div className="mb-6 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
         {[
-          { id: 'ONBOARDING', label: '3-Step Onboarding', icon: UserPlus },
-          { id: 'EMPLOYEES', label: 'Directory & Transfers', icon: Users },
+          { id: 'MASTER', label: 'Employee Master & Letters', icon: Users },
+          { id: 'ONBOARDING', label: 'Staff Onboarding & IT', icon: UserPlus },
           { id: 'PAYROLL', label: 'Corporate Payroll', icon: Wallet },
-          { id: 'ADVANCES', label: 'Salary Advances', icon: CreditCard },
+          { id: 'ADVANCE', label: 'Salary Advance Ledger', icon: CreditCard },
           { id: 'ATTENDANCE', label: 'Attendance & Leaves', icon: CalendarCheck },
-          { id: 'MUSTER_ROLL', label: 'Labour Muster Roll', icon: HardHat },
-          { id: 'DOCUMENTS', label: 'Letters & KYC Records', icon: FileText },
+          { id: 'MUSTER', label: 'Contractor Labour Muster', icon: HardHat },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -667,13 +676,126 @@ function HrModuleInner() {
         })}
       </div>
 
-      {/* TAB 1: 3-STEP STAFF ONBOARDING */}
+      {/* TAB 1: EMPLOYEE MASTER, TRANSFERS & LETTERS */}
+      {activeTab === 'MASTER' && (
+        <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-col justify-between gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center">
+            <h2 className="text-base font-extrabold text-slate-900">
+              Employee Master, Site Deployment &amp; Official Letters ({filteredEmployees.length})
+            </h2>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search name, code, site..."
+                className="rounded-lg border border-slate-300 py-1.5 pl-9 pr-3 text-sm outline-none focus:border-slate-900"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-slate-200 bg-slate-100 text-xs font-bold uppercase text-slate-700">
+                <tr>
+                  <th className="px-4 py-3">Emp Code &amp; Name</th>
+                  <th className="px-4 py-3">Department &amp; Role</th>
+                  <th className="px-4 py-3">Assigned Site</th>
+                  <th className="px-4 py-3 text-right">Monthly Gross</th>
+                  <th className="px-4 py-3">IT Status</th>
+                  <th className="px-4 py-3 text-right">Actions &amp; Letters</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filteredEmployees.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                      Abhi koi employee onboard nahi hua hai.{' '}
+                      <strong>Staff Onboarding &amp; IT</strong> tab se staff add karein.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredEmployees.map((emp) => (
+                    <tr key={emp.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-slate-900">{emp.full_name}</div>
+                        <div className="text-xs text-slate-500">
+                          {emp.emp_code} • {emp.email}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-800">
+                          {emp.department}
+                        </div>
+                        <div className="text-xs text-slate-500">{emp.designation}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">
+                          <Building2 className="h-3.5 w-3.5" />
+                          {emp.assigned_site}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-slate-900">
+                        {formatINR(emp.basic_salary + emp.hra + emp.allowances)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                          <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                          {emp.it_status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTransferEmp(emp);
+                            setNewSiteTarget(emp.assigned_site);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          <ArrowRightLeft className="h-3 w-3" />
+                          Transfer
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDocEmp(emp);
+                            setDocType('OFFER');
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          <Printer className="h-3 w-3" />
+                          Offer
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDocEmp(emp);
+                            setDocType('APPOINTMENT');
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white"
+                        >
+                          <Printer className="h-3 w-3" />
+                          Appt
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: 3-STEP STAFF ONBOARDING & IT */}
       {activeTab === 'ONBOARDING' && (
         <div className="mx-auto max-w-3xl rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="mb-6 flex items-center justify-between border-b border-slate-200 pb-4">
             <div>
               <h2 className="text-lg font-extrabold text-slate-900">
-                3-Step New Employee Onboarding
+                3-Step New Employee Onboarding &amp; IT Handover
               </h2>
               <p className="text-xs text-slate-500">
                 Step {onboardStep} of 3 — Personal KYC, Role/Site Assignment &amp; IT
@@ -951,97 +1073,6 @@ function HrModuleInner() {
         </div>
       )}
 
-      {/* TAB 2: DIRECTORY & SITE TRANSFERS */}
-      {activeTab === 'EMPLOYEES' && (
-        <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-col justify-between gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center">
-            <h2 className="text-base font-extrabold text-slate-900">
-              Active Staff Directory &amp; Site Deployment ({filteredEmployees.length})
-            </h2>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search name, code, site..."
-                className="rounded-lg border border-slate-300 py-1.5 pl-9 pr-3 text-sm outline-none focus:border-slate-900"
-              />
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-100 text-xs font-bold uppercase text-slate-700">
-                <tr>
-                  <th className="px-4 py-3">Emp Code &amp; Name</th>
-                  <th className="px-4 py-3">Department &amp; Role</th>
-                  <th className="px-4 py-3">Current Assigned Site</th>
-                  <th className="px-4 py-3 text-right">Monthly Gross</th>
-                  <th className="px-4 py-3">IT Status</th>
-                  <th className="px-4 py-3 text-right">Site Transfer</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {filteredEmployees.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
-                      Abhi koi employee onboard nahi hua hai.{' '}
-                      <strong>3-Step Onboarding</strong> tab se staff add karein.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredEmployees.map((emp) => (
-                    <tr key={emp.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-3">
-                        <div className="font-bold text-slate-900">{emp.full_name}</div>
-                        <div className="text-xs text-slate-500">
-                          {emp.emp_code} • {emp.email}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-800">
-                          {emp.department}
-                        </div>
-                        <div className="text-xs text-slate-500">{emp.designation}</div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">
-                          <Building2 className="h-3.5 w-3.5" />
-                          {emp.assigned_site}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right font-bold text-slate-900">
-                        {formatINR(emp.basic_salary + emp.hra + emp.allowances)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
-                          <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                          {emp.it_status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTransferEmp(emp);
-                            setNewSiteTarget(emp.assigned_site);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                        >
-                          <ArrowRightLeft className="h-3.5 w-3.5" />
-                          Transfer
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
       {/* TAB 3: CORPORATE PAYROLL */}
       {activeTab === 'PAYROLL' && (
         <div className="space-y-6">
@@ -1153,8 +1184,8 @@ function HrModuleInner() {
         </div>
       )}
 
-      {/* TAB 4: SALARY ADVANCES */}
-      {activeTab === 'ADVANCES' && (
+      {/* TAB 4: SALARY ADVANCE LEDGER */}
+      {activeTab === 'ADVANCE' && (
         <div className="space-y-6">
           <form
             onSubmit={handleRecordAdvance}
@@ -1321,7 +1352,7 @@ function HrModuleInner() {
       )}
 
       {/* TAB 6: CONTRACTOR LABOUR MUSTER ROLL */}
-      {activeTab === 'MUSTER_ROLL' && (
+      {activeTab === 'MUSTER' && (
         <div className="space-y-6">
           <form
             onSubmit={handleAddMuster}
@@ -1433,76 +1464,6 @@ function HrModuleInner() {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
-
-      {/* TAB 7: EMPLOYEE RECORDS & OFFICIAL LETTERS */}
-      {activeTab === 'DOCUMENTS' && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-200 px-5 py-3.5 text-sm font-extrabold text-slate-900">
-            Employee Master KYC (Aadhaar / PAN / Address) &amp; Official Letters
-          </div>
-          <table className="w-full border-collapse text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-100 text-xs font-bold uppercase text-slate-700">
-              <tr>
-                <th className="px-4 py-3">Employee</th>
-                <th className="px-4 py-3">KYC (Aadhaar / PAN)</th>
-                <th className="px-4 py-3">Address</th>
-                <th className="px-4 py-3 text-right">Printable Letters</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {employees.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
-                    Koi employee record nahi mila.
-                  </td>
-                </tr>
-              ) : (
-                employees.map((emp) => (
-                  <tr key={emp.id}>
-                    <td className="px-4 py-3">
-                      <div className="font-bold">{emp.full_name}</div>
-                      <div className="text-xs text-slate-500">
-                        {emp.emp_code} • {emp.designation}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      <div>Aadhaar: {emp.aadhaar_no || '-'}</div>
-                      <div>PAN: {emp.pan_no || '-'}</div>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      {emp.address || '-'}
-                    </td>
-                    <td className="px-4 py-3 text-right space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDocEmp(emp);
-                          setDocType('OFFER');
-                        }}
-                        className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs font-bold hover:bg-slate-100"
-                      >
-                        <Printer className="h-3.5 w-3.5" />
-                        Offer Letter
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDocEmp(emp);
-                          setDocType('APPOINTMENT');
-                        }}
-                        className="inline-flex items-center gap-1 rounded bg-slate-900 px-2.5 py-1 text-xs font-bold text-white"
-                      >
-                        <Printer className="h-3.5 w-3.5" />
-                        Appointment Letter
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
         </div>
       )}
 
