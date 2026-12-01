@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Building2,
+  Package,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { getClientErpRole } from '@/lib/erp-session';
@@ -20,6 +21,15 @@ interface ProjectOption {
   project_name?: string | null;
   site_name?: string | null;
   title?: string | null;
+}
+
+interface MaterialCatalogItem {
+  id: string;
+  name: string;
+  category: string;
+  unit: string;
+  hsn_code: string;
+  gst_rate: number;
 }
 
 interface MaterialRequestRow {
@@ -47,6 +57,39 @@ interface MaterialRequestRow {
 
 const MR_LOCAL_STORAGE_KEY = 'ue_material_requests_cache_v1';
 const PROJECTS_LOCAL_KEY = 'ue_projects_master_v1';
+
+const DEFAULT_MATERIALS_CATALOG: MaterialCatalogItem[] = [
+  { id: 'def-1', name: 'OPC 53 Grade Cement (50 Kg Bag)', category: 'Civil & Structural', unit: 'Bags', hsn_code: '2523', gst_rate: 28 },
+  { id: 'def-2', name: 'PPC Cement (50 Kg Bag)', category: 'Civil & Structural', unit: 'Bags', hsn_code: '2523', gst_rate: 28 },
+  { id: 'def-3', name: 'TMT Steel Bar Fe-550D — 8mm', category: 'Civil & Structural', unit: 'MT', hsn_code: '7214', gst_rate: 18 },
+  { id: 'def-4', name: 'TMT Steel Bar Fe-550D — 10mm', category: 'Civil & Structural', unit: 'MT', hsn_code: '7214', gst_rate: 18 },
+  { id: 'def-5', name: 'TMT Steel Bar Fe-550D — 12mm', category: 'Civil & Structural', unit: 'MT', hsn_code: '7214', gst_rate: 18 },
+  { id: 'def-6', name: 'TMT Steel Bar Fe-550D — 16mm', category: 'Civil & Structural', unit: 'MT', hsn_code: '7214', gst_rate: 18 },
+  { id: 'def-7', name: 'TMT Steel Bar Fe-550D — 20mm', category: 'Civil & Structural', unit: 'MT', hsn_code: '7214', gst_rate: 18 },
+  { id: 'def-8', name: 'TMT Steel Bar Fe-550D — 25mm', category: 'Civil & Structural', unit: 'MT', hsn_code: '7214', gst_rate: 18 },
+  { id: 'def-9', name: 'Annealed Binding Wire (18 Gauge)', category: 'Civil & Structural', unit: 'Kg', hsn_code: '7217', gst_rate: 18 },
+  { id: 'def-10', name: 'Coarse River Sand (Sone Balu)', category: 'Civil & Structural', unit: 'Cum', hsn_code: '2505', gst_rate: 5 },
+  { id: 'def-11', name: 'Fine Plaster Sand', category: 'Civil & Structural', unit: 'Cum', hsn_code: '2505', gst_rate: 5 },
+  { id: 'def-12', name: 'Crushed Stone Aggregate 20mm (Gitti)', category: 'Civil & Structural', unit: 'Cum', hsn_code: '2517', gst_rate: 5 },
+  { id: 'def-13', name: 'Crushed Stone Aggregate 10mm', category: 'Civil & Structural', unit: 'Cum', hsn_code: '2517', gst_rate: 5 },
+  { id: 'def-14', name: 'Red Clay Bricks (First Class)', category: 'Masonry & Blocks', unit: 'Nos', hsn_code: '6904', gst_rate: 5 },
+  { id: 'def-15', name: 'AAC Blocks (600x200x200mm)', category: 'Masonry & Blocks', unit: 'Cum', hsn_code: '6810', gst_rate: 18 },
+  { id: 'def-16', name: 'Fly Ash Bricks', category: 'Masonry & Blocks', unit: 'Nos', hsn_code: '6810', gst_rate: 5 },
+  { id: 'def-17', name: 'Block Joining Mortar (40 Kg Bag)', category: 'Masonry & Blocks', unit: 'Bags', hsn_code: '3824', gst_rate: 18 },
+  { id: 'def-18', name: 'Waterproofing Compound (Integral Liquid)', category: 'Chemicals & Waterproofing', unit: 'Ltr', hsn_code: '3824', gst_rate: 18 },
+  { id: 'def-19', name: 'SBR Latex Waterproofing Chemical', category: 'Chemicals & Waterproofing', unit: 'Ltr', hsn_code: '3824', gst_rate: 18 },
+  { id: 'def-20', name: 'Shuttering Plywood (12mm Marine Grade)', category: 'Formwork & Shuttering', unit: 'Nos', hsn_code: '4412', gst_rate: 18 },
+  { id: 'def-21', name: 'Shuttering Release Oil', category: 'Formwork & Shuttering', unit: 'Ltr', hsn_code: '2710', gst_rate: 18 },
+  { id: 'def-22', name: 'CPVC Pipe 1 Inch (SDR-11)', category: 'Plumbing & Sanitary', unit: 'Rmt', hsn_code: '3917', gst_rate: 18 },
+  { id: 'def-23', name: 'UPVC SWR Pipe 4 Inch (110mm)', category: 'Plumbing & Sanitary', unit: 'Rmt', hsn_code: '3917', gst_rate: 18 },
+  { id: 'def-24', name: 'FR PVC Insulated Copper Wire 1.5 sq.mm', category: 'Electrical & Conduit', unit: 'Nos', hsn_code: '8544', gst_rate: 18 },
+  { id: 'def-25', name: 'FR PVC Insulated Copper Wire 2.5 sq.mm', category: 'Electrical & Conduit', unit: 'Nos', hsn_code: '8544', gst_rate: 18 },
+  { id: 'def-26', name: 'Heavy Duty PVC Conduit Pipe 25mm', category: 'Electrical & Conduit', unit: 'Rmt', hsn_code: '3917', gst_rate: 18 },
+  { id: 'def-27', name: 'Vitrified Floor Tiles (600x600mm)', category: 'Finishing & Paint', unit: 'Sqft', hsn_code: '6907', gst_rate: 18 },
+  { id: 'def-28', name: 'White Cement Wall Putty (40 Kg Bag)', category: 'Finishing & Paint', unit: 'Bags', hsn_code: '3214', gst_rate: 18 },
+  { id: 'def-29', name: 'Interior Acrylic Emulsion Paint', category: 'Finishing & Paint', unit: 'Ltr', hsn_code: '3209', gst_rate: 18 },
+  { id: 'def-30', name: 'Exterior Weatherproof Emulsion Paint', category: 'Finishing & Paint', unit: 'Ltr', hsn_code: '3209', gst_rate: 18 },
+];
 
 function getProjectLabel(p?: ProjectOption | null): string {
   if (!p) return '';
@@ -140,11 +183,15 @@ function saveLocalProjects(rows: ProjectOption[]) {
 export default function MaterialRequestsPage() {
   const [role, setRole] = useState<ErpRole | null>(null);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [materialsList, setMaterialsList] = useState<MaterialCatalogItem[]>(
+    DEFAULT_MATERIALS_CATALOG
+  );
   const [mrs, setMrs] = useState<MaterialRequestRow[]>([]);
   const [selectedMrId, setSelectedMrId] = useState<string | number | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [savingQuickProj, setSavingQuickProj] = useState<boolean>(false);
+  const [savingQuickMat, setSavingQuickMat] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -152,12 +199,18 @@ export default function MaterialRequestsPage() {
   const [selectedProject, setSelectedProject] = useState<string>('');
   const [materialName, setMaterialName] = useState<string>('');
   const [quantity, setQuantity] = useState<string>('');
-  const [unit, setUnit] = useState<string>('MT');
+  const [unit, setUnit] = useState<string>('Bags');
   const [neededBy, setNeededBy] = useState<string>('');
   const [remarks, setRemarks] = useState<string>('');
 
   const [showQuickProjectBox, setShowQuickProjectBox] = useState<boolean>(false);
   const [quickProjectName, setQuickProjectName] = useState<string>('');
+
+  // Quick Add Material State
+  const [showQuickMatBox, setShowQuickMatBox] = useState<boolean>(false);
+  const [quickMatName, setQuickMatName] = useState<string>('');
+  const [quickMatUnit, setQuickMatUnit] = useState<string>('Nos');
+  const [quickMatGst, setQuickMatGst] = useState<number>(18);
 
   const generateMrNo = () => {
     const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, '');
@@ -187,6 +240,25 @@ export default function MaterialRequestsPage() {
     return map;
   }, [projects]);
 
+  // Group materials by category for clean dropdown optgroups
+  const groupedMaterials = useMemo(() => {
+    const groups = new Map<string, MaterialCatalogItem[]>();
+    for (const item of materialsList) {
+      const cat = item.category || 'Civil & Structural';
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat)!.push(item);
+    }
+    return Array.from(groups.entries());
+  }, [materialsList]);
+
+  const selectedMaterialMeta = useMemo(
+    () =>
+      materialsList.find(
+        (m) => m.name.trim().toLowerCase() === materialName.trim().toLowerCase()
+      ) || null,
+    [materialsList, materialName]
+  );
+
   const loadEmptyOrLiveData = useCallback(
     async (preferredSelectedId?: string | number | null) => {
       setLoading(true);
@@ -194,14 +266,14 @@ export default function MaterialRequestsPage() {
       const localProjects = readLocalProjects();
 
       try {
-        const { data: projData, error: projErr } = await supabase
-          .from('projects')
-          .select('*')
-          .order('id', { ascending: false });
+        const [projRes, matRes] = await Promise.all([
+          supabase.from('projects').select('*').order('id', { ascending: false }),
+          supabase.from('materials').select('*').order('name', { ascending: true }),
+        ]);
 
         const dbProjects: ProjectOption[] =
-          !projErr && Array.isArray(projData)
-            ? (projData as ProjectOption[]).filter(
+          !projRes.error && Array.isArray(projRes.data)
+            ? (projRes.data as ProjectOption[]).filter(
                 (p) => !getProjectLabel(p).toLowerCase().includes('godrej zen')
               )
             : [];
@@ -209,6 +281,39 @@ export default function MaterialRequestsPage() {
         const loadedProjects = dbProjects.length > 0 ? dbProjects : localProjects;
         setProjects(loadedProjects);
         if (dbProjects.length > 0) saveLocalProjects(dbProjects);
+
+        // Merge DB materials with fallback catalog
+        if (!matRes.error && Array.isArray(matRes.data) && matRes.data.length > 0) {
+          const seen = new Set<string>();
+          const mergedCatalog: MaterialCatalogItem[] = [];
+
+          for (const raw of matRes.data as any[]) {
+            const name = String(raw.name || raw.material_name || '').trim();
+            if (!name) continue;
+            const key = name.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            mergedCatalog.push({
+              id: String(raw.id || key),
+              name,
+              category: String(raw.category || 'Civil & Structural'),
+              unit: String(raw.unit || 'Nos'),
+              hsn_code: String(raw.hsn_code || '3917'),
+              gst_rate: Number(raw.gst_rate ?? 18),
+            });
+          }
+
+          for (const def of DEFAULT_MATERIALS_CATALOG) {
+            const key = def.name.toLowerCase();
+            if (!seen.has(key)) {
+              seen.add(key);
+              mergedCatalog.push(def);
+            }
+          }
+          setMaterialsList(mergedCatalog);
+        } else {
+          setMaterialsList(DEFAULT_MATERIALS_CATALOG);
+        }
 
         const lookup = new Map<string, string>();
         for (const p of loadedProjects) {
@@ -281,6 +386,70 @@ export default function MaterialRequestsPage() {
     loadEmptyOrLiveData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleMaterialDropdownChange = (selectedVal: string) => {
+    if (selectedVal === '__ADD_MAT__') {
+      setShowQuickMatBox(true);
+      return;
+    }
+    setMaterialName(selectedVal);
+    const found = materialsList.find(
+      (m) => m.name.trim().toLowerCase() === selectedVal.trim().toLowerCase()
+    );
+    if (found?.unit) {
+      setUnit(found.unit);
+    }
+  };
+
+  const handleQuickAddMaterial = async () => {
+    const cleanName = quickMatName.trim();
+    if (!cleanName) return;
+
+    setSavingQuickMat(true);
+    setErrorMsg(null);
+
+    try {
+      const { data, error } = await supabase
+        .from('materials')
+        .insert([
+          {
+            name: cleanName,
+            category: 'Site Custom Items',
+            unit: quickMatUnit,
+            hsn_code: '3917',
+            gst_rate: quickMatGst,
+          },
+        ])
+        .select('*');
+
+      const newItem: MaterialCatalogItem = {
+        id:
+          Array.isArray(data) && data.length > 0 && data[0]?.id
+            ? String(data[0].id)
+            : `custom-${Date.now()}`,
+        name: cleanName,
+        category: 'Site Custom Items',
+        unit: quickMatUnit,
+        hsn_code: '3917',
+        gst_rate: quickMatGst,
+      };
+
+      if (error) {
+        // Still allow selecting locally even if DB insert hits RLS
+        setErrorMsg(`Material added to dropdown (DB warning: ${error.message})`);
+      } else {
+        setStatusMsg(`New material "${cleanName}" (${quickMatGst}% GST) added to Master.`);
+      }
+
+      setMaterialsList((prev) => [newItem, ...prev]);
+      setMaterialName(cleanName);
+      setUnit(quickMatUnit);
+      setQuickMatName('');
+      setShowQuickMatBox(false);
+    } finally {
+      setSavingQuickMat(false);
+    }
+  };
 
   const handleQuickAddProject = async () => {
     const cleanName = quickProjectName.trim();
@@ -416,7 +585,7 @@ export default function MaterialRequestsPage() {
 
     if (!cleanProject || !cleanMaterial || !Number.isFinite(qtyNum) || qtyNum <= 0) {
       setErrorMsg(
-        'Please select or add a Project/Site, Material Item, and Quantity greater than 0.'
+        'Please select a Project/Site, select a Material from the dropdown, and enter Quantity > 0.'
       );
       setSubmitting(false);
       return;
@@ -428,7 +597,6 @@ export default function MaterialRequestsPage() {
         ? Number(rawProjId)
         : null;
 
-    // Primary payload matching your exact Supabase table columns (mr_number, project_name, material_desc, quantity, unit, requested_by, status)
     const primaryPayload: Record<string, unknown> = {
       mr_number: mrNo,
       project_name: cleanProject,
@@ -445,7 +613,6 @@ export default function MaterialRequestsPage() {
         .insert([primaryPayload])
         .select('*');
 
-      // Fallback if table uses material_name / mr_no instead
       if (error) {
         const altPayload: Record<string, unknown> = {
           mr_no: mrNo,
@@ -705,17 +872,91 @@ export default function MaterialRequestsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
-                Material Item *
-              </label>
-              <input
-                type="text"
-                required
-                value={materialName}
-                onChange={(e) => setMaterialName(e.target.value)}
-                placeholder="e.g. OPC 43 Grade Cement / Fe-550D TMT"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
-              />
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-bold uppercase text-stone-700">
+                  Material Item (Select from Master) *
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowQuickMatBox((prev) => !prev)}
+                  className="text-[11px] font-extrabold text-amber-700 hover:underline cursor-pointer"
+                >
+                  {showQuickMatBox ? 'Cancel' : '+ Quick Add Material'}
+                </button>
+              </div>
+
+              {showQuickMatBox ? (
+                <div className="space-y-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300">
+                  <input
+                    type="text"
+                    value={quickMatName}
+                    onChange={(e) => setQuickMatName(e.target.value)}
+                    placeholder="Material name (e.g. River Sand)"
+                    className="w-full px-3 py-2 rounded-lg bg-white border border-stone-300 text-xs font-semibold text-stone-900"
+                  />
+                  <div className="flex gap-2">
+                    <select
+                      value={quickMatUnit}
+                      onChange={(e) => setQuickMatUnit(e.target.value)}
+                      className="px-2 py-1.5 rounded-lg bg-white border border-stone-300 text-xs font-bold"
+                    >
+                      <option value="Bags">Bags</option>
+                      <option value="MT">MT</option>
+                      <option value="Cum">Cum</option>
+                      <option value="Sqft">Sqft</option>
+                      <option value="Rmt">Rmt</option>
+                      <option value="Nos">Nos</option>
+                      <option value="Kg">Kg</option>
+                      <option value="Ltr">Ltr</option>
+                    </select>
+                    <select
+                      value={quickMatGst}
+                      onChange={(e) => setQuickMatGst(Number(e.target.value))}
+                      className="px-2 py-1.5 rounded-lg bg-white border border-stone-300 text-xs font-bold"
+                    >
+                      <option value={5}>5% GST</option>
+                      <option value={12}>12% GST</option>
+                      <option value={18}>18% GST</option>
+                      <option value={28}>28% GST</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={savingQuickMat}
+                      onClick={handleQuickAddMaterial}
+                      className="flex-1 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      {savingQuickMat ? '...' : 'Save & Select'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <select
+                    required
+                    value={materialName}
+                    onChange={(e) => handleMaterialDropdownChange(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900 focus:outline-none focus:border-amber-600"
+                  >
+                    <option value="">-- Select Material from Catalog ({materialsList.length}) --</option>
+                    {groupedMaterials.map(([category, items]) => (
+                      <optgroup key={category} label={category}>
+                        {items.map((mat) => (
+                          <option key={mat.id} value={mat.name}>
+                            {mat.name} ({mat.unit} • {mat.gst_rate}% GST)
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                    <option value="__ADD_MAT__">+ Add New Material to Master...</option>
+                  </select>
+                  {selectedMaterialMeta && (
+                    <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800">
+                      <Package className="w-3 h-3" />
+                      UOM: {selectedMaterialMeta.unit} • HSN {selectedMaterialMeta.hsn_code} • Auto PO GST: {selectedMaterialMeta.gst_rate}%
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           </div>
 
@@ -738,19 +979,21 @@ export default function MaterialRequestsPage() {
 
             <div>
               <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
-                Unit (UOM)
+                Unit (Auto from Material)
               </label>
               <select
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900 focus:outline-none focus:border-amber-600"
               >
-                <option value="MT">MT</option>
                 <option value="Bags">Bags</option>
+                <option value="MT">MT</option>
                 <option value="Cum">Cum</option>
                 <option value="Sqft">Sqft</option>
+                <option value="Rmt">Rmt</option>
                 <option value="Nos">Nos</option>
-                <option value="Ltrs">Ltrs</option>
+                <option value="Kg">Kg</option>
+                <option value="Ltr">Ltr</option>
               </select>
             </div>
 
