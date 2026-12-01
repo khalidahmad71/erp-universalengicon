@@ -38,7 +38,10 @@ interface POLineItem {
   unit: string;
   quantity: number;
   unit_rate: number;
+  gst_rate: number;
   amount: number;
+  gst_amount: number;
+  total_with_gst: number;
 }
 
 interface PurchaseOrderRecord {
@@ -78,6 +81,14 @@ interface MasterOption {
   address?: string;
 }
 
+interface MaterialMasterOption {
+  id: string;
+  name: string;
+  hsn_code: string;
+  gst_rate: number;
+  unit: string;
+}
+
 const ROLE_RANK: Record<ErpRole, number> = {
   SITE_ENGINEER: 0,
   STORE_MANAGER: 1,
@@ -99,6 +110,100 @@ const ROLE_LABELS: Record<ErpRole, string> = {
 };
 
 const UNITS = ['Bags', 'MT', 'Cum', 'Sqft', 'Rmt', 'Nos', 'Kg', 'Ltr', 'Set', 'Lot'];
+const GST_SLABS = [0, 5, 12, 18, 28];
+
+/**
+ * Material ke naam ya master list se automatic HSN code aur GST % detect karta hai
+ */
+function detectMaterialTax(
+  materialName: string,
+  catalog: MaterialMasterOption[]
+): { hsn_code: string; gst_rate: number; unit?: string } {
+  const clean = materialName.trim().toLowerCase();
+  if (!clean) return { hsn_code: '', gst_rate: 18 };
+
+  const exactMatch = catalog.find((m) => m.name.trim().toLowerCase() === clean);
+  if (exactMatch) {
+    return {
+      hsn_code: exactMatch.hsn_code || '3917',
+      gst_rate: Number(exactMatch.gst_rate ?? 18),
+      unit: exactMatch.unit,
+    };
+  }
+
+  const partialMatch = catalog.find(
+    (m) =>
+      clean.includes(m.name.trim().toLowerCase()) ||
+      m.name.trim().toLowerCase().includes(clean)
+  );
+  if (partialMatch && clean.length >= 3) {
+    return {
+      hsn_code: partialMatch.hsn_code || '3917',
+      gst_rate: Number(partialMatch.gst_rate ?? 18),
+      unit: partialMatch.unit,
+    };
+  }
+
+  // Standard Indian Construction GST Rules fallback
+  if (clean.includes('cement') || clean.includes('opc') || clean.includes('ppc')) {
+    return { hsn_code: '2523', gst_rate: 28, unit: 'Bags' };
+  }
+  if (clean.includes('sand') || clean.includes('balu')) {
+    return { hsn_code: '2505', gst_rate: 5, unit: 'Cum' };
+  }
+  if (
+    clean.includes('aggregate') ||
+    clean.includes('stone') ||
+    clean.includes('gitti') ||
+    clean.includes('chips')
+  ) {
+    return { hsn_code: '2517', gst_rate: 5, unit: 'Cum' };
+  }
+  if (clean.includes('brick') || clean.includes('fly ash')) {
+    return { hsn_code: '6904', gst_rate: 5, unit: 'Nos' };
+  }
+  if (
+    clean.includes('steel') ||
+    clean.includes('tmt') ||
+    clean.includes('rebar') ||
+    clean.includes('saria') ||
+    clean.includes('binding wire')
+  ) {
+    return { hsn_code: '7214', gst_rate: 18, unit: 'MT' };
+  }
+  if (clean.includes('pipe') || clean.includes('cpvc') || clean.includes('upvc')) {
+    return { hsn_code: '3917', gst_rate: 18, unit: 'Rmt' };
+  }
+  if (clean.includes('cable') || clean.includes('wire') || clean.includes('switch')) {
+    return { hsn_code: '8544', gst_rate: 18, unit: 'Nos' };
+  }
+  if (clean.includes('paint') || clean.includes('primer') || clean.includes('putty')) {
+    return { hsn_code: '3209', gst_rate: 18, unit: 'Ltr' };
+  }
+  if (clean.includes('tile') || clean.includes('granite') || clean.includes('marble')) {
+    return { hsn_code: '6907', gst_rate: 18, unit: 'Sqft' };
+  }
+  if (clean.includes('bitumen') || clean.includes('tar')) {
+    return { hsn_code: '2713', gst_rate: 18, unit: 'MT' };
+  }
+
+  return { hsn_code: '3917', gst_rate: 18 };
+}
+
+function recalcItem(item: POLineItem): POLineItem {
+  const qty = Number(item.quantity) || 0;
+  const rate = Number(item.unit_rate) || 0;
+  const gstRate = Number(item.gst_rate) || 0;
+  const baseAmount = Number((qty * rate).toFixed(2));
+  const gstAmt = Number(((baseAmount * gstRate) / 100).toFixed(2));
+  const totalWithGst = Number((baseAmount + gstAmt).toFixed(2));
+  return {
+    ...item,
+    amount: baseAmount,
+    gst_amount: gstAmt,
+    total_with_gst: totalWithGst,
+  };
+}
 
 function evaluateApprovalPolicy(grandTotal: number): {
   tier: string;
@@ -130,7 +235,11 @@ function canRoleApprovePO(currentRole: ErpRole, grandTotal: number): {
   allowed: boolean;
   reason: string;
 } {
-  if (currentRole === 'SITE_ENGINEER' || currentRole === 'STORE_MANAGER' || currentRole === 'ACCOUNTANT') {
+  if (
+    currentRole === 'SITE_ENGINEER' ||
+    currentRole === 'STORE_MANAGER' ||
+    currentRole === 'ACCOUNTANT'
+  ) {
     return {
       allowed: false,
       reason: `Role ${currentRole} ko PO approve karne ki authority nahi hai.`,
@@ -152,19 +261,22 @@ function canRoleApprovePO(currentRole: ErpRole, grandTotal: number): {
 }
 
 function canRoleCreatePO(currentRole: ErpRole): boolean {
-  return ['MD', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'PURCHASE_OFFICER'].includes(currentRole);
+  return ['MD', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'PURCHASE_OFFICER'].includes(
+    currentRole
+  );
 }
 
 export default function PurchaseOrderApprovalPage() {
   const [orders, setOrders] = useState<PurchaseOrderRecord[]>([]);
   const [projects, setProjects] = useState<MasterOption[]>([]);
   const [vendors, setVendors] = useState<MasterOption[]>([]);
+  const [materialsMaster, setMaterialsMaster] = useState<MaterialMasterOption[]>([]);
   const [approvedMRs, setApprovedMRs] = useState<any[]>([]);
 
   const [currentRole, setCurrentRole] = useState<ErpRole>('MD');
-  const [activeTab, setActiveTab] = useState<'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'ALL'>(
-    'PENDING_APPROVAL'
-  );
+  const [activeTab, setActiveTab] = useState<
+    'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'ALL'
+  >('PENDING_APPROVAL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -185,7 +297,6 @@ export default function PurchaseOrderApprovalPage() {
     delivery_address: 'Site Store - Patna, Bihar',
     payment_terms: '30 Days after GRN & QC Verification',
     gst_type: 'CGST_SGST' as 'CGST_SGST' | 'IGST',
-    gst_rate: 18,
   });
 
   const [lineItems, setLineItems] = useState<POLineItem[]>([
@@ -196,7 +307,10 @@ export default function PurchaseOrderApprovalPage() {
       unit: 'Bags',
       quantity: 1,
       unit_rate: 0,
+      gst_rate: 18,
       amount: 0,
+      gst_amount: 0,
+      total_with_gst: 0,
     },
   ]);
 
@@ -212,7 +326,9 @@ export default function PurchaseOrderApprovalPage() {
   useEffect(() => {
     try {
       const savedRole =
-        typeof window !== 'undefined' ? (localStorage.getItem('erp_role') as ErpRole | null) : null;
+        typeof window !== 'undefined'
+          ? (localStorage.getItem('erp_role') as ErpRole | null)
+          : null;
       if (savedRole && ROLE_LABELS[savedRole]) {
         setCurrentRole(savedRole);
       }
@@ -225,36 +341,63 @@ export default function PurchaseOrderApprovalPage() {
     setLoading(true);
     setErrorMsg(null);
 
-    const [poRes, projRes, vendRes, mrRes] = await Promise.all([
+    const [poRes, projRes, vendRes, mrRes, matRes] = await Promise.all([
       supabase.from('purchase_orders').select('*').order('created_at', { ascending: false }),
       supabase.from('projects').select('id, name').order('name', { ascending: true }),
       supabase.from('vendors').select('*').order('name', { ascending: true }),
       supabase.from('material_requests').select('*').order('created_at', { ascending: false }),
+      supabase.from('materials').select('*').order('name', { ascending: true }),
     ]);
 
     if (poRes.error) {
       setErrorMsg(`Purchase Orders load error: ${poRes.error.message}`);
     } else {
-      const normalized = ((poRes.data as any[]) || []).map((row) => ({
-        ...row,
-        po_number: String(row.po_number || ''),
-        project_name: String(row.project_name || ''),
-        vendor_name: String(row.vendor_name || ''),
-        vendor_gstin: String(row.vendor_gstin || ''),
-        vendor_address: String(row.vendor_address || ''),
-        delivery_address: String(row.delivery_address || 'Site Store - Patna, Bihar'),
-        payment_terms: String(row.payment_terms || '30 Days after GRN & QC Verification'),
-        gst_type: (row.gst_type === 'IGST' ? 'IGST' : 'CGST_SGST') as 'CGST_SGST' | 'IGST',
-        gst_rate: Number(row.gst_rate ?? 18),
-        subtotal: Number(row.subtotal ?? 0),
-        gst_amount: Number(row.gst_amount ?? 0),
-        grand_total: Number(row.grand_total ?? 0),
-        items: Array.isArray(row.items) ? row.items : [],
-        required_approver_role: String(
-          row.required_approver_role || evaluateApprovalPolicy(Number(row.grand_total ?? 0)).requiredRole
-        ),
-        status: (row.status || 'PENDING_APPROVAL') as 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED',
-      }));
+      const normalized = ((poRes.data as any[]) || []).map((row) => {
+        const fallbackRate = Number(row.gst_rate ?? 18);
+        const rawItems = Array.isArray(row.items) ? row.items : [];
+        const hydratedItems: POLineItem[] = rawItems.map((it: any) => {
+          const itemRate = Number(it.gst_rate ?? fallbackRate);
+          const base = Number(it.amount ?? Number(it.quantity || 0) * Number(it.unit_rate || 0));
+          const gstAmt = Number(it.gst_amount ?? ((base * itemRate) / 100).toFixed(2));
+          return {
+            id: String(it.id || crypto.randomUUID()),
+            material_name: String(it.material_name || ''),
+            hsn_code: String(it.hsn_code || ''),
+            unit: String(it.unit || 'Nos'),
+            quantity: Number(it.quantity || 0),
+            unit_rate: Number(it.unit_rate || 0),
+            gst_rate: itemRate,
+            amount: base,
+            gst_amount: gstAmt,
+            total_with_gst: Number(it.total_with_gst ?? (base + gstAmt).toFixed(2)),
+          };
+        });
+
+        return {
+          ...row,
+          po_number: String(row.po_number || ''),
+          project_name: String(row.project_name || ''),
+          vendor_name: String(row.vendor_name || ''),
+          vendor_gstin: String(row.vendor_gstin || ''),
+          vendor_address: String(row.vendor_address || ''),
+          delivery_address: String(row.delivery_address || 'Site Store - Patna, Bihar'),
+          payment_terms: String(row.payment_terms || '30 Days after GRN & QC Verification'),
+          gst_type: (row.gst_type === 'IGST' ? 'IGST' : 'CGST_SGST') as 'CGST_SGST' | 'IGST',
+          gst_rate: fallbackRate,
+          subtotal: Number(row.subtotal ?? 0),
+          gst_amount: Number(row.gst_amount ?? 0),
+          grand_total: Number(row.grand_total ?? 0),
+          items: hydratedItems,
+          required_approver_role: String(
+            row.required_approver_role ||
+              evaluateApprovalPolicy(Number(row.grand_total ?? 0)).requiredRole
+          ),
+          status: (row.status || 'PENDING_APPROVAL') as
+            | 'PENDING_APPROVAL'
+            | 'APPROVED'
+            | 'REJECTED',
+        };
+      });
       setOrders(normalized);
     }
 
@@ -280,6 +423,22 @@ export default function PurchaseOrderApprovalPage() {
 
     if (!mrRes.error && mrRes.data) {
       setApprovedMRs(mrRes.data);
+    }
+
+    if (!matRes.error && matRes.data) {
+      setMaterialsMaster(
+        matRes.data.map((m: any) => {
+          const nameStr = String(m.name || m.material_name || '');
+          const detected = detectMaterialTax(nameStr, []);
+          return {
+            id: String(m.id),
+            name: nameStr,
+            hsn_code: String(m.hsn_code || detected.hsn_code),
+            gst_rate: Number(m.gst_rate ?? detected.gst_rate),
+            unit: String(m.unit || detected.unit || 'Nos'),
+          };
+        })
+      );
     }
 
     setLoading(false);
@@ -314,7 +473,6 @@ export default function PurchaseOrderApprovalPage() {
       delivery_address: 'Site Store - Patna, Bihar',
       payment_terms: '30 Days after GRN & QC Verification',
       gst_type: 'CGST_SGST',
-      gst_rate: 18,
     });
     setLineItems([
       {
@@ -324,7 +482,10 @@ export default function PurchaseOrderApprovalPage() {
         unit: 'Bags',
         quantity: 1,
         unit_rate: 0,
+        gst_rate: 18,
         amount: 0,
+        gst_amount: 0,
+        total_with_gst: 0,
       },
     ]);
     setShowCreateModal(true);
@@ -333,12 +494,17 @@ export default function PurchaseOrderApprovalPage() {
   const handleVendorSelect = (vendorId: string) => {
     const found = vendors.find((v) => v.id === vendorId);
     if (found) {
+      const cleanGstin = (found.gstin || '').trim().toUpperCase();
+      // Bihar state code is '10' -> CGST+SGST; other state codes -> IGST
+      const autoGstType =
+        cleanGstin.length >= 2 && !cleanGstin.startsWith('10') ? 'IGST' : 'CGST_SGST';
       setPoForm((prev) => ({
         ...prev,
         vendor_id: found.id,
         vendor_name: found.name,
-        vendor_gstin: found.gstin || '',
+        vendor_gstin: cleanGstin,
         vendor_address: found.address || '',
+        gst_type: autoGstType,
       }));
     } else {
       setPoForm((prev) => ({ ...prev, vendor_id: '', vendor_name: '' }));
@@ -371,29 +537,47 @@ export default function PurchaseOrderApprovalPage() {
       project_name: String(mr.project_name || prev.project_name),
     }));
     if (mr.material_name) {
-      setLineItems([
-        {
-          id: crypto.randomUUID(),
-          material_name: String(mr.material_name),
-          hsn_code: '',
-          unit: String(mr.unit || 'Nos'),
-          quantity: Number(mr.quantity || 1),
-          unit_rate: 0,
-          amount: 0,
-        },
-      ]);
+      const matName = String(mr.material_name);
+      const taxInfo = detectMaterialTax(matName, materialsMaster);
+      const item = recalcItem({
+        id: crypto.randomUUID(),
+        material_name: matName,
+        hsn_code: taxInfo.hsn_code,
+        unit: String(mr.unit || taxInfo.unit || 'Nos'),
+        quantity: Number(mr.quantity || 1),
+        unit_rate: 0,
+        gst_rate: taxInfo.gst_rate,
+        amount: 0,
+        gst_amount: 0,
+        total_with_gst: 0,
+      });
+      setLineItems([item]);
     }
+  };
+
+  const handleMaterialNameChange = (id: string, newName: string) => {
+    const taxInfo = detectMaterialTax(newName, materialsMaster);
+    setLineItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const updated: POLineItem = {
+          ...item,
+          material_name: newName,
+          hsn_code: taxInfo.hsn_code || item.hsn_code,
+          gst_rate: taxInfo.gst_rate,
+          unit: taxInfo.unit || item.unit,
+        };
+        return recalcItem(updated);
+      })
+    );
   };
 
   const updateLineItem = (id: string, field: keyof POLineItem, value: string | number) => {
     setLineItems((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
-        const updated = { ...item, [field]: value };
-        const qty = Number(updated.quantity) || 0;
-        const rate = Number(updated.unit_rate) || 0;
-        updated.amount = Number((qty * rate).toFixed(2));
-        return updated;
+        const updated = { ...item, [field]: value } as POLineItem;
+        return recalcItem(updated);
       })
     );
   };
@@ -408,7 +592,10 @@ export default function PurchaseOrderApprovalPage() {
         unit: 'Nos',
         quantity: 1,
         unit_rate: 0,
+        gst_rate: 18,
         amount: 0,
+        gst_amount: 0,
+        total_with_gst: 0,
       },
     ]);
   };
@@ -418,13 +605,35 @@ export default function PurchaseOrderApprovalPage() {
     setLineItems((prev) => prev.filter((item) => item.id !== id));
   };
 
+  // Automatic item-wise GST aggregation across all PO line items
   const totals = useMemo(() => {
-    const subtotal = lineItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-    const gstAmount = Number(((subtotal * Number(poForm.gst_rate)) / 100).toFixed(2));
+    const subtotal = Number(
+      lineItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0).toFixed(2)
+    );
+    const gstAmount = Number(
+      lineItems.reduce((sum, item) => sum + (Number(item.gst_amount) || 0), 0).toFixed(2)
+    );
+    const cgstAmount =
+      poForm.gst_type === 'CGST_SGST' ? Number((gstAmount / 2).toFixed(2)) : 0;
+    const sgstAmount =
+      poForm.gst_type === 'CGST_SGST' ? Number((gstAmount - cgstAmount).toFixed(2)) : 0;
+    const igstAmount = poForm.gst_type === 'IGST' ? gstAmount : 0;
     const grandTotal = Number((subtotal + gstAmount).toFixed(2));
+    const effectiveRate =
+      subtotal > 0 ? Number(((gstAmount / subtotal) * 100).toFixed(2)) : 0;
     const policy = evaluateApprovalPolicy(grandTotal);
-    return { subtotal, gstAmount, grandTotal, policy };
-  }, [lineItems, poForm.gst_rate]);
+
+    return {
+      subtotal,
+      gstAmount,
+      cgstAmount,
+      sgstAmount,
+      igstAmount,
+      grandTotal,
+      effectiveRate,
+      policy,
+    };
+  }, [lineItems, poForm.gst_type]);
 
   const handleCreatePO = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -461,7 +670,7 @@ export default function PurchaseOrderApprovalPage() {
         delivery_address: poForm.delivery_address.trim(),
         payment_terms: poForm.payment_terms.trim(),
         gst_type: poForm.gst_type,
-        gst_rate: Number(poForm.gst_rate),
+        gst_rate: totals.effectiveRate,
         subtotal: totals.subtotal,
         gst_amount: totals.gstAmount,
         grand_total: totals.grandTotal,
@@ -485,13 +694,15 @@ export default function PurchaseOrderApprovalPage() {
         details: {
           vendor_name: poForm.vendor_name.trim(),
           project_name: poForm.project_name.trim(),
+          subtotal: totals.subtotal,
+          gst_amount: totals.gstAmount,
           grand_total: totals.grandTotal,
           required_approver_role: totals.policy.requiredRole,
         },
       });
       setShowCreateModal(false);
       showToast(
-        `${cleanPONumber} create ho gaya aur ${totals.policy.requiredRole} approval queue mein chala gaya.`
+        `${cleanPONumber} (Total ₹${totals.grandTotal.toLocaleString('en-IN')} incl. ₹${totals.gstAmount.toLocaleString('en-IN')} GST) create ho gaya.`
       );
       fetchAllData();
     }
@@ -636,7 +847,7 @@ export default function PurchaseOrderApprovalPage() {
               Purchase Orders &amp; Tiered Approval Center
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Officer (≤₹20k) → Manager (₹20k–₹5L) → VP Procurement (&gt;₹5L)
+              UNIVERSAL ENGICON PVT LTD • Material-Wise Auto GST + Officer (≤₹20k) → Manager (₹20k–₹5L) → VP (&gt;₹5L)
             </p>
           </div>
         </div>
@@ -728,11 +939,11 @@ export default function PurchaseOrderApprovalPage() {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-indigo-200 shadow-sm">
-          <p className="text-xs font-bold uppercase text-indigo-700">Approval Thresholds</p>
+          <p className="text-xs font-bold uppercase text-indigo-700">Auto GST Slabs</p>
           <div className="text-xs text-slate-700 mt-1.5 space-y-0.5 font-medium">
-            <div>≤ ₹20k: Purchase Officer</div>
-            <div>₹20k–₹5L: Purchase Manager</div>
-            <div>&gt; ₹5L: VP Procurement / MD</div>
+            <div>Cement: 28% • Steel/Pipes: 18%</div>
+            <div>Sand/Bricks/Agg: 5%</div>
+            <div>Auto CGST+SGST / IGST Split</div>
           </div>
         </div>
       </div>
@@ -820,7 +1031,8 @@ export default function PurchaseOrderApprovalPage() {
                           ₹{po.grand_total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          Base ₹{po.subtotal.toLocaleString('en-IN')} + {po.gst_rate}% GST
+                          Base ₹{po.subtotal.toLocaleString('en-IN')} + GST ₹
+                          {po.gst_amount.toLocaleString('en-IN')}
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
@@ -882,17 +1094,17 @@ export default function PurchaseOrderApprovalPage() {
         </div>
       </div>
 
-      {/* CREATE NEW PO MODAL */}
+      {/* CREATE NEW PO MODAL (WITH ITEM-LEVEL AUTO GST) */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between p-5 border-b border-slate-200 bg-slate-50">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
                   Issue New Purchase Order — UNIVERSAL ENGICON PVT LTD
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Automated GST Calculation &amp; Policy-Based Approver Routing
+                  Material-Wise Automatic GST &amp; HSN Detection + Tiered Approval Routing
                 </p>
               </div>
               <button
@@ -1016,56 +1228,57 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Vendor GSTIN
+                    Vendor GSTIN (Auto-detects CGST+SGST vs IGST)
                   </label>
                   <input
                     type="text"
                     value={poForm.vendor_gstin}
-                    onChange={(e) => setPoForm({ ...poForm, vendor_gstin: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value.toUpperCase();
+                      const autoType =
+                        val.length >= 2 && !val.startsWith('10') ? 'IGST' : 'CGST_SGST';
+                      setPoForm({ ...poForm, vendor_gstin: val, gst_type: autoType });
+                    }}
                     placeholder="10AAAAA0000A1Z5"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    GST Mode
+                    GST Supply Mode
                   </label>
                   <select
                     value={poForm.gst_type}
                     onChange={(e) =>
-                      setPoForm({ ...poForm, gst_type: e.target.value as 'CGST_SGST' | 'IGST' })
+                      setPoForm({
+                        ...poForm,
+                        gst_type: e.target.value as 'CGST_SGST' | 'IGST',
+                      })
                     }
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   >
-                    <option value="CGST_SGST">Intra-State (CGST + SGST)</option>
-                    <option value="IGST">Inter-State (IGST)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    GST Slab (%)
-                  </label>
-                  <select
-                    value={poForm.gst_rate}
-                    onChange={(e) => setPoForm({ ...poForm, gst_rate: Number(e.target.value) })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value={0}>0% (Exempt)</option>
-                    <option value={5}>5% GST</option>
-                    <option value={12}>12% GST</option>
-                    <option value={18}>18% GST</option>
-                    <option value={28}>28% GST</option>
+                    <option value="CGST_SGST">Intra-State Bihar (CGST + SGST)</option>
+                    <option value="IGST">Inter-State Supply (IGST)</option>
                   </select>
                 </div>
               </div>
 
+              {/* Datalist for Materials Master auto-complete */}
+              <datalist id="erp-materials-list">
+                {materialsMaster.map((m) => (
+                  <option key={m.id} value={m.name}>
+                    HSN {m.hsn_code} • GST {m.gst_rate}%
+                  </option>
+                ))}
+              </datalist>
+
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <div className="bg-slate-100 px-4 py-2.5 flex items-center justify-between border-b border-slate-200">
                   <span className="text-xs font-bold uppercase text-slate-700">
-                    Material / BOQ Line Items
+                    Material Line Items (Auto HSN &amp; Material-Wise GST %)
                   </span>
                   <button
                     type="button"
@@ -1075,15 +1288,28 @@ export default function PurchaseOrderApprovalPage() {
                     <Plus className="w-3.5 h-3.5" /> Add Item Row
                   </button>
                 </div>
+
+                {/* Column Header Labels */}
+                <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-3 pt-2.5 text-[10px] font-bold uppercase text-slate-500">
+                  <div className="col-span-4">Material Description</div>
+                  <div className="col-span-1">HSN</div>
+                  <div className="col-span-1">Unit</div>
+                  <div className="col-span-1 text-right">Qty</div>
+                  <div className="col-span-2 text-right">Rate (₹)</div>
+                  <div className="col-span-1 text-center">GST %</div>
+                  <div className="col-span-2 text-right">Total (Incl. GST)</div>
+                </div>
+
                 <div className="p-3 space-y-2.5">
                   {lineItems.map((item) => (
                     <div key={item.id} className="grid grid-cols-12 gap-2 items-center">
                       <input
                         required
+                        list="erp-materials-list"
                         type="text"
-                        placeholder="Material description (e.g. OPC 53 Grade Cement)"
+                        placeholder="Type Cement, TMT Steel, Sand..."
                         value={item.material_name}
-                        onChange={(e) => updateLineItem(item.id, 'material_name', e.target.value)}
+                        onChange={(e) => handleMaterialNameChange(item.id, e.target.value)}
                         className="col-span-12 sm:col-span-4 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
                       />
                       <input
@@ -1091,7 +1317,7 @@ export default function PurchaseOrderApprovalPage() {
                         placeholder="HSN"
                         value={item.hsn_code}
                         onChange={(e) => updateLineItem(item.id, 'hsn_code', e.target.value)}
-                        className="col-span-3 sm:col-span-2 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
+                        className="col-span-3 sm:col-span-1 px-2 py-1.5 text-xs border border-slate-300 rounded-lg font-mono"
                       />
                       <select
                         value={item.unit}
@@ -1114,7 +1340,7 @@ export default function PurchaseOrderApprovalPage() {
                         onChange={(e) =>
                           updateLineItem(item.id, 'quantity', Number(e.target.value))
                         }
-                        className="col-span-3 sm:col-span-2 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg text-right"
+                        className="col-span-3 sm:col-span-1 px-2 py-1.5 text-xs border border-slate-300 rounded-lg text-right"
                       />
                       <input
                         required
@@ -1126,9 +1352,30 @@ export default function PurchaseOrderApprovalPage() {
                         onChange={(e) =>
                           updateLineItem(item.id, 'unit_rate', Number(e.target.value))
                         }
-                        className="col-span-3 sm:col-span-2 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg text-right"
+                        className="col-span-3 sm:col-span-2 px-2 py-1.5 text-xs border border-slate-300 rounded-lg text-right"
                       />
-                      <div className="col-span-12 sm:col-span-1 flex items-center justify-end gap-1">
+                      <select
+                        value={item.gst_rate}
+                        onChange={(e) =>
+                          updateLineItem(item.id, 'gst_rate', Number(e.target.value))
+                        }
+                        className="col-span-5 sm:col-span-1 px-1 py-1.5 text-xs font-bold text-indigo-800 border border-indigo-200 rounded-lg bg-indigo-50"
+                      >
+                        {GST_SLABS.map((slab) => (
+                          <option key={slab} value={slab}>
+                            {slab}%
+                          </option>
+                        ))}
+                      </select>
+                      <div className="col-span-7 sm:col-span-2 flex items-center justify-end gap-1.5">
+                        <div className="text-right">
+                          <div className="text-xs font-bold text-slate-900">
+                            ₹{item.total_with_gst.toLocaleString('en-IN')}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            +₹{item.gst_amount.toLocaleString('en-IN')} GST
+                          </div>
+                        </div>
                         <button
                           type="button"
                           onClick={() => removeLineItem(item.id)}
@@ -1144,16 +1391,28 @@ export default function PurchaseOrderApprovalPage() {
 
                 <div className="bg-slate-50 p-4 border-t border-slate-200 flex flex-col items-end text-xs space-y-1">
                   <div>
-                    Subtotal: <strong>₹{totals.subtotal.toLocaleString('en-IN')}</strong>
+                    Taxable Base Value:{' '}
+                    <strong>₹{totals.subtotal.toLocaleString('en-IN')}</strong>
                   </div>
-                  <div>
-                    {poForm.gst_type === 'CGST_SGST'
-                      ? `CGST (${poForm.gst_rate / 2}%) + SGST (${poForm.gst_rate / 2}%)`
-                      : `IGST (${poForm.gst_rate}%)`}
-                    : <strong>₹{totals.gstAmount.toLocaleString('en-IN')}</strong>
-                  </div>
-                  <div className="text-base font-bold text-indigo-800 pt-1">
-                    Grand Total: ₹{totals.grandTotal.toLocaleString('en-IN')}
+                  {poForm.gst_type === 'CGST_SGST' ? (
+                    <>
+                      <div>
+                        CGST (Auto Item-Wise):{' '}
+                        <strong>₹{totals.cgstAmount.toLocaleString('en-IN')}</strong>
+                      </div>
+                      <div>
+                        SGST (Auto Item-Wise):{' '}
+                        <strong>₹{totals.sgstAmount.toLocaleString('en-IN')}</strong>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      IGST (Auto Item-Wise):{' '}
+                      <strong>₹{totals.igstAmount.toLocaleString('en-IN')}</strong>
+                    </div>
+                  )}
+                  <div className="text-base font-extrabold text-indigo-800 pt-1 border-t border-slate-300 mt-1">
+                    Total PO Value (Incl. GST): ₹{totals.grandTotal.toLocaleString('en-IN')}
                   </div>
                 </div>
               </div>
@@ -1225,33 +1484,43 @@ export default function PurchaseOrderApprovalPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100 border-b border-slate-200 font-bold text-slate-600">
                     <tr>
-                      <th className="py-2 px-3">Material</th>
+                      <th className="py-2 px-3">Material (HSN)</th>
                       <th className="py-2 px-3 text-right">Qty</th>
-                      <th className="py-2 px-3 text-right">Rate (₹)</th>
-                      <th className="py-2 px-3 text-right">Amount (₹)</th>
+                      <th className="py-2 px-3 text-right">Base (₹)</th>
+                      <th className="py-2 px-3 text-right">GST</th>
+                      <th className="py-2 px-3 text-right">Total (₹)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {reviewPO.items.map((it, idx) => (
                       <tr key={it.id || idx}>
-                        <td className="py-2 px-3 font-medium">{it.material_name}</td>
+                        <td className="py-2 px-3 font-medium">
+                          {it.material_name}{' '}
+                          {it.hsn_code ? (
+                            <span className="text-[10px] text-slate-500">({it.hsn_code})</span>
+                          ) : null}
+                        </td>
                         <td className="py-2 px-3 text-right">
                           {it.quantity} {it.unit}
                         </td>
                         <td className="py-2 px-3 text-right">
-                          {Number(it.unit_rate).toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-2 px-3 text-right font-semibold">
                           {Number(it.amount).toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-2 px-3 text-right text-indigo-700 font-semibold">
+                          {it.gst_rate}% (₹{Number(it.gst_amount || 0).toLocaleString('en-IN')})
+                        </td>
+                        <td className="py-2 px-3 text-right font-bold">
+                          {Number(it.total_with_gst || it.amount).toLocaleString('en-IN')}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
                 <div className="bg-slate-50 p-3 border-t border-slate-200 text-right text-xs space-y-1">
-                  <div>Subtotal: ₹{reviewPO.subtotal.toLocaleString('en-IN')}</div>
+                  <div>Taxable Subtotal: ₹{reviewPO.subtotal.toLocaleString('en-IN')}</div>
                   <div>
-                    GST ({reviewPO.gst_rate}%): ₹{reviewPO.gst_amount.toLocaleString('en-IN')}
+                    Total GST ({reviewPO.gst_type === 'IGST' ? 'IGST' : 'CGST + SGST'}): ₹
+                    {reviewPO.gst_amount.toLocaleString('en-IN')}
                   </div>
                   <div className="text-sm font-bold text-indigo-800">
                     Grand Total: ₹{reviewPO.grand_total.toLocaleString('en-IN')}
@@ -1276,7 +1545,9 @@ export default function PurchaseOrderApprovalPage() {
             <div className="p-5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
               <button
                 type="button"
-                disabled={submitting || !canRoleApprovePO(currentRole, reviewPO.grand_total).allowed}
+                disabled={
+                  submitting || !canRoleApprovePO(currentRole, reviewPO.grand_total).allowed
+                }
                 onClick={handleRejectPO}
                 className="px-4 py-2 text-sm font-semibold text-rose-700 bg-rose-50 border border-rose-300 rounded-lg hover:bg-rose-100 disabled:opacity-40"
               >
@@ -1293,7 +1564,9 @@ export default function PurchaseOrderApprovalPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={submitting || !canRoleApprovePO(currentRole, reviewPO.grand_total).allowed}
+                  disabled={
+                    submitting || !canRoleApprovePO(currentRole, reviewPO.grand_total).allowed
+                  }
                   onClick={handleApprovePO}
                   className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-lg shadow-[0_3px_0_0_#065f46] hover:bg-emerald-700 disabled:opacity-40"
                 >
@@ -1382,14 +1655,21 @@ export default function PurchaseOrderApprovalPage() {
                     <th className="border border-slate-400 py-2 px-2 text-center">HSN</th>
                     <th className="border border-slate-400 py-2 px-2 text-right">Qty</th>
                     <th className="border border-slate-400 py-2 px-2 text-right">Rate (₹)</th>
-                    <th className="border border-slate-400 py-2 px-2 text-right">Amount (₹)</th>
+                    <th className="border border-slate-400 py-2 px-2 text-center">GST %</th>
+                    <th className="border border-slate-400 py-2 px-2 text-right">
+                      Total (₹)
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {printPO.items.map((item, idx) => (
                     <tr key={item.id || idx}>
-                      <td className="border border-slate-400 py-1.5 px-2 text-center">{idx + 1}</td>
-                      <td className="border border-slate-400 py-1.5 px-2">{item.material_name}</td>
+                      <td className="border border-slate-400 py-1.5 px-2 text-center">
+                        {idx + 1}
+                      </td>
+                      <td className="border border-slate-400 py-1.5 px-2">
+                        {item.material_name}
+                      </td>
                       <td className="border border-slate-400 py-1.5 px-2 text-center">
                         {item.hsn_code || '-'}
                       </td>
@@ -1401,8 +1681,13 @@ export default function PurchaseOrderApprovalPage() {
                           minimumFractionDigits: 2,
                         })}
                       </td>
+                      <td className="border border-slate-400 py-1.5 px-2 text-center font-semibold">
+                        {item.gst_rate}%
+                      </td>
                       <td className="border border-slate-400 py-1.5 px-2 text-right font-semibold">
-                        {Number(item.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        {Number(item.total_with_gst || item.amount).toLocaleString('en-IN', {
+                          minimumFractionDigits: 2,
+                        })}
                       </td>
                     </tr>
                   ))}
@@ -1410,21 +1695,38 @@ export default function PurchaseOrderApprovalPage() {
               </table>
 
               <div className="flex justify-end">
-                <div className="w-64 border border-slate-400 p-3 space-y-1">
+                <div className="w-72 border border-slate-400 p-3 space-y-1">
                   <div className="flex justify-between">
                     <span>Taxable Subtotal:</span>
                     <strong>₹{printPO.subtotal.toLocaleString('en-IN')}</strong>
                   </div>
-                  <div className="flex justify-between">
-                    <span>
-                      {printPO.gst_type === 'CGST_SGST'
-                        ? `CGST + SGST (${printPO.gst_rate}%):`
-                        : `IGST (${printPO.gst_rate}%):`}
-                    </span>
-                    <strong>₹{printPO.gst_amount.toLocaleString('en-IN')}</strong>
-                  </div>
+                  {printPO.gst_type === 'CGST_SGST' ? (
+                    <>
+                      <div className="flex justify-between">
+                        <span>CGST (Item-Wise):</span>
+                        <strong>
+                          ₹{(printPO.gst_amount / 2).toLocaleString('en-IN', {
+                            minimumFractionDigits: 2,
+                          })}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>SGST (Item-Wise):</span>
+                        <strong>
+                          ₹{(printPO.gst_amount / 2).toLocaleString('en-IN', {
+                            minimumFractionDigits: 2,
+                          })}
+                        </strong>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex justify-between">
+                      <span>IGST (Item-Wise):</span>
+                      <strong>₹{printPO.gst_amount.toLocaleString('en-IN')}</strong>
+                    </div>
+                  )}
                   <div className="flex justify-between border-t border-slate-400 pt-1 text-sm font-extrabold">
-                    <span>Grand Total:</span>
+                    <span>Grand Total (Incl. GST):</span>
                     <span>₹{printPO.grand_total.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
