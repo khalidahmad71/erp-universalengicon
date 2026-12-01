@@ -122,6 +122,7 @@ const NAV_ITEMS: NavItem[] = [
     children: [
       { label: 'Employee Master & Letters', href: '/hr?tab=MASTER', tab: 'MASTER' },
       { label: 'Staff Onboarding & IT', href: '/hr?tab=ONBOARDING', tab: 'ONBOARDING' },
+      { label: 'HR & IT Provisioning Gate', href: '/hr-provisioning' },
       { label: 'Corporate Payroll', href: '/hr?tab=PAYROLL', tab: 'PAYROLL' },
       { label: 'Salary Advance Ledger', href: '/hr?tab=ADVANCE', tab: 'ADVANCE' },
       { label: 'Attendance & Leaves', href: '/hr?tab=ATTENDANCE', tab: 'ATTENDANCE' },
@@ -139,9 +140,13 @@ const NAV_ITEMS: NavItem[] = [
 function checkRouteAllowed(role: ErpRole | null, href: string): boolean {
   if (!role) return true;
   const baseHref = href.split('?')[0];
-  if (baseHref === '/projects' || baseHref === '/site-payments') {
+  if (
+    baseHref === '/projects' ||
+    baseHref === '/site-payments' ||
+    baseHref === '/hr-provisioning'
+  ) {
     const allowed = canAccessRoute(role, baseHref);
-    return allowed || canAccessRoute(role, '/mr') || canAccessRoute(role, '/');
+    return allowed || canAccessRoute(role, '/hr') || canAccessRoute(role, '/mr') || canAccessRoute(role, '/');
   }
   return canAccessRoute(role, baseHref);
 }
@@ -156,7 +161,11 @@ export default function Sidebar() {
 
   useEffect(() => {
     setRole(getClientErpRole());
-    if (pathname === '/hr') {
+    if (
+      pathname === '/hr' ||
+      pathname === '/hr-provisioning' ||
+      pathname === '/it-provisioning'
+    ) {
       setHrOpen(true);
     }
     if (typeof window !== 'undefined') {
@@ -238,10 +247,10 @@ export default function Sidebar() {
                   <div className="pl-4 space-y-1.5 border-l-2 border-sky-300 ml-3">
                     {item.children.map((sub) => {
                       const subBase = sub.href.split('?')[0];
-                      const subActive = isHrGroup
-                        ? pathname === '/hr' &&
-                          (sub.tab ? activeHrTab === sub.tab : pathname === subBase)
-                        : pathname === subBase;
+                      const subActive =
+                        isHrGroup && sub.tab
+                          ? pathname === '/hr' && activeHrTab === sub.tab
+                          : pathname === subBase;
                       return (
                         <Link
                           key={sub.href}
@@ -305,5 +314,5 @@ export default function Sidebar() {
         </button>
       </div>
     </aside>
-      );
+  );
 }
