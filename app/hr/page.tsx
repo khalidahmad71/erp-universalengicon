@@ -3,6 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { forwardEmployeeToIT } from '@/lib/itProvisioning';
 import {
   Users,
   UserPlus,
@@ -187,6 +188,19 @@ function HrModuleInner() {
   const [docEmp, setDocEmp] = useState<EmployeeRecord | null>(null);
   const [docType, setDocType] = useState<'OFFER' | 'APPOINTMENT'>('APPOINTMENT');
 
+  // Compute next sequential employee code preview (UE-EMP-001, UE-EMP-002...)
+  const nextEmployeeCodePreview = useMemo(() => {
+    let maxNum = 0;
+    employees.forEach((emp) => {
+      const match = String(emp.emp_code || '').match(/(\d+)$/);
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (Number.isFinite(n) && n > maxNum) maxNum = n;
+      }
+    });
+    return `UE-EMP-${String(maxNum + 1).padStart(3, '0')}`;
+  }, [employees]);
+
   // Sync URL ?tab=... with activeTab
   useEffect(() => {
     const resolved = normalizeHrTab(searchParams?.get('tab'));
@@ -212,7 +226,7 @@ function HrModuleInner() {
     setToast({ type, text });
     setTimeout(() => {
       setToast(null);
-    }, 5000);
+    }, 5500);
   }, []);
 
   const loadHrData = useCallback(async () => {
@@ -244,7 +258,9 @@ function HrModuleInner() {
             return {
               id: idStr,
               emp_code: String(
-                e.emp_code || `UE-EMP-${idStr.slice(0, 4).toUpperCase()}`
+                e.emp_code ||
+                  e.employee_code ||
+                  `UE-EMP-${idStr.slice(0, 4).toUpperCase()}`
               ),
               full_name: String(e.full_name || e.name || 'Employee'),
               email: String(e.email || ''),
@@ -339,7 +355,7 @@ function HrModuleInner() {
     loadHrData();
   }, [loadHrData]);
 
-  // 3-Step Staff Onboarding Submit
+  // 3-Step Staff Onboarding Submit + Auto Employee Code + Appointment Letter Preview
   const handleCompleteOnboarding = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!obName.trim() || !obEmail.trim()) {
@@ -349,56 +365,102 @@ function HrModuleInner() {
 
     setSubmitting(true);
     const yr = new Date().getFullYear();
-    const rand = Math.floor(1000 + Math.random() * 9000);
-    const empCode = `UE-${yr}-${rand}`;
-    const offerRef = `UE/HR/OFR/${yr}/${rand}`;
-    const apptRef = `UE/HR/APT/${yr}/${rand}`;
+
+    // Generate next sequential employee code (UE-EMP-001, UE-EMP-002...)
+    const empCode = nextEmployeeCodePreview;
+    const seqSuffix = empCode.replace('UE-EMP-', '');
+    const offerRef = `UEPL/HR/OFR/${yr}/${seqSuffix}`;
+    const apptRef = `UEPL/HR/APT/${yr}/${seqSuffix}`;
+
+    const basicNum = Number(obBasic || 0);
+    const hraNum = Number(obHra || 0);
+    const allowNum = Number(obAllowances || 0);
 
     try {
-      const { error: insErr } = await supabase.from('employees').insert({
-        emp_code: empCode,
-        full_name: obName.trim(),
-        email: obEmail.trim().toLowerCase(),
-        phone: obPhone.trim(),
-        address: obAddress.trim(),
-        aadhaar_no: obAadhaar.trim(),
-        pan_no: obPan.trim().toUpperCase(),
-        department: obDept,
-        designation: obDesignation,
-        assigned_site: obSite.trim(),
-        joining_date: obJoiningDate,
-        basic_salary: Number(obBasic || 0),
-        hra: Number(obHra || 0),
-        allowances: Number(obAllowances || 0),
-        status: 'ACTIVE',
-        offer_letter_ref: offerRef,
-        appointment_letter_ref: apptRef,
-        cl_balance: 12,
-        sl_balance: 10,
-        el_balance: 15,
-        it_status: obForwardIT ? 'SENT_TO_IT' : 'NOT_REQUIRED',
-      });
+      const { data: insertedEmp, error: insErr } = await supabase
+        .from('employees')
+        .insert({
+          emp_code: empCode,
+          employee_code: empCode,
+          full_name: obName.trim(),
+          email: obEmail.trim().toLowerCase(),
+          phone: obPhone.trim(),
+          address: obAddress.trim(),
+          aadhaar_no: obAadhaar.trim(),
+          pan_no: obPan.trim().toUpperCase(),
+          department: obDept,
+          designation: obDesignation,
+          assigned_site: obSite.trim(),
+          joining_date: obJoiningDate,
+          basic_salary: basicNum,
+          hra: hraNum,
+          allowances: allowNum,
+          status: 'ACTIVE',
+          offer_letter_ref: offerRef,
+          appointment_letter_ref: apptRef,
+          cl_balance: 12,
+          sl_balance: 10,
+          el_balance: 15,
+          it_status: obForwardIT ? 'PENDING_IT' : 'NOT_REQUIRED',
+        })
+        .select()
+        .single();
 
       if (insErr) {
         throw new Error(insErr.message);
       }
 
+      const finalEmpCode =
+        String(insertedEmp?.emp_code || insertedEmp?.employee_code || empCode);
+
       if (obForwardIT) {
-        await supabase.from('it_provisioning_requests').insert({
-          emp_code: empCode,
-          full_name: obName.trim(),
-          email: obEmail.trim().toLowerCase(),
+        const itRes = await forwardEmployeeToIT({
+          employee_code: finalEmpCode,
+          employee_name: obName.trim(),
           department: obDept,
           designation: obDesignation,
-          assigned_site: obSite.trim(),
-          status: 'PENDING_IT',
+          site_location: obSite.trim(),
+          corporate_email: obEmail.trim().toLowerCase(),
+          assigned_role: obDesignation,
+          requested_by: 'HR Manager - Patna HO',
         });
+
+        if (!itRes.ok && !itRes.alreadyExists) {
+          showToast('error', `Employee saved (${finalEmpCode}), par IT forward warning: ${itRes.message}`);
+        }
       }
+
+      // Build complete EmployeeRecord to immediately open Official Appointment Letter
+      const newlyOnboarded: EmployeeRecord = {
+        id: String(insertedEmp?.id || crypto.randomUUID()),
+        emp_code: finalEmpCode,
+        full_name: obName.trim(),
+        email: obEmail.trim().toLowerCase(),
+        phone: obPhone.trim(),
+        department: obDept,
+        designation: obDesignation,
+        assigned_site: obSite.trim(),
+        joining_date: obJoiningDate,
+        basic_salary: basicNum,
+        hra: hraNum,
+        allowances: allowNum,
+        status: 'ACTIVE',
+        aadhaar_no: obAadhaar.trim(),
+        pan_no: obPan.trim().toUpperCase(),
+        address: obAddress.trim(),
+        offer_letter_ref: offerRef,
+        appointment_letter_ref: apptRef,
+        cl_balance: 12,
+        sl_balance: 10,
+        el_balance: 15,
+        it_status: obForwardIT ? 'PENDING_IT' : 'NOT_REQUIRED',
+      };
 
       showToast(
         'success',
-        `${obName.trim()} (${empCode}) onboard ho gaye aur IT Provisioning queue mein forward kar diya gaya.`
+        `${newlyOnboarded.full_name} (${finalEmpCode}) onboard ho gaye, IT Queue mein forward hue, aur Appointment Letter ready hai.`
       );
+
       setObName('');
       setObEmail('');
       setObPhone('');
@@ -410,6 +472,11 @@ function HrModuleInner() {
       setObAllowances('');
       setOnboardStep(1);
       setActiveTab('MASTER');
+
+      // Open Appointment Letter Modal immediately after onboarding
+      setDocEmp(newlyOnboarded);
+      setDocType('APPOINTMENT');
+
       await loadHrData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Onboarding save failed.';
@@ -794,12 +861,16 @@ function HrModuleInner() {
         <div className="mx-auto max-w-3xl rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="mb-6 flex items-center justify-between border-b border-slate-200 pb-4">
             <div>
-              <h2 className="text-lg font-extrabold text-slate-900">
-                3-Step New Employee Onboarding &amp; IT Handover
-              </h2>
-              <p className="text-xs text-slate-500">
-                Step {onboardStep} of 3 — Personal KYC, Role/Site Assignment &amp; IT
-                Provisioning Trigger
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  3-Step New Employee Onboarding &amp; IT Handover
+                </h2>
+                <span className="rounded-md bg-sky-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-sky-800 border border-sky-200">
+                  Auto ID: {nextEmployeeCodePreview}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Step {onboardStep} of 3 — Personal KYC, Role/Site Assignment, IT Provisioning &amp; Official Appointment Letter
               </p>
             </div>
             <div className="flex gap-2">
@@ -823,7 +894,18 @@ function HrModuleInner() {
           <form onSubmit={handleCompleteOnboarding} className="space-y-4">
             {onboardStep === 1 && (
               <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
+                      Employee Code (Auto)
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={nextEmployeeCodePreview}
+                      className="w-full rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 font-mono text-sm font-extrabold text-sky-900 outline-none"
+                    />
+                  </div>
                   <div>
                     <label className="mb-1 block text-xs font-bold uppercase text-slate-700">
                       Full Name *
@@ -948,6 +1030,7 @@ function HrModuleInner() {
                       <option value="VP_PROCUREMENT">VP_PROCUREMENT</option>
                       <option value="STORE_MANAGER">STORE_MANAGER</option>
                       <option value="ACCOUNTANT">ACCOUNTANT</option>
+                      <option value="HR_MANAGER">HR_MANAGER</option>
                       <option value="IT_ADMIN">IT_ADMIN</option>
                     </select>
                   </div>
@@ -1064,7 +1147,9 @@ function HrModuleInner() {
                     className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white shadow hover:bg-emerald-800"
                   >
                     <Send className="h-4 w-4" />
-                    {submitting ? 'Completing...' : 'Complete Onboarding & Forward to IT'}
+                    {submitting
+                      ? 'Completing...'
+                      : 'Complete Onboarding, Forward to IT & Generate Appointment Letter'}
                   </button>
                 </div>
               </div>
@@ -1512,67 +1597,235 @@ function HrModuleInner() {
         </div>
       )}
 
-      {/* A4 LETTER MODAL */}
+      {/* OFFICIAL A4 OFFER & APPOINTMENT LETTER MODAL */}
       {docEmp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
-          <div className="w-full max-w-2xl rounded-2xl bg-white p-8 shadow-2xl">
-            <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4">
-              <div>
-                <h2 className="text-xl font-black">UNIVERSAL ENGICON PVT LTD</h2>
-                <p className="text-xs text-slate-500">
-                  Registered Office: Patna, Bihar • HR Division
-                </p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-3 md:p-6 overflow-y-auto">
+          <div className="w-full max-w-4xl rounded-2xl bg-white p-6 md:p-10 shadow-2xl my-auto">
+            {/* Top Toolbar (Hidden on Print) */}
+            <div className="print:hidden flex flex-wrap items-center justify-between gap-3 border-b border-slate-300 pb-4 mb-6">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDocType('APPOINTMENT')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                    docType === 'APPOINTMENT'
+                      ? 'bg-sky-700 text-white'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  Appointment Letter
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDocType('OFFER')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                    docType === 'OFFER'
+                      ? 'bg-sky-700 text-white'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  Offer Letter
+                </button>
               </div>
               <div className="space-x-2">
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
                 >
-                  Print A4
+                  <Printer className="h-3.5 w-3.5" />
+                  Print / Save PDF (A4)
                 </button>
                 <button
                   type="button"
                   onClick={() => setDocEmp(null)}
-                  className="rounded-lg border px-3 py-1.5 text-xs font-bold"
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
                 >
                   Close
                 </button>
               </div>
             </div>
 
-            <div className="mt-6 space-y-4 text-sm leading-relaxed">
-              <div className="font-bold">
-                Ref:{' '}
-                {docType === 'OFFER'
-                  ? docEmp.offer_letter_ref
-                  : docEmp.appointment_letter_ref}
+            {/* Corporate Letterhead */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b-2 border-slate-900 pb-4 gap-3">
+              <div>
+                <h2 className="text-xl font-black tracking-tight text-slate-900">
+                  UNIVERSAL ENGICON PVT. LTD.
+                </h2>
+                <p className="text-xs font-semibold text-slate-600">
+                  Civil Construction, Infrastructure &amp; Real Estate Development
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Registered Office: Patna, Bihar • Regional Offices: Kolkata, Ranchi, Lucknow &amp; New Delhi
+                </p>
               </div>
-              <div className="text-center text-base font-extrabold underline">
+              <div className="text-left sm:text-right font-mono text-xs text-slate-700">
+                <div>
+                  <strong>Ref:</strong>{' '}
+                  {docType === 'OFFER'
+                    ? docEmp.offer_letter_ref || `UEPL/HR/OFR/${docEmp.emp_code}`
+                    : docEmp.appointment_letter_ref || `UEPL/HR/APT/${docEmp.emp_code}`}
+                </div>
+                <div>
+                  <strong>Emp ID:</strong> {docEmp.emp_code}
+                </div>
+                <div>
+                  <strong>Date:</strong>{' '}
+                  {new Date().toLocaleDateString('en-IN', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Letter Content */}
+            <div className="mt-6 space-y-4 text-[13px] leading-relaxed text-slate-900">
+              <div className="text-center text-base font-extrabold tracking-widest uppercase underline">
                 {docType === 'OFFER' ? 'OFFER OF EMPLOYMENT' : 'LETTER OF APPOINTMENT'}
               </div>
-              <p>
-                Dear <strong>{docEmp.full_name}</strong> ({docEmp.emp_code}),
+
+              <div className="space-y-0.5">
+                <p className="font-bold">To,</p>
+                <p className="font-bold text-sm">{docEmp.full_name}</p>
+                {docEmp.address && <p className="text-slate-700">{docEmp.address}</p>}
+                {docEmp.phone && <p className="text-slate-700">Mobile: {docEmp.phone}</p>}
+                {docEmp.email && <p className="text-slate-700">Email: {docEmp.email}</p>}
+                {docEmp.pan_no && <p className="text-slate-700">PAN: {docEmp.pan_no}</p>}
+              </div>
+
+              <p className="font-bold">
+                Subject:{' '}
+                {docType === 'OFFER'
+                  ? `Offer of Employment for the position of ${docEmp.designation}`
+                  : `Appointment Letter for the position of ${docEmp.designation} (${docEmp.department})`}
               </p>
+
               <p>
-                We are pleased to appoint you in{' '}
-                <strong>UNIVERSAL ENGICON PVT LTD</strong> as{' '}
+                Dear <strong>{docEmp.full_name}</strong>,
+              </p>
+
+              <p className="text-justify">
+                With reference to your application and interview, we are pleased to{' '}
+                {docType === 'OFFER' ? 'offer you employment with' : 'appoint you in'}{' '}
+                <strong>UNIVERSAL ENGICON PVT. LTD.</strong> as{' '}
                 <strong>{docEmp.designation}</strong> in the{' '}
                 <strong>{docEmp.department}</strong> department, posted at{' '}
-                <strong>{docEmp.assigned_site}</strong> effective{' '}
-                <strong>{docEmp.joining_date}</strong>.
+                <strong>{docEmp.assigned_site}</strong> with effect from{' '}
+                <strong>{docEmp.joining_date || 'Immediate'}</strong>.
               </p>
-              <p>
-                Your total monthly gross compensation is{' '}
-                <strong>
-                  {formatINR(docEmp.basic_salary + docEmp.hra + docEmp.allowances)}
-                </strong>
-                .
-              </p>
-              <div className="pt-12 font-bold">
-                For UNIVERSAL ENGICON PVT LTD
-                <div className="text-xs font-normal text-slate-500">
-                  Authorized Signatory (HR &amp; Managing Director)
+
+              <ol className="list-decimal pl-5 space-y-1.5 text-justify">
+                <li>
+                  <strong>Employee ID &amp; Transferability:</strong> Your official Employee Code is{' '}
+                  <strong>{docEmp.emp_code}</strong>. Your services are transferable to any site
+                  or regional office of Universal Engicon Pvt. Ltd. across India as per project
+                  requirements.
+                </li>
+                <li>
+                  <strong>Probation &amp; Confirmation:</strong> You will remain on probation for a
+                  period of <strong>6 (Six) months</strong> from the date of joining, after which
+                  your services will be confirmed based on performance evaluation.
+                </li>
+                <li>
+                  <strong>ERP &amp; Confidentiality Compliance:</strong> All site DPRs, Material
+                  Requests, GRNs, and approvals must be recorded strictly through your authorized
+                  ERP account. Company BOQ rates, drawings, and client records are strictly
+                  confidential.
+                </li>
+                <li>
+                  <strong>Notice Period:</strong> Post confirmation, 30 days&apos; written notice or
+                  one month&apos;s basic salary in lieu thereof will be required from either party.
+                </li>
+              </ol>
+
+              {/* Compensation Annexure Table */}
+              <div className="pt-2">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">
+                  Annexure — I : Compensation &amp; Emoluments Structure
+                </p>
+                <table className="w-full border-collapse border border-slate-400 text-xs">
+                  <thead>
+                    <tr className="bg-slate-100">
+                      <th className="border border-slate-400 px-3 py-1.5 text-left">
+                        Salary Component
+                      </th>
+                      <th className="border border-slate-400 px-3 py-1.5 text-right">
+                        Monthly (INR)
+                      </th>
+                      <th className="border border-slate-400 px-3 py-1.5 text-right">
+                        Annual (INR)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="border border-slate-400 px-3 py-1.5">Basic Salary</td>
+                      <td className="border border-slate-400 px-3 py-1.5 text-right">
+                        {formatINR(docEmp.basic_salary)}
+                      </td>
+                      <td className="border border-slate-400 px-3 py-1.5 text-right">
+                        {formatINR(docEmp.basic_salary * 12)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="border border-slate-400 px-3 py-1.5">
+                        House Rent Allowance (HRA)
+                      </td>
+                      <td className="border border-slate-400 px-3 py-1.5 text-right">
+                        {formatINR(docEmp.hra)}
+                      </td>
+                      <td className="border border-slate-400 px-3 py-1.5 text-right">
+                        {formatINR(docEmp.hra * 12)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="border border-slate-400 px-3 py-1.5">
+                        Site / Special Allowances
+                      </td>
+                      <td className="border border-slate-400 px-3 py-1.5 text-right">
+                        {formatINR(docEmp.allowances)}
+                      </td>
+                      <td className="border border-slate-400 px-3 py-1.5 text-right">
+                        {formatINR(docEmp.allowances * 12)}
+                      </td>
+                    </tr>
+                    <tr className="bg-slate-100 font-extrabold">
+                      <td className="border border-slate-400 px-3 py-1.5">
+                        Total Gross CTC
+                      </td>
+                      <td className="border border-slate-400 px-3 py-1.5 text-right">
+                        {formatINR(docEmp.basic_salary + docEmp.hra + docEmp.allowances)}
+                      </td>
+                      <td className="border border-slate-400 px-3 py-1.5 text-right">
+                        {formatINR(
+                          (docEmp.basic_salary + docEmp.hra + docEmp.allowances) * 12
+                        )}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Signature Block */}
+              <div className="grid grid-cols-2 gap-8 pt-10 border-t border-slate-300 mt-6">
+                <div>
+                  <p className="font-bold">For UNIVERSAL ENGICON PVT. LTD.</p>
+                  <div className="h-12" />
+                  <p className="font-bold">Mohammad Khalid Ahmad</p>
+                  <p className="text-xs text-slate-600">
+                    Managing Director / Authorized Signatory
+                  </p>
+                </div>
+
+                <div className="text-right">
+                  <p className="font-bold">Accepted &amp; Signed By Employee</p>
+                  <div className="h-12" />
+                  <p className="font-bold">{docEmp.full_name}</p>
+                  <p className="text-xs text-slate-600">
+                    Signature &amp; Date ({docEmp.emp_code})
+                  </p>
                 </div>
               </div>
             </div>
