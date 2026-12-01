@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import OfficialPrintDocument from '../../components/OfficialPrintDocument';
+import { logAuditEvent } from '@/lib/auditLogger';
 import {
   Briefcase,
   Plus,
@@ -63,7 +64,6 @@ export default function SubContractorWorkOrdersPage() {
 
   const totalContractVal = Number(form.estimated_qty) * Number(form.contract_rate);
 
-  // Auto-calculate DLP Release Date from Completion Date + DLP Months
   const calculateDlpReleaseDate = (compDate: string, months: number) => {
     if (!compDate) return null;
     const dt = new Date(compDate);
@@ -98,6 +98,16 @@ export default function SubContractorWorkOrdersPage() {
     if (error) {
       alert('Error issuing Work Order: ' + error.message);
     } else {
+      await logAuditEvent({
+        action: 'ISSUE_WORK_ORDER',
+        module: 'WORK_ORDERS',
+        recordId: form.wo_number,
+        details: {
+          contractor_name: form.contractor_name,
+          work_category: form.work_category,
+          total_contract_value: totalContractVal,
+        },
+      });
       setShowForm(false);
       fetchAllData();
     }
@@ -118,6 +128,12 @@ export default function SubContractorWorkOrdersPage() {
     if (error) {
       alert('Error updating retention status: ' + error.message);
     } else {
+      await logAuditEvent({
+        action: 'RELEASE_RETENTION_DEPOSIT',
+        module: 'WORK_ORDERS',
+        recordId: id,
+        details: { released_on: new Date().toISOString().slice(0, 10) },
+      });
       fetchAllData();
     }
   };
@@ -137,7 +153,6 @@ export default function SubContractorWorkOrdersPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 p-6 text-slate-900">
-      {/* Top Corporate Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-sm mb-6">
         <div className="flex items-center gap-3">
           <div className="p-2.5 bg-blue-900 text-white rounded-lg shadow">
@@ -165,7 +180,6 @@ export default function SubContractorWorkOrdersPage() {
         </button>
       </div>
 
-      {/* KPI Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
           <div>
@@ -192,7 +206,6 @@ export default function SubContractorWorkOrdersPage() {
         </div>
       </div>
 
-      {/* Tab Navigation Buttons */}
       <div className="flex gap-3 mb-5">
         <button
           onClick={() => setActiveTab('WORK_ORDERS')}
@@ -216,7 +229,6 @@ export default function SubContractorWorkOrdersPage() {
         </button>
       </div>
 
-      {/* Issue New Work Order Form */}
       {showForm && activeTab === 'WORK_ORDERS' && (
         <form onSubmit={handleCreateWO} className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm mb-6 space-y-4">
           <div className="flex justify-between items-center border-b pb-3">
@@ -372,7 +384,6 @@ export default function SubContractorWorkOrdersPage() {
         </form>
       )}
 
-      {/* TAB 1: WORK ORDERS TABLE */}
       {activeTab === 'WORK_ORDERS' && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
@@ -435,7 +446,6 @@ export default function SubContractorWorkOrdersPage() {
         </div>
       )}
 
-      {/* TAB 2: RETENTION MONEY & DLP TRACKER */}
       {activeTab === 'RETENTION' && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
@@ -507,7 +517,6 @@ export default function SubContractorWorkOrdersPage() {
         </div>
       )}
 
-      {/* Official A4 Work Order Print Modal */}
       {printWO && (
         <div className="fixed inset-0 z-50 bg-black/70 overflow-y-auto p-4 md:p-8">
           <div className="max-w-4xl mx-auto bg-white rounded-xl p-5 shadow-2xl">
