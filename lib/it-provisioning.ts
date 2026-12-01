@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 
 export interface ForwardToITPayload {
-  employee_code: string;
+  employee_code?: string;
   employee_name: string;
   department: string;
   designation: string;
@@ -40,10 +40,6 @@ const ROLE_DEFAULT_MODULES: Record<string, string[]> = {
   SALES_EXECUTIVE: ['REAL_ESTATE_SALES'],
 };
 
-/**
- * Designation ya Department ke hisaab se default ERP role guess karta hai
- * agar HR/Dept Head ne explicitly role select na kiya ho.
- */
 export function inferErpRole(designation: string, department: string): string {
   const text = `${designation} ${department}`.toLowerCase();
   if (text.includes('vp') && text.includes('procure')) return 'VP_PROCUREMENT';
@@ -59,36 +55,52 @@ export function inferErpRole(designation: string, department: string): string {
   return 'SITE_ENGINEER';
 }
 
-/**
- * HR Onboarding se employee ko seedha IT Provisioning Queue mein forward karta hai.
- */
 export async function forwardEmployeeToIT(payload: ForwardToITPayload) {
-  const empCode = payload.employee_code.trim().toUpperCase();
+  const rawCode = (payload.employee_code || '').trim().toUpperCase();
+  const empName = payload.employee_name.trim();
   const role = payload.assigned_role || inferErpRole(payload.designation, payload.department);
   const defaultModules = ROLE_DEFAULT_MODULES[role] || ['PROJECTS', 'DPR', 'MATERIAL_REQUESTS'];
 
-  // Duplicate PENDING_IT request prevent karne ke liye check
-  const { data: existing } = await supabase
-    .from('it_provisioning_requests')
-    .select('id, status')
-    .eq('employee_code', empCode)
-    .in('status', ['PENDING_IT', 'ACTIVE'])
-    .maybeSingle();
+  // Check duplicate by employee_code (if provided) or by employee_name + department
+  if (rawCode && rawCode !== 'AUTO') {
+    const { data: existingByCode } = await supabase
+      .from('it_provisioning_requests')
+      .select('id, status, employee_code')
+      .eq('employee_code', rawCode)
+      .in('status', ['PENDING_IT', 'ACTIVE'])
+      .maybeSingle();
 
-  if (existing) {
-    return {
-      ok: false,
-      alreadyExists: true,
-      message: `Employee ${empCode} ki IT request pehle se ${existing.status} state mein hai.`,
-    };
+    if (existingByCode) {
+      return {
+        ok: false,
+        alreadyExists: true,
+        message: `Employee ${existingByCode.employee_code} ki IT request pehle se ${existingByCode.status} state mein hai.`,
+      };
+    }
+  } else {
+    const { data: existingByName } = await supabase
+      .from('it_provisioning_requests')
+      .select('id, status, employee_code')
+      .ilike('employee_name', empName)
+      .ilike('department', payload.department.trim())
+      .in('status', ['PENDING_IT', 'ACTIVE'])
+      .maybeSingle();
+
+    if (existingByName) {
+      return {
+        ok: false,
+        alreadyExists: true,
+        message: `${empName} (${existingByName.employee_code}) ki IT request pehle se ${existingByName.status} state mein hai.`,
+      };
+    }
   }
 
   const { data, error } = await supabase
     .from('it_provisioning_requests')
     .insert([
       {
-        employee_code: empCode,
-        employee_name: payload.employee_name.trim(),
+        employee_code: rawCode || null, // NULL triggers DB auto-generation (UE-EMP-001...)
+        employee_name: empName,
         department: payload.department.trim(),
         designation: payload.designation.trim(),
         site_location: payload.site_location?.trim() || 'Head Office - Patna',
@@ -111,10 +123,12 @@ export async function forwardEmployeeToIT(payload: ForwardToITPayload) {
     };
   }
 
+  const generatedCode = data?.employee_code || rawCode || 'UE-EMP-NEW';
+
   return {
     ok: true,
     alreadyExists: false,
     data,
-    message: `${payload.employee_name} (${empCode}) ko IT Provisioning Queue mein forward kar diya gaya.`,
+    message: `${empName} (${generatedCode}) ko IT Provisioning Queue mein forward kar diya gaya.`,
   };
 }
