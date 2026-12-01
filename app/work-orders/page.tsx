@@ -145,10 +145,10 @@ export default function SubContractorWorkOrdersPage() {
           </div>
           <div>
             <h1 className="text-xl font-extrabold text-slate-900">
-              Sub-Contractor Work Orders & Retention Tracker
+              Sub-Contractor Work Orders &amp; Retention Tracker
             </h1>
             <p className="text-xs text-slate-500">
-              UNIVERSAL ENGICON PVT. LTD. • Rate Contracts (Sq.ft / Cum / Rmt) & DLP Security Deposit Ledger
+              UNIVERSAL ENGICON PVT. LTD. • Rate Contracts (Sq.ft / Cum / Rmt) &amp; DLP Security Deposit Ledger
             </p>
           </div>
         </div>
@@ -212,7 +212,7 @@ export default function SubContractorWorkOrdersPage() {
               : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
           }`}
         >
-          2. Retention Money & DLP Release Tracker ({retentions.length})
+          2. Retention Money &amp; DLP Release Tracker ({retentions.length})
         </button>
       </div>
 
@@ -360,7 +360,7 @@ export default function SubContractorWorkOrdersPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-slate-100 p-4 rounded-lg gap-4">
             <div className="text-sm font-semibold text-slate-700">
               Total Contract Value: <span className="text-blue-900 font-black text-base">{formatINR(totalContractVal)}</span>{' '}
-              • DLP Release Date:{' '}
+              - DLP Release Date:{' '}
               <span className="font-bold text-emerald-700">
                 {calculateDlpReleaseDate(form.completion_date, form.dlp_months) || 'Select Completion Date'}
               </span>
@@ -382,7 +382,7 @@ export default function SubContractorWorkOrdersPage() {
                   <th className="py-3 px-4">WO Number</th>
                   <th className="py-3 px-4">Project</th>
                   <th className="py-3 px-4">Sub-Contractor</th>
-                  <th className="py-3 px-4">Work & Rate</th>
+                  <th className="py-3 px-4">Work &amp; Rate</th>
                   <th className="py-3 px-4 text-right">Contract Value</th>
                   <th className="py-3 px-4 text-center">Retention / DLP</th>
                   <th className="py-3 px-4 text-center">Official Print</th>
@@ -521,11 +521,11 @@ export default function SubContractorWorkOrdersPage() {
               </button>
             </div>
             <OfficialPrintDocument
-              docType="PURCHASE ORDER"
-              docNumber={printWO.wo_number}
-              docDate={(printWO.created_at || todayStr).slice(0, 10)}
+              docType="WORK ORDER"
+              documentTitle="SUB-CONTRACTOR WORK ORDER"
+              documentNumber={printWO.wo_number}
+              documentDate={(printWO.created_at || todayStr).slice(0, 10)}
               projectName={printWO.projects?.name || 'Universal Engicon Site'}
-              partyTitle="Sub-Contractor Details"
               partyName={printWO.contractor_name}
               partyGstOrPan={printWO.contractor_pan_gst}
               items={[

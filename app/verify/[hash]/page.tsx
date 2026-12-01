@@ -205,63 +205,44 @@ export default function TowerFloorVisualizer({
           {showCostSheet && (
             <div className="mt-4">
               <OfficialPrintDocument
-                documentType="CUSTOMER PAYMENT RECEIPT"
+                docType="OFFICIAL COST QUOTATION"
+                documentTitle="OFFICIAL COST QUOTATION"
                 documentNumber={`UE/PAT/CS/${selectedUnit.unit_number}`}
                 documentDate={new Date().toLocaleDateString('en-IN')}
-                projectTitle={projectName}
-                partyTitle="Prospective Buyer / Allottee Details"
+                projectName={projectName}
                 partyName={prospectName.trim() || 'Valued Homebuyer'}
-                partySubline={`Unit No: ${selectedUnit.unit_number} • Floor ${selectedUnit.floor_no} (${selectedUnit.area_sqft} Sq.Ft)`}
-                approvalStatus="OFFICIAL COST QUOTATION"
-                rows={[
+                partyAddress={`Unit No: ${selectedUnit.unit_number} • Floor ${selectedUnit.floor_no} (${selectedUnit.area_sqft} Sq.Ft)`}
+                items={[
                   {
-                    slNo: 1,
                     description: `Basic Sale Price (${selectedUnit.area_sqft} Sq.Ft @ ${formatINR(costBreakdown.rate)}/Sq.Ft)`,
-                    hsnSac: '9954',
-                    qty: selectedUnit.area_sqft,
                     unit: 'Sq.Ft',
-                    rate: formatINR(costBreakdown.rate),
-                    gstAmount: '-',
-                    totalAmount: formatINR(costBreakdown.basicCost),
+                    quantity: selectedUnit.area_sqft,
+                    rate: costBreakdown.rate,
+                    amount: costBreakdown.basicCost,
                   },
                   {
-                    slNo: 2,
                     description: 'Preferential Location Charges (PLC) & Amenities',
-                    hsnSac: '9954',
-                    qty: 1,
                     unit: 'LS',
-                    rate: formatINR(costBreakdown.plc),
-                    gstAmount: '-',
-                    totalAmount: formatINR(costBreakdown.plc),
+                    quantity: 1,
+                    rate: costBreakdown.plc,
+                    amount: costBreakdown.plc,
                   },
                   {
-                    slNo: 3,
                     description: 'Covered Car Parking & Club Membership',
-                    hsnSac: '9954',
-                    qty: 1,
                     unit: 'Slot',
-                    rate: formatINR(costBreakdown.parking),
-                    gstAmount: '-',
-                    totalAmount: formatINR(costBreakdown.parking),
+                    quantity: 1,
+                    rate: costBreakdown.parking,
+                    amount: costBreakdown.parking,
                   },
                 ]}
-                summaryLines={[
-                  { label: 'Total Consideration Value', value: formatINR(costBreakdown.taxable) },
-                  {
-                    label: `Applicable GST (${costBreakdown.gstPct}%)`,
-                    value: formatINR(costBreakdown.gstAmt),
-                  },
-                  {
-                    label: 'All-Inclusive Flat Cost',
-                    value: formatINR(costBreakdown.grandTotal),
-                    highlight: true,
-                  },
-                ]}
-                termsAndConditions={[
-                  'Booking Token: 10% of Total Consideration Value payable at allotment.',
-                  'Construction-Linked Plan (CLP) installments payable within 15 days of slab demand notice.',
-                  'Stamp Duty, Registration & Municipal Mutation charges payable as per Bihar Govt. norms at possession.',
-                ]}
+                subTotal={costBreakdown.taxable}
+                gstAmount={costBreakdown.gstAmt}
+                grandTotal={costBreakdown.grandTotal}
+                termsOrRemarks={[
+                  '1. Booking Token: 10% of Total Consideration Value payable at allotment.',
+                  '2. Construction-Linked Plan (CLP) installments payable within 15 days of slab demand notice.',
+                  '3. Stamp Duty, Registration & Municipal Mutation charges payable as per Bihar Govt. norms at possession.',
+                ].join('\n')}
                 onClose={() => setShowCostSheet(false)}
               />
             </div>

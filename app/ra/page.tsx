@@ -139,7 +139,7 @@ export default function ContractorRABillsPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900">Contractor Running Account (RA) Bills</h1>
             <p className="text-xs text-slate-500">
-              UNIVERSAL ENGICON PVT. LTD. • Auto-Retention Deduction (5%/10%) & MD Sanction Workflow
+              UNIVERSAL ENGICON PVT. LTD. • Auto-Retention Deduction (5%/10%) &amp; MD Sanction Workflow
             </p>
           </div>
         </div>
@@ -345,10 +345,10 @@ export default function ContractorRABillsPage() {
             </div>
             <OfficialPrintDocument
               docType="CONTRACTOR RA BILL"
-              docNumber={printBill.bill_no || `RA-${printBill.id}`}
-              docDate={(printBill.created_at || new Date().toISOString()).slice(0, 10)}
+              documentTitle="CONTRACTOR RA BILL"
+              documentNumber={printBill.bill_no || `RA-${printBill.id}`}
+              documentDate={(printBill.created_at || new Date().toISOString()).slice(0, 10)}
               projectName={printBill.projects?.name || 'Universal Engicon Site'}
-              partyTitle="Sub-Contractor Details"
               partyName={printBill.contractor_name || 'Contractor'}
               partyGstOrPan={printBill.contractor_pan}
               items={[
