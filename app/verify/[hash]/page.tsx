@@ -1,254 +1,118 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createClient } from '@supabase/supabase-js';
 import OfficialPrintDocument from '@/components/OfficialPrintDocument';
-import { Building2, Calculator, FileText, Layers } from 'lucide-react';
+import { CheckCircle2, ShieldAlert, Loader2 } from 'lucide-react';
 
-export interface VisualizerUnit {
-  id: string;
-  unit_number: string;
-  floor_no: number;
-  unit_type?: string;
-  area_sqft: number;
-  rate_per_sqft: number;
-  plc_amount?: number;
-  parking_charges?: number;
-  gst_percent?: number;
-  status: 'AVAILABLE' | 'HOLD' | 'BOOKED' | 'SOLD' | 'LANDOWNER' | string;
-  customer_name?: string;
-  project_name?: string;
-}
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL || '',
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
+);
 
-interface TowerFloorVisualizerProps {
-  units: VisualizerUnit[];
-  projectName?: string;
-}
-
-const formatINR = (val: number): string =>
-  new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(Math.round(val));
-
-export default function TowerFloorVisualizer({
-  units,
-  projectName = 'Sahar Apartment, Patna',
-}: TowerFloorVisualizerProps) {
-  const [selectedUnit, setSelectedUnit] = useState<VisualizerUnit | null>(null);
-  const [prospectName, setProspectName] = useState<string>('');
-  const [showCostSheet, setShowCostSheet] = useState<boolean>(false);
-
-  const floors = useMemo(() => {
-    const grouped = new Map<number, VisualizerUnit[]>();
-    units.forEach((u) => {
-      const fl = Number(u.floor_no) || 0;
-      const list = grouped.get(fl) || [];
-      list.push(u);
-      grouped.set(fl, list);
-    });
-    return Array.from(grouped.entries()).sort((a, b) => b[0] - a[0]);
-  }, [units]);
-
-  const getBadgeStyle = (status: string) => {
-    const st = status.toUpperCase();
-    if (st === 'BOOKED' || st === 'SOLD') {
-      return 'border-sky-600 bg-sky-600 text-white shadow-[0_2px_0_#0369a1]';
-    }
-    if (st === 'HOLD') {
-      return 'border-amber-400 bg-amber-100 text-amber-950';
-    }
-    if (st === 'LANDOWNER') {
-      return 'border-purple-400 bg-purple-100 text-purple-950';
-    }
-    return 'border-emerald-400 bg-emerald-50 text-emerald-950 hover:bg-emerald-100';
+interface VerifyPageProps {
+  params: {
+    hash: string;
   };
+}
 
-  const costBreakdown = useMemo(() => {
-    if (!selectedUnit) return null;
-    const area = Number(selectedUnit.area_sqft) || 0;
-    const rate = Number(selectedUnit.rate_per_sqft) || 0;
-    const basicCost = area * rate;
-    const plc = Number(selectedUnit.plc_amount) || 0;
-    const parking = Number(selectedUnit.parking_charges) || 250000;
-    const taxable = basicCost + plc + parking;
-    const gstPct = Number(selectedUnit.gst_percent ?? 5);
-    const gstAmt = (taxable * gstPct) / 100;
-    const grandTotal = taxable + gstAmt;
+export default function VerifyDocumentPage({ params }: VerifyPageProps) {
+  const hash = decodeURIComponent(params?.hash || '');
+  const [loading, setLoading] = useState(true);
+  const [record, setRecord] = useState<any | null>(null);
 
-    return {
-      area,
-      rate,
-      basicCost,
-      plc,
-      parking,
-      taxable,
-      gstPct,
-      gstAmt,
-      grandTotal,
+  useEffect(() => {
+    const fetchVerification = async () => {
+      if (!hash) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const { data } = await supabase
+          .from('customer_receipts')
+          .select('*')
+          .or(`receipt_no.eq.${hash},id.eq.${hash}`)
+          .maybeSingle();
+
+        if (data) {
+          setRecord(data);
+        }
+      } catch (err) {
+        console.error('Verification lookup error:', err);
+      } finally {
+        setLoading(false);
+      }
     };
-  }, [selectedUnit]);
 
-  if (units.length === 0) {
-    return null;
-  }
+    fetchVerification();
+  }, [hash]);
 
   return (
-    <div className="mb-6 rounded-2xl border border-slate-300 bg-white p-5 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-        <div>
-          <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-sky-700">
-            <Building2 className="h-4 w-4" />
-            Interactive Tower Elevation &amp; Unit Matrix
-          </div>
-          <h3 className="mt-0.5 text-base font-black text-slate-900">
-            {projectName} — Floor-Wise Inventory &amp; Instant Cost Sheet
-          </h3>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-          <span className="rounded border border-emerald-400 bg-emerald-50 px-2 py-0.5 text-emerald-900">
-            Available
-          </span>
-          <span className="rounded border border-amber-400 bg-amber-100 px-2 py-0.5 text-amber-900">
-            Hold / Token
-          </span>
-          <span className="rounded border border-sky-600 bg-sky-600 px-2 py-0.5 text-white">
-            Booked / Sold
-          </span>
-          <span className="rounded border border-purple-400 bg-purple-100 px-2 py-0.5 text-purple-900">
-            Landowner
-          </span>
-        </div>
-      </div>
-
-      <div className="mt-4 space-y-2.5">
-        {floors.map(([floorNum, floorUnits]) => (
-          <div
-            key={floorNum}
-            className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-center"
-          >
-            <div className="flex w-28 shrink-0 items-center gap-1.5 text-xs font-black uppercase text-slate-700">
-              <Layers className="h-3.5 w-3.5 text-sky-600" />
-              {floorNum === 0 ? 'Ground Flr' : `Floor ${floorNum}`}
-            </div>
-
-            <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-              {floorUnits
-                .slice()
-                .sort((a, b) => a.unit_number.localeCompare(b.unit_number))
-                .map((unit) => (
-                  <button
-                    key={unit.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedUnit(unit);
-                      setProspectName(unit.customer_name || '');
-                      setShowCostSheet(false);
-                    }}
-                    className={`rounded-xl border p-2.5 text-left transition ${getBadgeStyle(
-                      unit.status
-                    )} ${
-                      selectedUnit?.id === unit.id ? 'ring-2 ring-slate-900' : ''
-                    }`}
-                  >
-                    <div className="text-xs font-black">{unit.unit_number}</div>
-                    <div className="mt-0.5 text-[10px] font-semibold opacity-90">
-                      {unit.unit_type || '3 BHK'} • {unit.area_sqft} sq.ft
-                    </div>
-                    <div className="mt-1 truncate text-[10px] font-extrabold uppercase">
-                      {unit.customer_name ? unit.customer_name : unit.status}
-                    </div>
-                  </button>
-                ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {selectedUnit && costBreakdown && (
-        <div className="mt-5 rounded-xl border border-sky-300 bg-sky-50/70 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="min-h-screen bg-slate-100 py-8 px-4 text-slate-900">
+      <div className="max-w-4xl mx-auto">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 mb-6 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            {loading ? (
+              <Loader2 className="w-6 h-6 text-sky-600 animate-spin" />
+            ) : record ? (
+              <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+            ) : (
+              <ShieldAlert className="w-6 h-6 text-amber-600" />
+            )}
             <div>
-              <div className="flex items-center gap-1.5 text-xs font-black text-sky-900">
-                <Calculator className="h-4 w-4 text-sky-700" />
-                Unit {selectedUnit.unit_number} ({selectedUnit.area_sqft} Sq.Ft @{' '}
-                {formatINR(costBreakdown.rate)}/Sq.Ft)
-              </div>
-              <div className="mt-0.5 text-xs font-semibold text-slate-700">
-                All-Inclusive Value (incl. Car Parking &amp; {costBreakdown.gstPct}% GST):{' '}
-                <strong className="text-slate-950">
-                  {formatINR(costBreakdown.grandTotal)}
-                </strong>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={prospectName}
-                onChange={(e) => setProspectName(e.target.value)}
-                placeholder="Customer / Buyer Name"
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 outline-none focus:border-sky-600"
-              />
-              <button
-                type="button"
-                onClick={() => setShowCostSheet((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-700 bg-sky-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-[0_2px_0_#0369a1] hover:bg-sky-700"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                {showCostSheet ? 'Hide A4 Cost Sheet' : 'Generate A4 Cost Sheet'}
-              </button>
+              <h1 className="text-base font-extrabold text-slate-900">
+                UNIVERSAL ENGICON PVT. LTD. — Digital Document Verification
+              </h1>
+              <p className="text-xs font-mono text-slate-500">
+                Verification Reference: {hash || 'N/A'}
+              </p>
             </div>
           </div>
 
-          {showCostSheet && (
-            <div className="mt-4">
-              <OfficialPrintDocument
-                docType="OFFICIAL COST QUOTATION"
-                documentTitle="OFFICIAL COST QUOTATION"
-                documentNumber={`UE/PAT/CS/${selectedUnit.unit_number}`}
-                documentDate={new Date().toLocaleDateString('en-IN')}
-                projectName={projectName}
-                partyName={prospectName.trim() || 'Valued Homebuyer'}
-                partyAddress={`Unit No: ${selectedUnit.unit_number} • Floor ${selectedUnit.floor_no} (${selectedUnit.area_sqft} Sq.Ft)`}
-                items={[
-                  {
-                    description: `Basic Sale Price (${selectedUnit.area_sqft} Sq.Ft @ ${formatINR(costBreakdown.rate)}/Sq.Ft)`,
-                    unit: 'Sq.Ft',
-                    quantity: selectedUnit.area_sqft,
-                    rate: costBreakdown.rate,
-                    amount: costBreakdown.basicCost,
-                  },
-                  {
-                    description: 'Preferential Location Charges (PLC) & Amenities',
-                    unit: 'LS',
-                    quantity: 1,
-                    rate: costBreakdown.plc,
-                    amount: costBreakdown.plc,
-                  },
-                  {
-                    description: 'Covered Car Parking & Club Membership',
-                    unit: 'Slot',
-                    quantity: 1,
-                    rate: costBreakdown.parking,
-                    amount: costBreakdown.parking,
-                  },
-                ]}
-                subTotal={costBreakdown.taxable}
-                gstAmount={costBreakdown.gstAmt}
-                grandTotal={costBreakdown.grandTotal}
-                termsOrRemarks={[
-                  '1. Booking Token: 10% of Total Consideration Value payable at allotment.',
-                  '2. Construction-Linked Plan (CLP) installments payable within 15 days of slab demand notice.',
-                  '3. Stamp Duty, Registration & Municipal Mutation charges payable as per Bihar Govt. norms at possession.',
-                ].join('\n')}
-                onClose={() => setShowCostSheet(false)}
-              />
-            </div>
-          )}
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-bold ${
+              loading
+                ? 'bg-slate-100 text-slate-600'
+                : record
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-amber-100 text-amber-800'
+            }`}
+          >
+            {loading ? 'Verifying...' : record ? 'VERIFIED AUTHENTIC' : 'REFERENCE LOGGED'}
+          </span>
         </div>
-      )}
+
+        {!loading && record && (
+          <OfficialPrintDocument
+            docType="CUSTOMER PAYMENT RECEIPT"
+            documentTitle="CUSTOMER PAYMENT RECEIPT"
+            documentNumber={record.receipt_no || hash}
+            documentDate={(record.payment_date || record.created_at || new Date().toISOString()).slice(0, 10)}
+            projectName={record.project_name || 'Universal Engicon Project'}
+            partyName={record.customer_name || 'Valued Customer'}
+            items={[
+              {
+                description: `Payment Received (${record.payment_mode || 'Bank Transfer'}) — Unit ${record.unit_number || ''}`,
+                unit: 'Nos',
+                quantity: 1,
+                rate: Number(record.amount_paid || record.amount || 0),
+                amount: Number(record.amount_paid || record.amount || 0),
+              },
+            ]}
+            subTotal={Number(record.amount_paid || record.amount || 0)}
+            gstAmount={0}
+            grandTotal={Number(record.amount_paid || record.amount || 0)}
+            termsOrRemarks="Digitally verified via UNIVERSAL ENGICON PVT. LTD. Enterprise QR Verification Portal."
+          />
+        )}
+
+        {!loading && !record && (
+          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-600">
+            No matching payment receipt found for reference <span className="font-mono font-bold">{hash}</span>, or the document has not been synced yet.
+          </div>
+        )}
+      </div>
     </div>
   );
 }
