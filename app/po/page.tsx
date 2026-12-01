@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
+import { logAuditEvent } from '@/lib/auditLogger';
 import {
   FileCheck2,
   Plus,
@@ -15,7 +16,6 @@ import {
   Printer,
   Trash2,
   Building2,
-  IndianRupee,
   AlertCircle,
   X,
   Lock,
@@ -100,9 +100,6 @@ const ROLE_LABELS: Record<ErpRole, string> = {
 
 const UNITS = ['Bags', 'MT', 'Cum', 'Sqft', 'Rmt', 'Nos', 'Kg', 'Ltr', 'Set', 'Lot'];
 
-/**
- * Tiered PO Approval Policy Evaluator
- */
 function evaluateApprovalPolicy(grandTotal: number): {
   tier: string;
   requiredRole: ErpRole;
@@ -174,7 +171,6 @@ export default function PurchaseOrderApprovalPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Create PO Modal State
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
   const [poForm, setPoForm] = useState({
     po_number: '',
@@ -204,11 +200,8 @@ export default function PurchaseOrderApprovalPage() {
     },
   ]);
 
-  // Review / Approve Modal State
   const [reviewPO, setReviewPO] = useState<PurchaseOrderRecord | null>(null);
   const [approvalRemarks, setApprovalRemarks] = useState<string>('');
-
-  // A4 Print Preview Modal State
   const [printPO, setPrintPO] = useState<PurchaseOrderRecord | null>(null);
 
   const showToast = (msg: string) => {
@@ -216,7 +209,6 @@ export default function PurchaseOrderApprovalPage() {
     setTimeout(() => setSuccessMsg(null), 4500);
   };
 
-  // Sync role from cookie/localStorage if present
   useEffect(() => {
     try {
       const savedRole =
@@ -426,7 +418,6 @@ export default function PurchaseOrderApprovalPage() {
     setLineItems((prev) => prev.filter((item) => item.id !== id));
   };
 
-  // Live Financial Totals & Policy Calculation
   const totals = useMemo(() => {
     const subtotal = lineItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
     const gstAmount = Number(((subtotal * Number(poForm.gst_rate)) / 100).toFixed(2));
@@ -454,9 +445,11 @@ export default function PurchaseOrderApprovalPage() {
     setSubmitting(true);
     setErrorMsg(null);
 
+    const cleanPONumber = poForm.po_number.trim();
+
     const { error } = await supabase.from('purchase_orders').insert([
       {
-        po_number: poForm.po_number.trim(),
+        po_number: cleanPONumber,
         po_date: poForm.po_date,
         mr_reference: poForm.mr_reference.trim(),
         project_id: poForm.project_id,
@@ -485,9 +478,20 @@ export default function PurchaseOrderApprovalPage() {
     if (error) {
       setErrorMsg(`PO creation failed: ${error.message}`);
     } else {
+      await logAuditEvent({
+        action: 'CREATE_PO',
+        module: 'PURCHASE_ORDERS',
+        recordId: cleanPONumber,
+        details: {
+          vendor_name: poForm.vendor_name.trim(),
+          project_name: poForm.project_name.trim(),
+          grand_total: totals.grandTotal,
+          required_approver_role: totals.policy.requiredRole,
+        },
+      });
       setShowCreateModal(false);
       showToast(
-        `${poForm.po_number} create ho gaya aur ${totals.policy.requiredRole} approval queue mein chala gaya.`
+        `${cleanPONumber} create ho gaya aur ${totals.policy.requiredRole} approval queue mein chala gaya.`
       );
       fetchAllData();
     }
@@ -504,6 +508,8 @@ export default function PurchaseOrderApprovalPage() {
     setSubmitting(true);
     setErrorMsg(null);
 
+    const remarksText = approvalRemarks.trim() || 'Approved per Procurement Policy';
+
     const { error } = await supabase
       .from('purchase_orders')
       .update({
@@ -511,7 +517,7 @@ export default function PurchaseOrderApprovalPage() {
         approved_by: `${currentRole} (Authorized Signatory)`,
         approved_by_role: currentRole,
         approved_at: new Date().toISOString(),
-        approval_remarks: approvalRemarks.trim() || 'Approved per Procurement Policy',
+        approval_remarks: remarksText,
         updated_at: new Date().toISOString(),
       })
       .eq('id', reviewPO.id);
@@ -521,6 +527,17 @@ export default function PurchaseOrderApprovalPage() {
     if (error) {
       setErrorMsg(`Approval failed: ${error.message}`);
     } else {
+      await logAuditEvent({
+        action: 'APPROVE_PO',
+        module: 'PURCHASE_ORDERS',
+        recordId: reviewPO.po_number,
+        details: {
+          vendor_name: reviewPO.vendor_name,
+          grand_total: reviewPO.grand_total,
+          approved_by_role: currentRole,
+          remarks: remarksText,
+        },
+      });
       setReviewPO(null);
       setApprovalRemarks('');
       showToast(`${reviewPO.po_number} approved ho gaya.`);
@@ -543,6 +560,8 @@ export default function PurchaseOrderApprovalPage() {
     setSubmitting(true);
     setErrorMsg(null);
 
+    const remarksText = approvalRemarks.trim();
+
     const { error } = await supabase
       .from('purchase_orders')
       .update({
@@ -550,7 +569,7 @@ export default function PurchaseOrderApprovalPage() {
         approved_by: currentRole,
         approved_by_role: currentRole,
         approved_at: new Date().toISOString(),
-        approval_remarks: approvalRemarks.trim(),
+        approval_remarks: remarksText,
         updated_at: new Date().toISOString(),
       })
       .eq('id', reviewPO.id);
@@ -560,6 +579,17 @@ export default function PurchaseOrderApprovalPage() {
     if (error) {
       setErrorMsg(`Rejection failed: ${error.message}`);
     } else {
+      await logAuditEvent({
+        action: 'REJECT_PO',
+        module: 'PURCHASE_ORDERS',
+        recordId: reviewPO.po_number,
+        details: {
+          vendor_name: reviewPO.vendor_name,
+          grand_total: reviewPO.grand_total,
+          rejected_by_role: currentRole,
+          reason: remarksText,
+        },
+      });
       setReviewPO(null);
       setApprovalRemarks('');
       showToast(`${reviewPO.po_number} reject kar diya gaya.`);
@@ -596,7 +626,6 @@ export default function PurchaseOrderApprovalPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 p-4 md:p-6">
-      {/* Top Enterprise Header */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm mb-6 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="p-2.5 bg-indigo-600 text-white rounded-lg shadow-sm">
@@ -613,7 +642,6 @@ export default function PurchaseOrderApprovalPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Active Role Authority Selector */}
           <div className="flex items-center gap-2 bg-slate-100 border border-slate-300 px-3 py-1.5 rounded-lg">
             <span className="text-xs font-bold text-slate-600 uppercase">Active Role:</span>
             <select
@@ -648,7 +676,6 @@ export default function PurchaseOrderApprovalPage() {
         </div>
       </div>
 
-      {/* Site Engineer Restriction Notice */}
       {currentRole === 'SITE_ENGINEER' && (
         <div className="mb-5 bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-xl text-sm flex items-center gap-3">
           <Lock className="w-5 h-5 text-amber-600 shrink-0" />
@@ -658,7 +685,6 @@ export default function PurchaseOrderApprovalPage() {
         </div>
       )}
 
-      {/* Alerts */}
       {errorMsg && (
         <div className="mb-4 flex items-center justify-between gap-2 bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm font-medium">
           <div className="flex items-center gap-2">
@@ -678,7 +704,6 @@ export default function PurchaseOrderApprovalPage() {
         </div>
       )}
 
-      {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div className="bg-white p-4 rounded-xl border border-amber-200 shadow-sm">
           <p className="text-xs font-bold uppercase text-amber-700">Pending Approval</p>
@@ -712,7 +737,6 @@ export default function PurchaseOrderApprovalPage() {
         </div>
       </div>
 
-      {/* Main Table Card */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex flex-wrap gap-2">
@@ -880,7 +904,6 @@ export default function PurchaseOrderApprovalPage() {
             </div>
 
             <form onSubmit={handleCreatePO} className="p-5 space-y-5">
-              {/* Live Approval Tier Indicator */}
               <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-indigo-950">
                   <ShieldAlert className="w-4 h-4 text-indigo-600 shrink-0" />
@@ -891,7 +914,6 @@ export default function PurchaseOrderApprovalPage() {
                 </span>
               </div>
 
-              {/* Header Fields */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
@@ -936,7 +958,6 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
               </div>
 
-              {/* Project & Vendor Selection */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
@@ -1041,7 +1062,6 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
               </div>
 
-              {/* Line Items Builder */}
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <div className="bg-slate-100 px-4 py-2.5 flex items-center justify-between border-b border-slate-200">
                   <span className="text-xs font-bold uppercase text-slate-700">
@@ -1122,7 +1142,6 @@ export default function PurchaseOrderApprovalPage() {
                   ))}
                 </div>
 
-                {/* Totals Footer */}
                 <div className="bg-slate-50 p-4 border-t border-slate-200 flex flex-col items-end text-xs space-y-1">
                   <div>
                     Subtotal: <strong>₹{totals.subtotal.toLocaleString('en-IN')}</strong>
@@ -1182,7 +1201,6 @@ export default function PurchaseOrderApprovalPage() {
             </div>
 
             <div className="p-5 space-y-4">
-              {/* Policy Gate Check Banner */}
               {(() => {
                 const check = canRoleApprovePO(currentRole, reviewPO.grand_total);
                 return check.allowed ? (
@@ -1203,7 +1221,6 @@ export default function PurchaseOrderApprovalPage() {
                 );
               })()}
 
-              {/* Line Items Summary */}
               <div className="border border-slate-200 rounded-lg overflow-hidden">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100 border-b border-slate-200 font-bold text-slate-600">
@@ -1313,9 +1330,7 @@ export default function PurchaseOrderApprovalPage() {
               </div>
             </div>
 
-            {/* A4 Printable Sheet */}
             <div className="p-8 space-y-6 text-slate-900 text-xs">
-              {/* Company Letterhead */}
               <div className="border-b-2 border-slate-900 pb-4 flex items-start justify-between">
                 <div>
                   <h1 className="text-xl font-extrabold tracking-wide text-slate-900">
@@ -1336,7 +1351,6 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
               </div>
 
-              {/* Vendor & Delivery Info */}
               <div className="grid grid-cols-2 gap-4 border border-slate-300 rounded p-3">
                 <div>
                   <div className="font-bold uppercase text-slate-500 text-[10px] mb-1">
@@ -1358,7 +1372,6 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
               </div>
 
-              {/* Items Table */}
               <table className="w-full border-collapse border border-slate-400">
                 <thead>
                   <tr className="bg-slate-100 font-bold">
@@ -1396,7 +1409,6 @@ export default function PurchaseOrderApprovalPage() {
                 </tbody>
               </table>
 
-              {/* Financial Summary */}
               <div className="flex justify-end">
                 <div className="w-64 border border-slate-400 p-3 space-y-1">
                   <div className="flex justify-between">
@@ -1418,7 +1430,6 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
               </div>
 
-              {/* Approval & Signatory Footer */}
               <div className="pt-8 border-t border-slate-300 flex items-end justify-between">
                 <div className="text-[11px] text-slate-600">
                   <div>

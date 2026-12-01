@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
+import { logAuditEvent } from "@/lib/auditLogger";
 import {
   AlertCircle,
   BadgeCheck,
@@ -10,7 +11,6 @@ import {
   Clock,
   FileCheck2,
   HardHat,
-  IndianRupee,
   Lock,
   RefreshCw,
   Search,
@@ -37,6 +37,7 @@ interface ExecutiveApprovalItem {
   title: string;
   partyName: string;
   projectName: string;
+  branchCode: string;
   amount: number;
   requestedBy: string;
   createdAt: string;
@@ -72,7 +73,7 @@ export default function MDExecutiveApprovalPage() {
   }, []);
 
   const [userRole, setUserRole] = useState<UserRole>("MD");
-  const [userEmail, setUserEmail] = useState<string>("MD@UNIVERSALENGICON");
+  const [userEmail, setUserEmail] = useState<string>("khalidahmad@universalengicon.com");
   const [loading, setLoading] = useState<boolean>(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<
@@ -164,7 +165,8 @@ export default function MDExecutiveApprovalPage() {
               partyName: String(
                 p.vendor_name || p.supplier_name || "Registered Vendor"
               ),
-              projectName: String(p.project_name || p.site_name || "Sahar Apartment"),
+              projectName: String(p.project_name || p.site_name || "SAHAR APARTMENT"),
+              branchCode: String(p.branch_code || "PAT-HQ"),
               amount,
               requestedBy: String(p.created_by_role || "VP_PROCUREMENT"),
               createdAt: String(p.created_at || ""),
@@ -175,7 +177,7 @@ export default function MDExecutiveApprovalPage() {
         });
       }
 
-      // 2. Contractor RA Bills (Pending Executive Certification or > ₹5,00,000)
+      // 2. Contractor RA Bills
       if (!raRes.error && Array.isArray(raRes.data)) {
         raRes.data.forEach((r: Record<string, unknown>) => {
           const idStr = String(r.id || "");
@@ -186,7 +188,7 @@ export default function MDExecutiveApprovalPage() {
           const tds = Number(r.tds_amount ?? 0);
           const retention = Number(r.retention_amount ?? 0);
           const net = Number(
-            r.net_payable ?? r.net_amount ?? gross + gst - tds - retention
+            r.net_payable ?? r.net_payable_amount ?? r.net_amount ?? gross + gst - tds - retention
           );
           const st = String(r.status || "PENDING").toUpperCase();
 
@@ -201,11 +203,12 @@ export default function MDExecutiveApprovalPage() {
             sourceTable: "ra_bills",
             category: "CONTRACTOR_RA",
             refNo: String(
-              r.ra_number || r.bill_number || `RA-${idStr.slice(0, 6).toUpperCase()}`
+              r.ra_number || r.bill_no || r.bill_number || `RA-${idStr.slice(0, 6).toUpperCase()}`
             ),
             title: "Contractor Running Account (RA) Bill Sign-Off",
             partyName: String(r.contractor_name || r.vendor_name || "Sub-Contractor"),
-            projectName: String(r.project_name || r.site_name || "Sahar Apartment"),
+            projectName: String(r.project_name || r.site_name || "SAHAR APARTMENT"),
+            branchCode: String(r.branch_code || "PAT-HQ"),
             amount: net,
             requestedBy: String(r.submitted_by || "Billing / Site Engineer"),
             createdAt: String(r.bill_date || r.created_at || ""),
@@ -234,6 +237,7 @@ export default function MDExecutiveApprovalPage() {
             title: String(a.title || a.request_type || "Executive Fund Authorization"),
             partyName: String(a.party_name || a.vendor_name || "Treasury / Site"),
             projectName: String(a.project_name || "Corporate / Active Site"),
+            branchCode: String(a.branch_code || "PAT-HQ"),
             amount: Number(a.amount ?? a.total_amount ?? 0),
             requestedBy: String(a.requested_by || "Accounts / Operations"),
             createdAt: String(a.created_at || ""),
@@ -294,15 +298,27 @@ export default function MDExecutiveApprovalPage() {
         throw new Error(updateErr.message);
       }
 
-      // 2. Write immutable audit record into erp_audit_logs
-      await supabase.from("erp_audit_logs").insert({
-        table_name: item.sourceTable,
-        record_id: item.id,
-        action: `MD_${finalStatus}`,
-        changed_by: userEmail,
-        details: `${item.refNo} (${item.partyName} - ${formatINR(
-          item.amount
-        )}) marked ${finalStatus} by MD. Note: ${noteText}`,
+      // 2. Write standardized immutable audit record via central auditLogger
+      await logAuditEvent({
+        action: `MD_${finalStatus}_${item.category}`,
+        module:
+          item.sourceTable === "purchase_orders"
+            ? "PURCHASE_ORDERS"
+            : item.sourceTable === "ra_bills"
+            ? "RA_BILLING"
+            : "MD_EXECUTIVE_APPROVALS",
+        recordId: item.refNo,
+        branchCode: item.branchCode,
+        details: {
+          source_table: item.sourceTable,
+          record_db_id: item.id,
+          decision: finalStatus,
+          party_name: item.partyName,
+          project_name: item.projectName,
+          amount: item.amount,
+          authorized_by: userEmail,
+          md_remarks: noteText,
+        },
       });
 
       showToast(
