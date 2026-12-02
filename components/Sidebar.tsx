@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { createClient } from '@supabase/supabase-js';
 import {
   LayoutDashboard,
   FolderKanban,
@@ -25,14 +26,25 @@ import {
   LogOut,
   UserCheck,
 } from 'lucide-react';
-import { canAccessRoute, type ErpRole } from '@/lib/rbac';
+import { canAccessRoute, clearErpRoleCookieClient, type ErpRole } from '@/lib/rbac';
 import { clearErpRoleSession, getClientErpRole } from '@/lib/erp-session';
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
+
+interface NavSubItem {
+  label: string;
+  href: string;
+  tab?: string;
+}
 
 interface NavItem {
   label: string;
   href: string;
   icon: React.ReactNode;
-  children?: { label: string; href: string; tab?: string }[];
+  children?: NavSubItem[];
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -138,16 +150,25 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 function checkRouteAllowed(role: ErpRole | null, href: string): boolean {
-  if (!role) return true;
+  if (!role) return false;
   const baseHref = href.split('?')[0];
-  if (
-    baseHref === '/projects' ||
-    baseHref === '/site-payments' ||
-    baseHref === '/hr-provisioning'
-  ) {
-    const allowed = canAccessRoute(role, baseHref);
-    return allowed || canAccessRoute(role, '/hr') || canAccessRoute(role, '/mr') || canAccessRoute(role, '/');
+
+  if (baseHref === '/hr-provisioning') {
+    return role === 'MD' || role === 'ADMIN' || role === 'HR_MANAGER' || role === 'IT_ADMIN';
   }
+  if (baseHref === '/it-provisioning') {
+    return role === 'MD' || role === 'ADMIN' || role === 'IT_ADMIN';
+  }
+  if (baseHref === '/milestones') {
+    return canAccessRoute(role, '/sales');
+  }
+  if (baseHref === '/mb-bills') {
+    return canAccessRoute(role, '/ra') || canAccessRoute(role, '/contractor-bills');
+  }
+  if (baseHref === '/bank') {
+    return canAccessRoute(role, '/finance');
+  }
+
   return canAccessRoute(role, baseHref);
 }
 
@@ -175,9 +196,16 @@ export default function Sidebar() {
     }
   }, [pathname]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // ignore signOut network errors
+    }
     clearErpRoleSession();
-    router.push('/login');
+    clearErpRoleCookieClient();
+    setRole(null);
+    router.replace('/login');
     router.refresh();
   };
 
@@ -196,7 +224,7 @@ export default function Sidebar() {
         <div className="mt-3 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-sky-200 shadow-[0_2px_0_#cbd5e1]">
           <UserCheck className="w-3.5 h-3.5 text-sky-600 shrink-0" />
           <span className="text-xs font-bold text-slate-700 truncate">
-            Role: {role ?? 'Not Authenticated'}
+            Role: {role ?? 'Authenticating...'}
           </span>
         </div>
       </div>
@@ -214,13 +242,17 @@ export default function Sidebar() {
             }
           };
 
+          const visibleChildren = item.children
+            ? item.children.filter((sub) => checkRouteAllowed(role, sub.href))
+            : undefined;
+
           const isActive =
             pathname === item.href ||
             pathname.startsWith(`${item.href}/`) ||
-            (item.children &&
-              item.children.some((c) => pathname === c.href.split('?')[0]));
+            (visibleChildren &&
+              visibleChildren.some((c) => pathname === c.href.split('?')[0]));
 
-          if (item.children) {
+          if (visibleChildren && visibleChildren.length > 0) {
             return (
               <div key={item.label} className="space-y-1.5">
                 <button
@@ -245,7 +277,7 @@ export default function Sidebar() {
 
                 {isOpen && (
                   <div className="pl-4 space-y-1.5 border-l-2 border-sky-300 ml-3">
-                    {item.children.map((sub) => {
+                    {visibleChildren.map((sub) => {
                       const subBase = sub.href.split('?')[0];
                       const subActive =
                         isHrGroup && sub.tab
