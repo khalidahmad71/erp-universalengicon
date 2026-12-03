@@ -38,14 +38,14 @@ interface HRProvisioningRequest {
 }
 
 const ERP_ROLES = [
-  { value: 'SITE_ENGINEER', label: 'Site Engineer (DPR, MR, GRN — PO Approval Locked)' },
+  { value: 'SITE_ENGINEER', label: 'Site Engineer (DPR, MR, GRN — PO Creation Locked)' },
   { value: 'STORE_MANAGER', label: 'Central Store Manager (Inventory & Stock Issue)' },
-  { value: 'PURCHASE_OFFICER', label: 'Purchase Officer (PO Approval ≤ ₹20,000)' },
-  { value: 'PURCHASE_MANAGER', label: 'Purchase Manager (PO Approval ₹20,001 – ₹5,00,000)' },
-  { value: 'VP_PROCUREMENT', label: 'VP Procurement (PO Approval > ₹5,00,000)' },
+  { value: 'PURCHASE_OFFICER', label: 'Purchase Officer (Create PO & Approve ≤ ₹20,000)' },
+  { value: 'PURCHASE_MANAGER', label: 'Purchase Manager (Create PO & Approve ₹20k – ₹5L)' },
+  { value: 'VP_PROCUREMENT', label: 'VP Procurement (Approval Only > ₹5,00,000)' },
   { value: 'ACCOUNTANT', label: 'Finance & GST Accountant (RA Bills, GST, TDS)' },
-  { value: 'HR_MANAGER', label: 'HR Manager (Staff Onboarding & Provisioning)' },
-  { value: 'IT_ADMIN', label: 'IT Department Admin (User Login Provisioning)' },
+  { value: 'HR_MANAGER', label: 'HR Manager (Recruitment & Login Initiation)' },
+  { value: 'IT_ADMIN', label: 'IT Department Admin (User Login Activation)' },
 ];
 
 const BRANCHES = [
@@ -62,13 +62,12 @@ export default function HRITProvisioningDeskPage() {
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'ALL' | ProvisionStatus>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [activeDeskRole, setActiveDeskRole] = useState<string>('MD');
-  const [actorEmail, setActorEmail] = useState<string>('khalidahmad@universalengicon.com');
+  const [activeDeskRole, setActiveDeskRole] = useState<string>('HR_MANAGER');
+  const [actorEmail, setActorEmail] = useState<string>('hr@universalengicon.com');
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // HR New Request Modal
   const [showHRModal, setShowHRModal] = useState<boolean>(false);
   const [hrForm, setHrForm] = useState({
     employee_name: '',
@@ -124,15 +123,17 @@ export default function HRITProvisioningDeskPage() {
     fetchRequests();
   }, []);
 
-  const canHRRaise = ['MD', 'ADMIN', 'HR_MANAGER'].includes(activeDeskRole);
-  const canITProvision = ['MD', 'ADMIN', 'IT_ADMIN'].includes(activeDeskRole);
+  // Governance Policy: MD & VP do NOT do clerical login creation.
+  // HR Manager / Dept Head raises & verifies; IT Admin activates login.
+  const canHRRaise = ['HR_MANAGER', 'ADMIN'].includes(activeDeskRole);
+  const canITProvision = ['IT_ADMIN', 'ADMIN'].includes(activeDeskRole);
+  const isExecutiveReadOnly = ['MD', 'VP_PROCUREMENT'].includes(activeDeskRole);
 
-  // 1. HR Raises Login Provisioning Request
   const handleCreateHRRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canHRRaise) {
       setErrorMsg(
-        `Access Restricted: Role ${activeDeskRole} ko HR Provisioning Request raise karne ki permission nahi hai.`
+        `Delegation Policy (${activeDeskRole}): Login ID request sirf HR Manager / Department Head hi raise kar sakte hain.`
       );
       return;
     }
@@ -148,7 +149,7 @@ export default function HRITProvisioningDeskPage() {
     setErrorMsg(null);
 
     const reqNo = `HR-PROV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(
-      100 + Math.random() * 900
+      100 + Math.random() * 899
     )}`;
     const initialStatus: ProvisionStatus = hrForm.auto_approve_hr ? 'APPROVED' : 'PENDING';
 
@@ -197,16 +198,15 @@ export default function HRITProvisioningDeskPage() {
         auto_approve_hr: true,
       });
       showToast(
-        `${reqNo} (${cleanName}) submit ho gaya. Ab IT Department is employee ko ERP mein provision kar sakta hai.`
+        `${reqNo} (${cleanName}) submit ho gaya. Ab IT Admin is employee ka login activate kar sakta hai.`
       );
       fetchRequests();
     }
   };
 
-  // 2. HR Head Approves a Pending Request
   const handleHRApprove = async (req: HRProvisioningRequest) => {
     if (!canHRRaise) {
-      setErrorMsg('Sirf HR Manager ya MD hi HR Provisioning Request approve kar sakte hain.');
+      setErrorMsg('Sirf HR Manager / Department Head hi HR request approve kar sakte hain.');
       return;
     }
 
@@ -233,23 +233,22 @@ export default function HRITProvisioningDeskPage() {
           assigned_role: req.assigned_role,
         },
       });
-      showToast(`${req.request_no} HR approved — IT Provisioning ke liye unlocked.`);
+      showToast(`${req.request_no} HR approved — IT Admin ke liye unlocked.`);
       fetchRequests();
     }
   };
 
-  // 3. IT Department One-Click Provision (Enforces HR Gate & Writes to profiles)
   const handleITProvision = async (req: HRProvisioningRequest) => {
     if (!canITProvision) {
       setErrorMsg(
-        `Access Restricted: Role ${activeDeskRole} ko IT Login Provisioning ki permission nahi hai.`
+        `Delegation Policy (${activeDeskRole}): Login ID aur Role activate karne ka kaam sirf IT Admin Desk ka hai.`
       );
       return;
     }
 
     if (req.status !== 'APPROVED') {
       setErrorMsg(
-        `IT PROVISIONING BLOCKED: ${req.employee_email} ke liye HR approval pending hai. Pehle HR approval zaroori hai.`
+        `IT PROVISIONING BLOCKED: ${req.employee_email} ke liye HR approval pending hai.`
       );
       return;
     }
@@ -257,7 +256,6 @@ export default function HRITProvisioningDeskPage() {
     setSubmitting(true);
     setErrorMsg(null);
 
-    // Check if user already exists in profiles by email
     const { data: existingProfile } = await supabase
       .from('profiles')
       .select('id, email')
@@ -265,7 +263,6 @@ export default function HRITProvisioningDeskPage() {
       .maybeSingle();
 
     if (existingProfile?.id) {
-      // Update existing profile role & branch
       const { error: updErr } = await supabase
         .from('profiles')
         .update({
@@ -289,7 +286,6 @@ export default function HRITProvisioningDeskPage() {
         })
         .eq('id', req.id);
     } else {
-      // Insert new profile record (Database trigger enforces APPROVED HR ticket and auto-marks PROVISIONED)
       const { error: insErr } = await supabase.from('profiles').insert([
         {
           id: crypto.randomUUID(),
@@ -305,6 +301,14 @@ export default function HRITProvisioningDeskPage() {
         setErrorMsg(`Database Gate Error: ${insErr.message}`);
         return;
       }
+
+      await supabase
+        .from('hr_provisioning_requests')
+        .update({
+          status: 'PROVISIONED',
+          provisioned_at: new Date().toISOString(),
+        })
+        .eq('id', req.id);
     }
 
     await logAuditEvent({
@@ -322,13 +326,17 @@ export default function HRITProvisioningDeskPage() {
 
     setSubmitting(false);
     showToast(
-      `Success: ${req.employee_name} (${req.assigned_role}) ka ERP access provision ho gaya aur Audit Log mein record ho gaya.`
+      `Success: ${req.employee_name} (${req.assigned_role}) ka ERP access IT Admin dwara activate ho gaya.`
     );
     fetchRequests();
   };
 
-  // 4. Reject Request
   const handleRejectRequest = async (req: HRProvisioningRequest) => {
+    if (!canHRRaise && !canITProvision) {
+      setErrorMsg('Sirf HR Manager ya IT Admin hi ticket reject kar sakte hain.');
+      return;
+    }
+
     const reason = window.prompt('Rejection reason enter karein:');
     if (reason === null) return;
 
@@ -400,7 +408,7 @@ export default function HRITProvisioningDeskPage() {
               HR &amp; IT Login Provisioning Desk
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Strict Maker–Checker Gate: HR Approval Mandatory Before IT Access Provisioning
+              UNIVERSAL ENGICON PVT LTD • Delegated Access Control: HR Manager Initiates &amp; Approves → IT Admin Activates Login
             </p>
           </div>
         </div>
@@ -413,10 +421,11 @@ export default function HRITProvisioningDeskPage() {
               onChange={(e) => setActiveDeskRole(e.target.value)}
               className="text-xs font-bold text-sky-900 bg-transparent focus:outline-none"
             >
-              <option value="MD">MD (Full Authority)</option>
               <option value="HR_MANAGER">HR_MANAGER (Raise &amp; Approve HR)</option>
-              <option value="IT_ADMIN">IT_ADMIN (Provision Approved Only)</option>
-              <option value="SITE_ENGINEER">SITE_ENGINEER (View Only)</option>
+              <option value="IT_ADMIN">IT_ADMIN (Activate Login &amp; Role)</option>
+              <option value="ADMIN">ADMIN (System Backup)</option>
+              <option value="MD">MD (Audit View Only — No Clerical Entry)</option>
+              <option value="VP_PROCUREMENT">VP_PROCUREMENT (View Only)</option>
             </select>
           </div>
 
@@ -439,16 +448,22 @@ export default function HRITProvisioningDeskPage() {
         </div>
       </div>
 
+      {/* Executive Read-Only Notice for MD / VP */}
+      {isExecutiveReadOnly && (
+        <div className="mb-5 bg-amber-50 border border-amber-300 text-amber-950 px-4 py-3 rounded-xl text-xs md:text-sm flex items-center gap-3">
+          <Lock className="w-5 h-5 text-amber-600 shrink-0" />
+          <div>
+            <strong>Executive Delegation Policy ({activeDeskRole}):</strong> Staff login IDs aur roles banana{' '}
+            <strong>HR Manager</strong> aur <strong>IT Admin</strong> ki zimmedari hai. Aap yahan live audit status dekh sakte hain; testing ke liye upar <strong>Desk Role</strong> ko <strong>HR_MANAGER</strong> ya <strong>IT_ADMIN</strong> par switch karein.
+          </div>
+        </div>
+      )}
+
       {/* Policy Banner */}
       <div className="mb-5 bg-sky-50 border border-sky-200 text-sky-950 px-4 py-3 rounded-xl text-xs md:text-sm flex items-center gap-3">
-        <Lock className="w-5 h-5 text-sky-700 shrink-0" />
+        <ShieldCheck className="w-5 h-5 text-sky-700 shrink-0" />
         <div>
-          <strong>Zero-Bypass Security Policy Active:</strong> Database trigger{' '}
-          <code className="bg-white px-1.5 py-0.5 rounded border border-sky-200 font-mono text-xs">
-            trg_enforce_hr_provisioning_gate
-          </code>{' '}
-          ke tahat IT Department kisi bhi naye employee ko ERP mein add nahi kar sakta jab tak HR Department se{' '}
-          <strong>APPROVED</strong> Login Provisioning Request record na ho.
+          <strong>HR-to-IT Auto-Sync &amp; Maker-Checker Gate:</strong> HR &amp; Payroll mein recruit hote hi employee automatic is queue mein aata hai. HR Manager ke verify karne ke baad <strong>IT Admin</strong> ek click mein login ID aur department role activate karta hai.
         </div>
       </div>
 
@@ -489,7 +504,7 @@ export default function HRITProvisioningDeskPage() {
         <div className="bg-white p-4 rounded-xl border border-sky-200 shadow-sm">
           <p className="text-xs font-bold uppercase text-sky-700">Ready for IT Provisioning</p>
           <p className="text-2xl font-extrabold text-slate-900 mt-1">{stats.readyForIT}</p>
-          <p className="text-xs text-slate-500 mt-0.5">HR verified &amp; unlocked for IT</p>
+          <p className="text-xs text-slate-500 mt-0.5">HR verified &amp; unlocked for IT Admin</p>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-emerald-200 shadow-sm">
@@ -546,7 +561,7 @@ export default function HRITProvisioningDeskPage() {
               <Users className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <p className="text-slate-700 font-semibold">Koi Provisioning Request nahi mili</p>
               <p className="text-xs text-slate-500 mt-1">
-                Naye employee ka ERP access banane ke liye &ldquo;Raise HR Login Request&rdquo; par click karein.
+                HR Manager role se &ldquo;Raise HR Login Request&rdquo; click karein ya HR &amp; Payroll mein recruitment add karein.
               </p>
             </div>
           ) : (
@@ -693,7 +708,7 @@ export default function HRITProvisioningDeskPage() {
                   HR Login Provisioning Request
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Employee onboarding verification &amp; RBAC role assignment for IT Department
+                  Employee onboarding verification &amp; RBAC role assignment for IT Admin Desk
                 </p>
               </div>
               <button
@@ -805,7 +820,7 @@ export default function HRITProvisioningDeskPage() {
                   onChange={(e) =>
                     setHrForm({ ...hrForm, hr_remarks: e.target.value })
                   }
-                  placeholder="Offer letter signed, Aadhaar & PAN verified for Sahar Apartment..."
+                  placeholder="Offer letter signed, ID & PAN verified for Sahar Apartment..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -820,7 +835,7 @@ export default function HRITProvisioningDeskPage() {
                   className="w-4 h-4 accent-sky-700"
                 />
                 <span className="text-xs font-semibold text-sky-950">
-                  HR Head Sign-Off Included (Mark immediately APPROVED so IT can provision right away)
+                  HR Head Sign-Off Included (Mark immediately APPROVED so IT Admin can activate right away)
                 </span>
               </label>
 
