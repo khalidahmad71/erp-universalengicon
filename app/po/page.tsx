@@ -100,10 +100,10 @@ const ROLE_RANK: Record<ErpRole, number> = {
 };
 
 const ROLE_LABELS: Record<ErpRole, string> = {
-  MD: 'Managing Director (Unlimited Authority)',
-  VP_PROCUREMENT: 'VP Procurement (Above ₹5,00,000)',
-  PURCHASE_MANAGER: 'Purchase Manager (₹20,001 – ₹5,00,000)',
-  PURCHASE_OFFICER: 'Purchase Officer (Up to ₹20,000)',
+  MD: 'Managing Director (Approval Only — Unlimited Authority)',
+  VP_PROCUREMENT: 'VP Procurement (Approval Only — Above ₹5,00,000)',
+  PURCHASE_MANAGER: 'Purchase Manager (Create PO & Approve ₹20,001 – ₹5,00,000)',
+  PURCHASE_OFFICER: 'Purchase Officer (Create PO & Approve Up to ₹20,000)',
   SITE_ENGINEER: 'Site Engineer (Restricted — View & MR Only)',
   STORE_MANAGER: 'Central Store Manager (View Only)',
   ACCOUNTANT: 'Finance & GST Accountant (View Only)',
@@ -144,7 +144,6 @@ function detectMaterialTax(
     };
   }
 
-  // Standard Indian Construction GST Rules fallback
   if (clean.includes('cement') || clean.includes('opc') || clean.includes('ppc')) {
     return { hsn_code: '2523', gst_rate: 28, unit: 'Bags' };
   }
@@ -260,10 +259,13 @@ function canRoleApprovePO(currentRole: ErpRole, grandTotal: number): {
   };
 }
 
+/**
+ * Maker-Checker Segregation:
+ * PO sirf PURCHASE_OFFICER aur PURCHASE_MANAGER hi create kar sakte hain.
+ * MD aur VP_PROCUREMENT sirf approval triggers se approve/reject karenge.
+ */
 function canRoleCreatePO(currentRole: ErpRole): boolean {
-  return ['MD', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'PURCHASE_OFFICER'].includes(
-    currentRole
-  );
+  return ['PURCHASE_MANAGER', 'PURCHASE_OFFICER'].includes(currentRole);
 }
 
 export default function PurchaseOrderApprovalPage() {
@@ -273,7 +275,7 @@ export default function PurchaseOrderApprovalPage() {
   const [materialsMaster, setMaterialsMaster] = useState<MaterialMasterOption[]>([]);
   const [approvedMRs, setApprovedMRs] = useState<any[]>([]);
 
-  const [currentRole, setCurrentRole] = useState<ErpRole>('MD');
+  const [currentRole, setCurrentRole] = useState<ErpRole>('PURCHASE_OFFICER');
   const [activeTab, setActiveTab] = useState<
     'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'ALL'
   >('PENDING_APPROVAL');
@@ -357,7 +359,9 @@ export default function PurchaseOrderApprovalPage() {
         const rawItems = Array.isArray(row.items) ? row.items : [];
         const hydratedItems: POLineItem[] = rawItems.map((it: any) => {
           const itemRate = Number(it.gst_rate ?? fallbackRate);
-          const base = Number(it.amount ?? Number(it.quantity || 0) * Number(it.unit_rate || 0));
+          const base = Number(
+            it.amount ?? Number(it.quantity || 0) * Number(it.unit_rate || 0)
+          );
           const gstAmt = Number(it.gst_amount ?? ((base * itemRate) / 100).toFixed(2));
           return {
             id: String(it.id || crypto.randomUUID()),
@@ -456,7 +460,7 @@ export default function PurchaseOrderApprovalPage() {
   const openCreateModal = () => {
     if (!canRoleCreatePO(currentRole)) {
       setErrorMsg(
-        `Access Restricted: ${currentRole} ko Purchase Order create karne ki permission nahi hai.`
+        `Maker-Checker Policy: ${currentRole} ko Purchase Order create karne ki permission nahi hai. Sirf Purchase Officer ya Purchase Manager hi PO create kar sakte hain.`
       );
       return;
     }
@@ -495,7 +499,6 @@ export default function PurchaseOrderApprovalPage() {
     const found = vendors.find((v) => v.id === vendorId);
     if (found) {
       const cleanGstin = (found.gstin || '').trim().toUpperCase();
-      // Bihar state code is '10' -> CGST+SGST; other state codes -> IGST
       const autoGstType =
         cleanGstin.length >= 2 && !cleanGstin.startsWith('10') ? 'IGST' : 'CGST_SGST';
       setPoForm((prev) => ({
@@ -531,17 +534,17 @@ export default function PurchaseOrderApprovalPage() {
       return;
     }
     const refCode = String(mr.mr_number || mr.indent_no || `MR-${String(mr.id).slice(0, 6)}`);
+    const mrMaterial = String(mr.material_desc || mr.material_name || mr.item_name || '');
     setPoForm((prev) => ({
       ...prev,
       mr_reference: refCode,
       project_name: String(mr.project_name || prev.project_name),
     }));
-    if (mr.material_name) {
-      const matName = String(mr.material_name);
-      const taxInfo = detectMaterialTax(matName, materialsMaster);
+    if (mrMaterial) {
+      const taxInfo = detectMaterialTax(mrMaterial, materialsMaster);
       const item = recalcItem({
         id: crypto.randomUUID(),
-        material_name: matName,
+        material_name: mrMaterial,
         hsn_code: taxInfo.hsn_code,
         unit: String(mr.unit || taxInfo.unit || 'Nos'),
         quantity: Number(mr.quantity || 1),
@@ -605,7 +608,6 @@ export default function PurchaseOrderApprovalPage() {
     setLineItems((prev) => prev.filter((item) => item.id !== id));
   };
 
-  // Automatic item-wise GST aggregation across all PO line items
   const totals = useMemo(() => {
     const subtotal = Number(
       lineItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0).toFixed(2)
@@ -638,7 +640,9 @@ export default function PurchaseOrderApprovalPage() {
   const handleCreatePO = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canRoleCreatePO(currentRole)) {
-      setErrorMsg(`Role ${currentRole} ko PO issue karne ka adhikar nahi hai.`);
+      setErrorMsg(
+        `Maker-Checker Policy: ${currentRole} ko PO issue karne ka adhikar nahi hai.`
+      );
       return;
     }
     if (!poForm.project_name.trim() || !poForm.vendor_name.trim()) {
@@ -702,7 +706,7 @@ export default function PurchaseOrderApprovalPage() {
       });
       setShowCreateModal(false);
       showToast(
-        `${cleanPONumber} (Total ₹${totals.grandTotal.toLocaleString('en-IN')} incl. ₹${totals.gstAmount.toLocaleString('en-IN')} GST) create ho gaya.`
+        `${cleanPONumber} (Total ₹${totals.grandTotal.toLocaleString('en-IN')} incl. ₹${totals.gstAmount.toLocaleString('en-IN')} GST) create ho gaya aur ${totals.policy.requiredRole} approval queue mein chala gaya.`
       );
       fetchAllData();
     }
@@ -847,7 +851,7 @@ export default function PurchaseOrderApprovalPage() {
               Purchase Orders &amp; Tiered Approval Center
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Material-Wise Auto GST + Officer (≤₹20k) → Manager (₹20k–₹5L) → VP (&gt;₹5L)
+              UNIVERSAL ENGICON PVT LTD • Maker: Officer / Manager | Approvers: Officer (≤₹20k) → Manager (₹20k–₹5L) → VP / MD (&gt;₹5L)
             </p>
           </div>
         </div>
@@ -887,11 +891,16 @@ export default function PurchaseOrderApprovalPage() {
         </div>
       </div>
 
-      {currentRole === 'SITE_ENGINEER' && (
+      {!canRoleCreatePO(currentRole) && (
         <div className="mb-5 bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-xl text-sm flex items-center gap-3">
           <Lock className="w-5 h-5 text-amber-600 shrink-0" />
           <div>
-            <strong>Site Engineer Policy Active:</strong> Aap PO status dekh sakte hain, lekin Purchase Order create ya approve karne ka adhikar sirf Procurement Department / MD ke paas hai. Material requirement ke liye Material Indent (MR) raise karein.
+            <strong>Maker-Checker Policy ({currentRole}):</strong> Purchase Order sirf{' '}
+            <strong>Purchase Officer</strong> ya <strong>Purchase Manager</strong> hi create kar
+            sakte hain.{' '}
+            {currentRole === 'MD' || currentRole === 'VP_PROCUREMENT'
+              ? 'Aapke paas Approval Authority hai — neeche Pending Approval queue ya MD Approval Center se PO approve/reject karein.'
+              : 'Material requirement ke liye Material Indent (MR) raise karein.'}
           </div>
         </div>
       )}
@@ -993,7 +1002,7 @@ export default function PurchaseOrderApprovalPage() {
               <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <p className="text-slate-700 font-semibold">Koi Purchase Order nahi mila</p>
               <p className="text-xs text-slate-500 mt-1">
-                Naya Purchase Order issue karne ke liye &ldquo;Create Purchase Order&rdquo; button par click karein.
+                Purchase Officer ya Purchase Manager role se &ldquo;Create Purchase Order&rdquo; button click karein.
               </p>
             </div>
           ) : (
@@ -1094,7 +1103,7 @@ export default function PurchaseOrderApprovalPage() {
         </div>
       </div>
 
-      {/* CREATE NEW PO MODAL (WITH ITEM-LEVEL AUTO GST) */}
+      {/* CREATE NEW PO MODAL (PURCHASE OFFICER & PURCHASE MANAGER ONLY) */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[92vh] overflow-y-auto">
@@ -1163,7 +1172,7 @@ export default function PurchaseOrderApprovalPage() {
                     {approvedMRs.map((mr) => (
                       <option key={mr.id} value={mr.id}>
                         {mr.mr_number || `MR-${String(mr.id).slice(0, 6)}`} —{' '}
-                        {mr.material_name || mr.project_name}
+                        {mr.material_desc || mr.material_name || mr.project_name}
                       </option>
                     ))}
                   </select>
@@ -1266,7 +1275,6 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
               </div>
 
-              {/* Datalist for Materials Master auto-complete */}
               <datalist id="erp-materials-list">
                 {materialsMaster.map((m) => (
                   <option key={m.id} value={m.name}>
@@ -1289,7 +1297,6 @@ export default function PurchaseOrderApprovalPage() {
                   </button>
                 </div>
 
-                {/* Column Header Labels */}
                 <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-3 pt-2.5 text-[10px] font-bold uppercase text-slate-500">
                   <div className="col-span-4">Material Description</div>
                   <div className="col-span-1">HSN</div>
