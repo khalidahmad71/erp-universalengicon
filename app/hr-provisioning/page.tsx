@@ -1,8 +1,15 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { logAuditEvent } from '@/lib/auditLogger';
+import {
+  normalizeErpRole,
+  setErpRoleCookieClient,
+  clearErpRoleCookieClient,
+  type ErpRole,
+} from '@/lib/rbac';
 import {
   UserPlus,
   ShieldCheck,
@@ -18,6 +25,7 @@ import {
   X,
   Building2,
   KeyRound,
+  UserCheck,
 } from 'lucide-react';
 
 type ProvisionStatus = 'PENDING' | 'APPROVED' | 'PROVISIONED' | 'REJECTED';
@@ -36,6 +44,8 @@ interface HRProvisioningRequest {
   created_at: string;
   provisioned_at: string | null;
 }
+
+const MD_EMAILS = ['md@universalengicon.com', 'khalidahmad@universalengicon.com'];
 
 const ERP_ROLES = [
   { value: 'SITE_ENGINEER', label: 'Site Engineer (DPR, MR, GRN — PO Creation Locked)' },
@@ -57,13 +67,19 @@ const BRANCHES = [
 ];
 
 export default function HRITProvisioningDeskPage() {
+  const router = useRouter();
+
   const [requests, setRequests] = useState<HRProvisioningRequest[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'ALL' | ProvisionStatus>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [activeDeskRole, setActiveDeskRole] = useState<string>('HR_MANAGER');
-  const [actorEmail, setActorEmail] = useState<string>('hr@universalengicon.com');
+
+  // Authenticated User State (No Fake Dropdown)
+  const [activeDeskRole, setActiveDeskRole] = useState<ErpRole | null>(null);
+  const [actorEmail, setActorEmail] = useState<string>('');
+  const [actorName, setActorName] = useState<string>('');
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -75,33 +91,67 @@ export default function HRITProvisioningDeskPage() {
     department: 'Civil Execution',
     assigned_role: 'SITE_ENGINEER',
     branch_code: 'PAT-HQ',
-    requested_by_hr: 'HR Manager - Patna HO',
+    requested_by_hr: '',
     hr_remarks: '',
     auto_approve_hr: true,
   });
 
   const showToast = (msg: string) => {
     setSuccessMsg(msg);
-    setTimeout(() => setSuccessMsg(null), 5000);
+    setTimeout(() => setSuccessMsg(null), 6000);
   };
 
   useEffect(() => {
-    const initSession = async () => {
+    const resolveAuthenticatedUser = async () => {
       try {
-        const savedRole =
-          typeof window !== 'undefined' ? localStorage.getItem('erp_role') : null;
-        if (savedRole) setActiveDeskRole(savedRole);
+        const {
+          data: { user },
+          error,
+        } = await supabase.auth.getUser();
 
-        const { data } = await supabase.auth.getUser();
-        if (data?.user?.email) {
-          setActorEmail(data.user.email);
+        if (error || !user || !user.email) {
+          clearErpRoleCookieClient();
+          router.replace('/login');
+          return;
         }
+
+        const cleanEmail = user.email.trim().toLowerCase();
+        setActorEmail(cleanEmail);
+
+        let rawRole = (user.user_metadata?.role as string) || '';
+        let displayName = (user.user_metadata?.full_name as string) || cleanEmail;
+
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role, full_name')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (profile?.role) rawRole = String(profile.role);
+        if (profile?.full_name) displayName = String(profile.full_name);
+
+        if (MD_EMAILS.includes(cleanEmail)) {
+          rawRole = 'MD';
+        }
+
+        const verifiedRole = normalizeErpRole(rawRole);
+        setErpRoleCookieClient(verifiedRole);
+        setActiveDeskRole(verifiedRole);
+        setActorName(displayName);
+        setHrForm((prev) => ({
+          ...prev,
+          requested_by_hr: `${displayName} (${cleanEmail})`,
+        }));
       } catch {
-        // ignore storage/auth read errors
+        clearErpRoleCookieClient();
+        router.replace('/login');
+      } finally {
+        setAuthChecking(false);
       }
     };
-    initSession();
-  }, []);
+
+    resolveAuthenticatedUser();
+  }, [router]);
 
   const fetchRequests = async () => {
     setLoading(true);
@@ -120,20 +170,24 @@ export default function HRITProvisioningDeskPage() {
   };
 
   useEffect(() => {
-    fetchRequests();
-  }, []);
+    if (!authChecking && activeDeskRole) {
+      fetchRequests();
+    }
+  }, [authChecking, activeDeskRole]);
 
-  // Governance Policy: MD & VP do NOT do clerical login creation.
-  // HR Manager / Dept Head raises & verifies; IT Admin activates login.
-  const canHRRaise = ['HR_MANAGER', 'ADMIN'].includes(activeDeskRole);
-  const canITProvision = ['IT_ADMIN', 'ADMIN'].includes(activeDeskRole);
-  const isExecutiveReadOnly = ['MD', 'VP_PROCUREMENT'].includes(activeDeskRole);
+  // Strict Departmental Delegation:
+  // HR_MANAGER raises/approves HR requests; IT_ADMIN creates & activates login IDs.
+  // MD & VP are shielded from clerical account creation.
+  const canHRRaise = activeDeskRole === 'HR_MANAGER' || activeDeskRole === 'ADMIN';
+  const canITProvision = activeDeskRole === 'IT_ADMIN' || activeDeskRole === 'ADMIN';
+  const isExecutiveReadOnly =
+    activeDeskRole === 'MD' || activeDeskRole === 'VP_PROCUREMENT';
 
   const handleCreateHRRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canHRRaise) {
       setErrorMsg(
-        `Delegation Policy (${activeDeskRole}): Login ID request sirf HR Manager / Department Head hi raise kar sakte hain.`
+        `Delegation Policy (${activeDeskRole}): Login ID request sirf HR Manager apne login se raise kar sakte hain.`
       );
       return;
     }
@@ -161,7 +215,7 @@ export default function HRITProvisioningDeskPage() {
         department: hrForm.department.trim(),
         assigned_role: hrForm.assigned_role,
         branch_code: hrForm.branch_code,
-        requested_by_hr: hrForm.requested_by_hr.trim() || actorEmail,
+        requested_by_hr: hrForm.requested_by_hr.trim() || `${actorName} (${actorEmail})`,
         status: initialStatus,
         hr_remarks: hrForm.hr_remarks.trim() || null,
       },
@@ -182,6 +236,7 @@ export default function HRITProvisioningDeskPage() {
           employee_email: cleanEmail,
           department: hrForm.department,
           assigned_role: hrForm.assigned_role,
+          raised_by: actorEmail,
           status: initialStatus,
         },
       });
@@ -193,12 +248,12 @@ export default function HRITProvisioningDeskPage() {
         department: 'Civil Execution',
         assigned_role: 'SITE_ENGINEER',
         branch_code: 'PAT-HQ',
-        requested_by_hr: 'HR Manager - Patna HO',
+        requested_by_hr: `${actorName} (${actorEmail})`,
         hr_remarks: '',
         auto_approve_hr: true,
       });
       showToast(
-        `${reqNo} (${cleanName}) submit ho gaya. Ab IT Admin is employee ka login activate kar sakta hai.`
+        `${reqNo} (${cleanName}) submit ho gaya. Ab IT Admin apne login se is employee ka ERP account activate kar sakta hai.`
       );
       fetchRequests();
     }
@@ -206,7 +261,7 @@ export default function HRITProvisioningDeskPage() {
 
   const handleHRApprove = async (req: HRProvisioningRequest) => {
     if (!canHRRaise) {
-      setErrorMsg('Sirf HR Manager / Department Head hi HR request approve kar sakte hain.');
+      setErrorMsg('Sirf HR Manager hi HR Provisioning Request approve kar sakte hain.');
       return;
     }
 
@@ -231,6 +286,7 @@ export default function HRITProvisioningDeskPage() {
         details: {
           employee_email: req.employee_email,
           assigned_role: req.assigned_role,
+          approved_by: actorEmail,
         },
       });
       showToast(`${req.request_no} HR approved — IT Admin ke liye unlocked.`);
@@ -253,82 +309,61 @@ export default function HRITProvisioningDeskPage() {
       return;
     }
 
+    const customPass = window.prompt(
+      `${req.employee_name} (${req.employee_email}) ke liye temporary login password enter karein (ya auto-generate ke liye OK dabayein):`,
+      `Uepl@${Math.floor(1000 + Math.random() * 9000)}`
+    );
+    if (customPass === null) return;
+
     setSubmitting(true);
     setErrorMsg(null);
 
-    const { data: existingProfile } = await supabase
-      .from('profiles')
-      .select('id, email')
-      .ilike('email', req.employee_email.trim())
-      .maybeSingle();
-
-    if (existingProfile?.id) {
-      const { error: updErr } = await supabase
-        .from('profiles')
-        .update({
-          full_name: req.employee_name,
+    try {
+      const response = await fetch('/api/it/provision-user', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: req.id,
+          email: req.employee_email,
+          fullName: req.employee_name,
           role: req.assigned_role,
-          branch_code: req.branch_code,
-        })
-        .eq('id', existingProfile.id);
+          branchCode: req.branch_code,
+          tempPassword: customPass.trim(),
+        }),
+      });
 
-      if (updErr) {
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
         setSubmitting(false);
-        setErrorMsg(`Profile update error: ${updErr.message}`);
+        setErrorMsg(`Provisioning Failed: ${result.error || 'Unknown error'}`);
         return;
       }
 
-      await supabase
-        .from('hr_provisioning_requests')
-        .update({
-          status: 'PROVISIONED',
-          provisioned_at: new Date().toISOString(),
-        })
-        .eq('id', req.id);
-    } else {
-      const { error: insErr } = await supabase.from('profiles').insert([
-        {
-          id: crypto.randomUUID(),
-          email: req.employee_email.trim().toLowerCase(),
-          full_name: req.employee_name,
-          role: req.assigned_role,
-          branch_code: req.branch_code,
+      await logAuditEvent({
+        action: 'IT_PROVISION_EMPLOYEE_ACCESS',
+        module: 'HR_IT_PROVISIONING',
+        recordId: req.request_no,
+        branchCode: req.branch_code,
+        details: {
+          employee_name: req.employee_name,
+          employee_email: req.employee_email,
+          assigned_role: req.assigned_role,
+          provisioned_by: actorEmail,
         },
-      ]);
+      });
 
-      if (insErr) {
-        setSubmitting(false);
-        setErrorMsg(`Database Gate Error: ${insErr.message}`);
-        return;
-      }
-
-      await supabase
-        .from('hr_provisioning_requests')
-        .update({
-          status: 'PROVISIONED',
-          provisioned_at: new Date().toISOString(),
-        })
-        .eq('id', req.id);
+      setSubmitting(false);
+      showToast(
+        `Login Active! Email: ${result.email} | Temp Password: ${result.tempPassword} | Role: ${result.role}`
+      );
+      fetchRequests();
+    } catch (err) {
+      setSubmitting(false);
+      setErrorMsg(
+        err instanceof Error ? err.message : 'IT Provisioning API call failed.'
+      );
     }
-
-    await logAuditEvent({
-      action: 'IT_PROVISION_EMPLOYEE_ACCESS',
-      module: 'HR_IT_PROVISIONING',
-      recordId: req.request_no,
-      branchCode: req.branch_code,
-      details: {
-        employee_name: req.employee_name,
-        employee_email: req.employee_email,
-        assigned_role: req.assigned_role,
-        provisioned_by: actorEmail,
-      },
-    });
-
-    setSubmitting(false);
-    showToast(
-      `Success: ${req.employee_name} (${req.assigned_role}) ka ERP access IT Admin dwara activate ho gaya.`
-    );
-    fetchRequests();
   };
 
   const handleRejectRequest = async (req: HRProvisioningRequest) => {
@@ -363,6 +398,7 @@ export default function HRITProvisioningDeskPage() {
         branchCode: req.branch_code,
         details: {
           employee_email: req.employee_email,
+          rejected_by: actorEmail,
           reason: reason.trim() || 'Rejected',
         },
       });
@@ -395,6 +431,14 @@ export default function HRITProvisioningDeskPage() {
     });
   }, [requests, activeTab, searchQuery]);
 
+  if (authChecking || !activeDeskRole) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-sm font-semibold text-slate-600">
+        Verifying Department Session &amp; Access Permissions...
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 p-4 md:p-6 text-slate-900">
       {/* Header */}
@@ -408,25 +452,19 @@ export default function HRITProvisioningDeskPage() {
               HR &amp; IT Login Provisioning Desk
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Delegated Access Control: HR Manager Initiates &amp; Approves → IT Admin Activates Login
+              UNIVERSAL ENGICON PVT LTD • Delegated Access Control: HR Manager Initiates → IT Admin Activates Login
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 bg-slate-100 border border-slate-300 px-3 py-2 rounded-lg">
-            <span className="text-xs font-bold uppercase text-slate-600">Desk Role:</span>
-            <select
-              value={activeDeskRole}
-              onChange={(e) => setActiveDeskRole(e.target.value)}
-              className="text-xs font-bold text-sky-900 bg-transparent focus:outline-none"
-            >
-              <option value="HR_MANAGER">HR_MANAGER (Raise &amp; Approve HR)</option>
-              <option value="IT_ADMIN">IT_ADMIN (Activate Login &amp; Role)</option>
-              <option value="ADMIN">ADMIN (System Backup)</option>
-              <option value="MD">MD (Audit View Only — No Clerical Entry)</option>
-              <option value="VP_PROCUREMENT">VP_PROCUREMENT (View Only)</option>
-            </select>
+          {/* Read-Only Authenticated User & Role Badge */}
+          <div className="flex items-center gap-2 bg-slate-100 border border-slate-300 px-3.5 py-2 rounded-lg">
+            <UserCheck className="w-4 h-4 text-sky-800 shrink-0" />
+            <div className="text-xs">
+              <span className="font-bold text-sky-900">{activeDeskRole}</span>
+              <span className="text-slate-500 ml-1.5">({actorEmail})</span>
+            </div>
           </div>
 
           <button
@@ -437,14 +475,15 @@ export default function HRITProvisioningDeskPage() {
             Refresh
           </button>
 
-          <button
-            onClick={() => setShowHRModal(true)}
-            disabled={!canHRRaise}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold text-white bg-sky-700 border border-sky-800 rounded-lg shadow-[0_3px_0_0_#075985] hover:bg-sky-800 active:translate-y-[1px] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <UserPlus className="w-4 h-4" />
-            Raise HR Login Request
-          </button>
+          {canHRRaise && (
+            <button
+              onClick={() => setShowHRModal(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold text-white bg-sky-700 border border-sky-800 rounded-lg shadow-[0_3px_0_0_#075985] hover:bg-sky-800 active:translate-y-[1px] transition-all"
+            >
+              <UserPlus className="w-4 h-4" />
+              Raise HR Login Request
+            </button>
+          )}
         </div>
       </div>
 
@@ -454,7 +493,7 @@ export default function HRITProvisioningDeskPage() {
           <Lock className="w-5 h-5 text-amber-600 shrink-0" />
           <div>
             <strong>Executive Delegation Policy ({activeDeskRole}):</strong> Staff login IDs aur roles banana{' '}
-            <strong>HR Manager</strong> aur <strong>IT Admin</strong> ki zimmedari hai. Aap yahan live audit status dekh sakte hain; testing ke liye upar <strong>Desk Role</strong> ko <strong>HR_MANAGER</strong> ya <strong>IT_ADMIN</strong> par switch karein.
+            <strong>HR Manager</strong> aur <strong>IT Admin</strong> ki zimmedari hai. Aap yahan live audit status dekh sakte hain; account activate karne ke liye IT Admin apni login ID se sign-in karega.
           </div>
         </div>
       )}
@@ -463,7 +502,7 @@ export default function HRITProvisioningDeskPage() {
       <div className="mb-5 bg-sky-50 border border-sky-200 text-sky-950 px-4 py-3 rounded-xl text-xs md:text-sm flex items-center gap-3">
         <ShieldCheck className="w-5 h-5 text-sky-700 shrink-0" />
         <div>
-          <strong>HR-to-IT Auto-Sync &amp; Maker-Checker Gate:</strong> HR &amp; Payroll mein recruit hote hi employee automatic is queue mein aata hai. HR Manager ke verify karne ke baad <strong>IT Admin</strong> ek click mein login ID aur department role activate karta hai.
+          <strong>HR-to-IT Auto-Sync &amp; Maker-Checker Gate:</strong> HR &amp; Payroll mein recruit hote hi employee automatic is queue mein aata hai. HR Manager ke verify karne ke baad <strong>IT Admin</strong> ek click mein login ID, password aur department role activate karta hai.
         </div>
       </div>
 
@@ -560,9 +599,6 @@ export default function HRITProvisioningDeskPage() {
             <div className="p-12 text-center">
               <Users className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <p className="text-slate-700 font-semibold">Koi Provisioning Request nahi mili</p>
-              <p className="text-xs text-slate-500 mt-1">
-                HR Manager role se &ldquo;Raise HR Login Request&rdquo; click karein ya HR &amp; Payroll mein recruitment add karein.
-              </p>
             </div>
           ) : (
             <table className="w-full text-left border-collapse text-sm">
@@ -667,15 +703,17 @@ export default function HRITProvisioningDeskPage() {
                               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-700 rounded-lg shadow-[0_2px_0_0_#065f46] hover:bg-emerald-800 disabled:opacity-40"
                             >
                               <Laptop className="w-3.5 h-3.5" />
-                              IT Provision Access
+                              {canITProvision ? 'IT Provision Access' : 'Awaiting IT Admin'}
                             </button>
-                            <button
-                              disabled={submitting || !canITProvision}
-                              onClick={() => handleRejectRequest(req)}
-                              className="px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 disabled:opacity-40"
-                            >
-                              Reject
-                            </button>
+                            {canITProvision && (
+                              <button
+                                disabled={submitting}
+                                onClick={() => handleRejectRequest(req)}
+                                className="px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 disabled:opacity-40"
+                              >
+                                Reject
+                              </button>
+                            )}
                           </>
                         )}
 

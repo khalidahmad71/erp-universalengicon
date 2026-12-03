@@ -1,35 +1,41 @@
-﻿import { NextResponse, type NextRequest } from 'next/server';
-import { canAccessRoute, ERP_ROLE_COOKIE, normalizeErpRole } from '@/lib/rbac';
+﻿import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
+import { canAccessRoute, normalizeErpRole } from '@/lib/rbac';
 
-const PUBLIC_PATHS = ['/login', '/unauthorized', '/verify', '/favicon.ico'];
+const PUBLIC_PATHS = ['/login', '/unauthorized'];
 
-export function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+export function middleware(req: NextRequest) {
+  const { pathname } = req.nextUrl;
 
-  // 1. Next.js internal assets, API routes & public pages allow karein
+  // Static files aur API routes ko allow karein
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api') ||
-    PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))
+    pathname.includes('.')
   ) {
     return NextResponse.next();
   }
 
-  // 2. Active ERP role cookie check karein
-  const rawRoleCookie = request.cookies.get(ERP_ROLE_COOKIE)?.value;
+  const roleCookie = req.cookies.get('erp_role')?.value;
 
-  if (!rawRoleCookie || !rawRoleCookie.trim()) {
-    const loginUrl = new URL('/login', request.url);
-    if (pathname !== '/') {
-      loginUrl.searchParams.set('redirectTo', pathname);
+  // 1. Agar user logged in nahi hai -> seedha /login par bhejein (No Direct Dashboard!)
+  if (!roleCookie) {
+    if (PUBLIC_PATHS.includes(pathname)) {
+      return NextResponse.next();
     }
+    const loginUrl = new URL('/login', req.url);
     return NextResponse.redirect(loginUrl);
   }
 
-  // 3. Role normalize karke route permission check karein
-  const role = normalizeErpRole(rawRoleCookie);
-  if (!canAccessRoute(role, pathname)) {
-    return NextResponse.redirect(new URL('/unauthorized', request.url));
+  // 2. Agar logged-in user /login khole -> uske department home par bhejein
+  if (pathname === '/login') {
+    return NextResponse.redirect(new URL('/', req.url));
+  }
+
+  // 3. Department Role Check: Kya is role ko is page ki permission hai?
+  const userRole = normalizeErpRole(roleCookie);
+  if (!PUBLIC_PATHS.includes(pathname) && !canAccessRoute(userRole, pathname)) {
+    return NextResponse.redirect(new URL('/unauthorized', req.url));
   }
 
   return NextResponse.next();

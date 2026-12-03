@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { logAuditEvent } from '@/lib/auditLogger';
+import { normalizeErpRole, setErpRoleCookieClient, clearErpRoleCookieClient } from '@/lib/rbac';
 import {
   FileCheck2,
   Plus,
@@ -20,6 +22,7 @@ import {
   X,
   Lock,
   FileText,
+  UserCheck,
 } from 'lucide-react';
 
 type ErpRole =
@@ -29,7 +32,10 @@ type ErpRole =
   | 'PURCHASE_OFFICER'
   | 'SITE_ENGINEER'
   | 'STORE_MANAGER'
-  | 'ACCOUNTANT';
+  | 'ACCOUNTANT'
+  | 'HR_MANAGER'
+  | 'IT_ADMIN'
+  | 'ADMIN';
 
 interface POLineItem {
   id: string;
@@ -89,32 +95,23 @@ interface MaterialMasterOption {
   unit: string;
 }
 
-const ROLE_RANK: Record<ErpRole, number> = {
+const ROLE_RANK: Record<string, number> = {
   SITE_ENGINEER: 0,
   STORE_MANAGER: 1,
   ACCOUNTANT: 1,
+  HR_MANAGER: 1,
+  IT_ADMIN: 1,
   PURCHASE_OFFICER: 2,
   PURCHASE_MANAGER: 3,
   VP_PROCUREMENT: 4,
   MD: 5,
+  ADMIN: 5,
 };
 
-const ROLE_LABELS: Record<ErpRole, string> = {
-  MD: 'Managing Director (Approval Only — Unlimited Authority)',
-  VP_PROCUREMENT: 'VP Procurement (Approval Only — Above ₹5,00,000)',
-  PURCHASE_MANAGER: 'Purchase Manager (Create PO & Approve ₹20,001 – ₹5,00,000)',
-  PURCHASE_OFFICER: 'Purchase Officer (Create PO & Approve Up to ₹20,000)',
-  SITE_ENGINEER: 'Site Engineer (Restricted — View & MR Only)',
-  STORE_MANAGER: 'Central Store Manager (View Only)',
-  ACCOUNTANT: 'Finance & GST Accountant (View Only)',
-};
-
+const MD_EMAILS = ['md@universalengicon.com', 'khalidahmad@universalengicon.com'];
 const UNITS = ['Bags', 'MT', 'Cum', 'Sqft', 'Rmt', 'Nos', 'Kg', 'Ltr', 'Set', 'Lot'];
 const GST_SLABS = [0, 5, 12, 18, 28];
 
-/**
- * Material ke naam ya master list se automatic HSN code aur GST % detect karta hai
- */
 function detectMaterialTax(
   materialName: string,
   catalog: MaterialMasterOption[]
@@ -235,13 +232,13 @@ function canRoleApprovePO(currentRole: ErpRole, grandTotal: number): {
   reason: string;
 } {
   if (
-    currentRole === 'SITE_ENGINEER' ||
-    currentRole === 'STORE_MANAGER' ||
-    currentRole === 'ACCOUNTANT'
+    !['PURCHASE_OFFICER', 'PURCHASE_MANAGER', 'VP_PROCUREMENT', 'MD', 'ADMIN'].includes(
+      currentRole
+    )
   ) {
     return {
       allowed: false,
-      reason: `Role ${currentRole} ko PO approve karne ki authority nahi hai.`,
+      reason: `Aapke logged-in role (${currentRole}) ko PO approve karne ki authority nahi hai.`,
     };
   }
 
@@ -255,27 +252,29 @@ function canRoleApprovePO(currentRole: ErpRole, grandTotal: number): {
 
   return {
     allowed: false,
-    reason: `PO value ₹${grandTotal.toLocaleString('en-IN')} ke liye ${policy.requiredRole} (ya higher) approval zaroori hai. Aapka role (${currentRole}) is limit se niche hai.`,
+    reason: `PO value ₹${grandTotal.toLocaleString('en-IN')} ke liye ${policy.requiredRole} (ya higher) approval zaroori hai. Aapka logged-in role (${currentRole}) is limit se niche hai.`,
   };
 }
 
-/**
- * Maker-Checker Segregation:
- * PO sirf PURCHASE_OFFICER aur PURCHASE_MANAGER hi create kar sakte hain.
- * MD aur VP_PROCUREMENT sirf approval triggers se approve/reject karenge.
- */
 function canRoleCreatePO(currentRole: ErpRole): boolean {
   return ['PURCHASE_MANAGER', 'PURCHASE_OFFICER'].includes(currentRole);
 }
 
 export default function PurchaseOrderApprovalPage() {
+  const router = useRouter();
+
   const [orders, setOrders] = useState<PurchaseOrderRecord[]>([]);
   const [projects, setProjects] = useState<MasterOption[]>([]);
   const [vendors, setVendors] = useState<MasterOption[]>([]);
   const [materialsMaster, setMaterialsMaster] = useState<MaterialMasterOption[]>([]);
   const [approvedMRs, setApprovedMRs] = useState<any[]>([]);
 
-  const [currentRole, setCurrentRole] = useState<ErpRole>('PURCHASE_OFFICER');
+  // Authenticated User State (No Fake Dropdown)
+  const [currentRole, setCurrentRole] = useState<ErpRole | null>(null);
+  const [loggedInEmail, setLoggedInEmail] = useState<string>('');
+  const [loggedInName, setLoggedInName] = useState<string>('');
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+
   const [activeTab, setActiveTab] = useState<
     'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'ALL'
   >('PENDING_APPROVAL');
@@ -325,19 +324,54 @@ export default function PurchaseOrderApprovalPage() {
     setTimeout(() => setSuccessMsg(null), 4500);
   };
 
+  // Resolve real authenticated user role from Supabase Auth + profiles table
   useEffect(() => {
-    try {
-      const savedRole =
-        typeof window !== 'undefined'
-          ? (localStorage.getItem('erp_role') as ErpRole | null)
-          : null;
-      if (savedRole && ROLE_LABELS[savedRole]) {
-        setCurrentRole(savedRole);
+    const resolveAuthenticatedUser = async () => {
+      try {
+        const {
+          data: { user },
+          error,
+        } = await supabase.auth.getUser();
+
+        if (error || !user || !user.email) {
+          clearErpRoleCookieClient();
+          router.replace('/login');
+          return;
+        }
+
+        const cleanEmail = user.email.trim().toLowerCase();
+        setLoggedInEmail(cleanEmail);
+
+        let rawRole = (user.user_metadata?.role as string) || '';
+        let displayName = (user.user_metadata?.full_name as string) || cleanEmail;
+
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role, full_name')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (profile?.role) rawRole = String(profile.role);
+        if (profile?.full_name) displayName = String(profile.full_name);
+
+        if (MD_EMAILS.includes(cleanEmail)) {
+          rawRole = 'MD';
+        }
+
+        const verifiedRole = normalizeErpRole(rawRole);
+        setErpRoleCookieClient(verifiedRole);
+        setCurrentRole(verifiedRole);
+        setLoggedInName(displayName);
+      } catch {
+        clearErpRoleCookieClient();
+        router.replace('/login');
+      } finally {
+        setAuthChecking(false);
       }
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
+    };
+
+    resolveAuthenticatedUser();
+  }, [router]);
 
   const fetchAllData = async () => {
     setLoading(true);
@@ -449,8 +483,10 @@ export default function PurchaseOrderApprovalPage() {
   };
 
   useEffect(() => {
-    fetchAllData();
-  }, []);
+    if (!authChecking && currentRole) {
+      fetchAllData();
+    }
+  }, [authChecking, currentRole]);
 
   const generateNextPONumber = () => {
     const nextSeq = String(orders.length + 1).padStart(3, '0');
@@ -458,9 +494,9 @@ export default function PurchaseOrderApprovalPage() {
   };
 
   const openCreateModal = () => {
-    if (!canRoleCreatePO(currentRole)) {
+    if (!currentRole || !canRoleCreatePO(currentRole)) {
       setErrorMsg(
-        `Maker-Checker Policy: ${currentRole} ko Purchase Order create karne ki permission nahi hai. Sirf Purchase Officer ya Purchase Manager hi PO create kar sakte hain.`
+        `Maker-Checker Policy: Logged-in role ${currentRole} ko Purchase Order create karne ki permission nahi hai. Sirf Purchase Officer ya Purchase Manager apne login se PO create kar sakte hain.`
       );
       return;
     }
@@ -639,10 +675,8 @@ export default function PurchaseOrderApprovalPage() {
 
   const handleCreatePO = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canRoleCreatePO(currentRole)) {
-      setErrorMsg(
-        `Maker-Checker Policy: ${currentRole} ko PO issue karne ka adhikar nahi hai.`
-      );
+    if (!currentRole || !canRoleCreatePO(currentRole)) {
+      setErrorMsg(`Maker-Checker Policy: ${currentRole} ko PO issue karne ka adhikar nahi hai.`);
       return;
     }
     if (!poForm.project_name.trim() || !poForm.vendor_name.trim()) {
@@ -698,22 +732,22 @@ export default function PurchaseOrderApprovalPage() {
         details: {
           vendor_name: poForm.vendor_name.trim(),
           project_name: poForm.project_name.trim(),
-          subtotal: totals.subtotal,
-          gst_amount: totals.gstAmount,
           grand_total: totals.grandTotal,
+          created_by_email: loggedInEmail,
+          created_by_role: currentRole,
           required_approver_role: totals.policy.requiredRole,
         },
       });
       setShowCreateModal(false);
       showToast(
-        `${cleanPONumber} (Total ₹${totals.grandTotal.toLocaleString('en-IN')} incl. ₹${totals.gstAmount.toLocaleString('en-IN')} GST) create ho gaya aur ${totals.policy.requiredRole} approval queue mein chala gaya.`
+        `${cleanPONumber} (Total ₹${totals.grandTotal.toLocaleString('en-IN')}) create ho gaya aur ${totals.policy.requiredRole} approval queue mein chala gaya.`
       );
       fetchAllData();
     }
   };
 
   const handleApprovePO = async () => {
-    if (!reviewPO) return;
+    if (!reviewPO || !currentRole) return;
     const check = canRoleApprovePO(currentRole, reviewPO.grand_total);
     if (!check.allowed) {
       setErrorMsg(check.reason);
@@ -729,7 +763,7 @@ export default function PurchaseOrderApprovalPage() {
       .from('purchase_orders')
       .update({
         status: 'APPROVED',
-        approved_by: `${currentRole} (Authorized Signatory)`,
+        approved_by: `${loggedInName} (${currentRole})`,
         approved_by_role: currentRole,
         approved_at: new Date().toISOString(),
         approval_remarks: remarksText,
@@ -749,6 +783,7 @@ export default function PurchaseOrderApprovalPage() {
         details: {
           vendor_name: reviewPO.vendor_name,
           grand_total: reviewPO.grand_total,
+          approved_by_email: loggedInEmail,
           approved_by_role: currentRole,
           remarks: remarksText,
         },
@@ -761,7 +796,7 @@ export default function PurchaseOrderApprovalPage() {
   };
 
   const handleRejectPO = async () => {
-    if (!reviewPO) return;
+    if (!reviewPO || !currentRole) return;
     const check = canRoleApprovePO(currentRole, reviewPO.grand_total);
     if (!check.allowed) {
       setErrorMsg(check.reason);
@@ -781,7 +816,7 @@ export default function PurchaseOrderApprovalPage() {
       .from('purchase_orders')
       .update({
         status: 'REJECTED',
-        approved_by: currentRole,
+        approved_by: `${loggedInName} (${currentRole})`,
         approved_by_role: currentRole,
         approved_at: new Date().toISOString(),
         approval_remarks: remarksText,
@@ -801,6 +836,7 @@ export default function PurchaseOrderApprovalPage() {
         details: {
           vendor_name: reviewPO.vendor_name,
           grand_total: reviewPO.grand_total,
+          rejected_by_email: loggedInEmail,
           rejected_by_role: currentRole,
           reason: remarksText,
         },
@@ -839,6 +875,14 @@ export default function PurchaseOrderApprovalPage() {
     });
   }, [orders, activeTab, searchQuery]);
 
+  if (authChecking || !currentRole) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-sm font-semibold text-slate-600">
+        Verifying Department Session &amp; RBAC Authority...
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 p-4 md:p-6">
       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm mb-6 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
@@ -851,25 +895,19 @@ export default function PurchaseOrderApprovalPage() {
               Purchase Orders &amp; Tiered Approval Center
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Maker: Officer / Manager | Approvers: Officer (≤₹20k) → Manager (₹20k–₹5L) → VP / MD (&gt;₹5L)
+              UNIVERSAL ENGICON PVT LTD • Maker: Purchase Officer / Manager | Approvers: Officer (≤₹20k) → Manager (₹20k–₹5L) → VP / MD (&gt;₹5L)
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 bg-slate-100 border border-slate-300 px-3 py-1.5 rounded-lg">
-            <span className="text-xs font-bold text-slate-600 uppercase">Active Role:</span>
-            <select
-              value={currentRole}
-              onChange={(e) => setCurrentRole(e.target.value as ErpRole)}
-              className="text-xs font-bold text-indigo-800 bg-transparent focus:outline-none"
-            >
-              {(Object.keys(ROLE_LABELS) as ErpRole[]).map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABELS[r]}
-                </option>
-              ))}
-            </select>
+          {/* Read-Only Authenticated User & Role Badge */}
+          <div className="flex items-center gap-2 bg-slate-100 border border-slate-300 px-3.5 py-2 rounded-lg">
+            <UserCheck className="w-4 h-4 text-indigo-700 shrink-0" />
+            <div className="text-xs">
+              <span className="font-bold text-indigo-900">{currentRole}</span>
+              <span className="text-slate-500 ml-1.5">({loggedInEmail})</span>
+            </div>
           </div>
 
           <button
@@ -880,14 +918,15 @@ export default function PurchaseOrderApprovalPage() {
             Refresh
           </button>
 
-          <button
-            onClick={openCreateModal}
-            disabled={!canRoleCreatePO(currentRole)}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-indigo-600 border border-indigo-700 rounded-lg shadow-[0_3px_0_0_#3730a3] hover:bg-indigo-700 active:translate-y-[1px] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Plus className="w-4 h-4" />
-            Create Purchase Order
-          </button>
+          {canRoleCreatePO(currentRole) && (
+            <button
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-indigo-600 border border-indigo-700 rounded-lg shadow-[0_3px_0_0_#3730a3] hover:bg-indigo-700 active:translate-y-[1px] transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              Create Purchase Order
+            </button>
+          )}
         </div>
       </div>
 
@@ -896,10 +935,9 @@ export default function PurchaseOrderApprovalPage() {
           <Lock className="w-5 h-5 text-amber-600 shrink-0" />
           <div>
             <strong>Maker-Checker Policy ({currentRole}):</strong> Purchase Order sirf{' '}
-            <strong>Purchase Officer</strong> ya <strong>Purchase Manager</strong> hi create kar
-            sakte hain.{' '}
+            <strong>Purchase Officer</strong> ya <strong>Purchase Manager</strong> hi apne login se create kar sakte hain.{' '}
             {currentRole === 'MD' || currentRole === 'VP_PROCUREMENT'
-              ? 'Aapke paas Approval Authority hai — neeche Pending Approval queue ya MD Approval Center se PO approve/reject karein.'
+              ? 'Aapke paas Approval Authority hai — neeche Pending Approval queue se PO approve/reject karein.'
               : 'Material requirement ke liye Material Indent (MR) raise karein.'}
           </div>
         </div>
@@ -1001,9 +1039,6 @@ export default function PurchaseOrderApprovalPage() {
             <div className="p-12 text-center">
               <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <p className="text-slate-700 font-semibold">Koi Purchase Order nahi mila</p>
-              <p className="text-xs text-slate-500 mt-1">
-                Purchase Officer ya Purchase Manager role se &ldquo;Create Purchase Order&rdquo; button click karein.
-              </p>
             </div>
           ) : (
             <table className="w-full text-left border-collapse text-sm">
@@ -1103,7 +1138,7 @@ export default function PurchaseOrderApprovalPage() {
         </div>
       </div>
 
-      {/* CREATE NEW PO MODAL (PURCHASE OFFICER & PURCHASE MANAGER ONLY) */}
+      {/* CREATE NEW PO MODAL */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[92vh] overflow-y-auto">
@@ -1473,7 +1508,7 @@ export default function PurchaseOrderApprovalPage() {
                   <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 p-3.5 rounded-lg text-xs flex items-center gap-2.5">
                     <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
                     <div>
-                      <strong>Authorized Signatory Verified:</strong> Aapka role ({currentRole}) is{' '}
+                      <strong>Authorized Signatory Verified:</strong> Aapka logged-in role ({currentRole}) is{' '}
                       <strong>₹{reviewPO.grand_total.toLocaleString('en-IN')}</strong> ke PO ko approve karne ke liye authorized hai.
                     </div>
                   </div>
