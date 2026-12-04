@@ -56,14 +56,26 @@ interface ActiveProfile {
 const MD_EMAILS = ['md@universalengicon.com', 'khalidahmad@universalengicon.com'];
 
 const ERP_ROLES = [
-  { value: 'SITE_ENGINEER', label: 'Site Engineer (DPR, MR, GRN — PO Creation Locked)' },
-  { value: 'STORE_MANAGER', label: 'Central Store Manager (Inventory & Stock Issue)' },
+  { value: 'PROJECT_DIRECTOR', label: 'Project Director (Multi-Project Execution, BOQ & High-Value Sign-off)' },
+  { value: 'CONSTRUCTION_MANAGER', label: 'Construction / Project Manager (Site Execution, DPR, MR & MB Verify)' },
+  { value: 'ASST_PROJECT_MANAGER', label: 'Assistant Project Manager (APM — Site Coordination, DPR & MR)' },
+  { value: 'SITE_ENGINEER', label: 'Civil Site Engineer (DPR, MR, GRN — PO Creation Locked)' },
+  { value: 'ELECTRICAL_ENGINEER', label: 'Electrical Engineer (MEP Execution, Electrical DPR & Material Indent)' },
+  { value: 'MEP_ENGINEER', label: 'MEP / Plumbing & HVAC Engineer (Services Execution & MR)' },
+  { value: 'QS_BILLING_ENGINEER', label: 'QS / Billing Engineer (BOQ, Measurement Book & Contractor RA Bills)' },
+  { value: 'QA_QC_ENGINEER', label: 'QA / QC Engineer (Material Testing, Cube Test & Quality Check)' },
+  { value: 'SAFETY_OFFICER', label: 'EHS / Safety Officer (Site Safety Compliance & Labour Induction)' },
+  { value: 'SITE_SUPERVISOR', label: 'Site Supervisor (Daily Labour Muster, Work Execution & DPR)' },
+  { value: 'FOREMAN', label: 'General Foreman (Gang Supervision & Daily Measurement Entry)' },
+  { value: 'STORE_MANAGER', label: 'Central Store Manager (GRN, Inventory & Site Material Issue)' },
   { value: 'PURCHASE_OFFICER', label: 'Purchase Officer (Create PO & Approve ≤ ₹20,000)' },
   { value: 'PURCHASE_MANAGER', label: 'Purchase Manager (Create PO & Approve ₹20k – ₹5L)' },
   { value: 'VP_PROCUREMENT', label: 'VP Procurement (Approval Only > ₹5,00,000)' },
-  { value: 'ACCOUNTANT', label: 'Finance & GST Accountant (RA Bills, GST, TDS)' },
-  { value: 'HR_MANAGER', label: 'HR Manager (Recruitment & Login Initiation)' },
-  { value: 'IT_ADMIN', label: 'IT Department Admin (User Login Activation)' },
+  { value: 'ACCOUNTANT', label: 'Finance & GST Accountant (RA Bills, RERA 70/30, GST & TDS)' },
+  { value: 'SALES_MANAGER', label: 'Real Estate Sales & CRM Manager (Unit Matrix, Bookings & Receipts)' },
+  { value: 'LAND_LIAISON_OFFICER', label: 'Land & RERA Liaison Officer (Land Bank, Approvals & Compliance)' },
+  { value: 'HR_MANAGER', label: 'HR Manager (Recruitment, Payroll & Login Initiation)' },
+  { value: 'IT_ADMIN', label: 'IT Department Admin (User Login & Password Activation)' },
 ];
 
 const BRANCHES = [
@@ -1131,3 +1143,4 @@ export default function HRITProvisioningDeskPage() {
     </div>
   );
 }
+
