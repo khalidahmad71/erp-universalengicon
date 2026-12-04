@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
@@ -45,6 +45,14 @@ interface HRProvisioningRequest {
   provisioned_at: string | null;
 }
 
+interface ActiveProfile {
+  id: string;
+  email: string;
+  full_name: string | null;
+  role: string | null;
+  department?: string | null;
+}
+
 const MD_EMAILS = ['md@universalengicon.com', 'khalidahmad@universalengicon.com'];
 
 const ERP_ROLES = [
@@ -70,12 +78,13 @@ export default function HRITProvisioningDeskPage() {
   const router = useRouter();
 
   const [requests, setRequests] = useState<HRProvisioningRequest[]>([]);
+  const [profiles, setProfiles] = useState<ActiveProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'ALL' | ProvisionStatus>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Authenticated User State (No Fake Dropdown)
+  // Authenticated User State
   const [activeDeskRole, setActiveDeskRole] = useState<ErpRole | null>(null);
   const [actorEmail, setActorEmail] = useState<string>('');
   const [actorName, setActorName] = useState<string>('');
@@ -96,9 +105,17 @@ export default function HRITProvisioningDeskPage() {
     auto_approve_hr: true,
   });
 
+  // In-ERP Password Reset State
+  const [showResetModal, setShowResetModal] = useState<boolean>(false);
+  const [resetEmail, setResetEmail] = useState<string>('khalidahmad@universalengicon.com');
+  const [resetUserId, setResetUserId] = useState<string>('');
+  const [resetUserName, setResetUserName] = useState<string>('Mohammad Khalid Ahmad (MD)');
+  const [newPassword, setNewPassword] = useState<string>('');
+  const [resetting, setResetting] = useState<boolean>(false);
+
   const showToast = (msg: string) => {
     setSuccessMsg(msg);
-    setTimeout(() => setSuccessMsg(null), 6000);
+    setTimeout(() => setSuccessMsg(null), 7000);
   };
 
   useEffect(() => {
@@ -111,7 +128,7 @@ export default function HRITProvisioningDeskPage() {
 
         if (error || !user || !user.email) {
           clearErpRoleCookieClient();
-          router.replace('/login');
+          window.location.href = '/login';
           return;
         }
 
@@ -144,7 +161,7 @@ export default function HRITProvisioningDeskPage() {
         }));
       } catch {
         clearErpRoleCookieClient();
-        router.replace('/login');
+        window.location.href = '/login';
       } finally {
         setAuthChecking(false);
       }
@@ -156,15 +173,25 @@ export default function HRITProvisioningDeskPage() {
   const fetchRequests = async () => {
     setLoading(true);
     setErrorMsg(null);
-    const { data, error } = await supabase
-      .from('hr_provisioning_requests')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const [reqRes, profRes] = await Promise.all([
+      supabase
+        .from('hr_provisioning_requests')
+        .select('*')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('profiles')
+        .select('id, email, full_name, role, department')
+        .order('full_name', { ascending: true }),
+    ]);
 
-    if (error) {
-      setErrorMsg(`HR Provisioning requests load error: ${error.message}`);
+    if (reqRes.error) {
+      setErrorMsg(`HR Provisioning requests load error: ${reqRes.error.message}`);
     } else {
-      setRequests((data as HRProvisioningRequest[]) || []);
+      setRequests((reqRes.data as HRProvisioningRequest[]) || []);
+    }
+
+    if (!profRes.error && profRes.data) {
+      setProfiles(profRes.data as ActiveProfile[]);
     }
     setLoading(false);
   };
@@ -175,13 +202,80 @@ export default function HRITProvisioningDeskPage() {
     }
   }, [authChecking, activeDeskRole]);
 
-  // Strict Departmental Delegation:
-  // HR_MANAGER raises/approves HR requests; IT_ADMIN creates & activates login IDs.
-  // MD & VP are shielded from clerical account creation.
   const canHRRaise = activeDeskRole === 'HR_MANAGER' || activeDeskRole === 'ADMIN';
   const canITProvision = activeDeskRole === 'IT_ADMIN' || activeDeskRole === 'ADMIN';
   const isExecutiveReadOnly =
     activeDeskRole === 'MD' || activeDeskRole === 'VP_PROCUREMENT';
+
+  const handleOpenResetModal = (target?: { id?: string; email: string; name: string }) => {
+    setErrorMsg(null);
+    if (target) {
+      setResetUserId(target.id || '');
+      setResetEmail(target.email);
+      setResetUserName(target.name);
+    } else {
+      setResetUserId('');
+      setResetEmail('khalidahmad@universalengicon.com');
+      setResetUserName('MD / Staff Account');
+    }
+    setNewPassword('');
+    setShowResetModal(true);
+  };
+
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canITProvision) {
+      setErrorMsg('Password reset karne ka adhikar sirf IT Admin ko hai.');
+      return;
+    }
+    if ((!resetUserId && !resetEmail.trim()) || newPassword.trim().length < 6) {
+      setErrorMsg('Valid email aur kam se kam 6 characters ka password enter karein.');
+      return;
+    }
+
+    setResetting(true);
+    setErrorMsg(null);
+
+    try {
+      const res = await fetch('/api/it/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: resetUserId || undefined,
+          email: resetEmail.trim().toLowerCase(),
+          newPassword: newPassword.trim(),
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setResetting(false);
+        setErrorMsg(data.error || 'Password update failed.');
+        return;
+      }
+
+      await logAuditEvent({
+        action: 'IT_RESET_USER_PASSWORD',
+        module: 'HR_IT_PROVISIONING',
+        recordId: resetEmail.trim().toLowerCase(),
+        branchCode: 'PAT-HQ',
+        details: {
+          target_email: resetEmail.trim().toLowerCase(),
+          reset_by: actorEmail,
+        },
+      });
+
+      setResetting(false);
+      setShowResetModal(false);
+      setNewPassword('');
+      showToast(
+        `Password Updated! ${resetEmail.trim().toLowerCase()} ka naya password ERP mein set ho gaya hai.`
+      );
+    } catch (err) {
+      setResetting(false);
+      setErrorMsg(err instanceof Error ? err.message : 'Network error.');
+    }
+  };
 
   const handleCreateHRRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -475,6 +569,16 @@ export default function HRITProvisioningDeskPage() {
             Refresh
           </button>
 
+          {canITProvision && (
+            <button
+              onClick={() => handleOpenResetModal()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold text-white bg-amber-600 border border-amber-700 rounded-lg shadow-[0_3px_0_0_#b45309] hover:bg-amber-700 active:translate-y-[1px] transition-all"
+            >
+              <KeyRound className="w-4 h-4" />
+              Set / Reset User Password
+            </button>
+          )}
+
           {canHRRaise && (
             <button
               onClick={() => setShowHRModal(true)}
@@ -497,14 +601,6 @@ export default function HRITProvisioningDeskPage() {
           </div>
         </div>
       )}
-
-      {/* Policy Banner */}
-      <div className="mb-5 bg-sky-50 border border-sky-200 text-sky-950 px-4 py-3 rounded-xl text-xs md:text-sm flex items-center gap-3">
-        <ShieldCheck className="w-5 h-5 text-sky-700 shrink-0" />
-        <div>
-          <strong>HR-to-IT Auto-Sync &amp; Maker-Checker Gate:</strong> HR &amp; Payroll mein recruit hote hi employee automatic is queue mein aata hai. HR Manager ke verify karne ke baad <strong>IT Admin</strong> ek click mein login ID, password aur department role activate karta hai.
-        </div>
-      </div>
 
       {/* Alerts */}
       {errorMsg && (
@@ -547,11 +643,70 @@ export default function HRITProvisioningDeskPage() {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-emerald-200 shadow-sm">
-          <p className="text-xs font-bold uppercase text-emerald-700">Active ERP Provisioned</p>
-          <p className="text-2xl font-extrabold text-slate-900 mt-1">{stats.provisioned}</p>
-          <p className="text-xs text-slate-500 mt-0.5">Profiles synced &amp; audit logged</p>
+          <p className="text-xs font-bold uppercase text-emerald-700">Active ERP Users</p>
+          <p className="text-2xl font-extrabold text-slate-900 mt-1">{profiles.length}</p>
+          <p className="text-xs text-slate-500 mt-0.5">Registered accounts in ERP</p>
         </div>
       </div>
+
+      {/* Active ERP User Directory (Direct Password Reset for MD & All Staff) */}
+      {canITProvision && profiles.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden mb-6">
+          <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                Active ERP Accounts &amp; Credential Control
+              </h2>
+              <p className="text-xs text-slate-500">
+                MD aur sabhi active department users ka password seedha ERP se set ya reset karein
+              </p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
+                  <th className="py-3 px-4">Full Name</th>
+                  <th className="py-3 px-4">Corporate Email</th>
+                  <th className="py-3 px-4">Assigned Role</th>
+                  <th className="py-3 px-4 text-right">Credential Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {profiles.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50">
+                    <td className="py-3 px-4 font-bold text-slate-900">
+                      {p.full_name || 'ERP User'}
+                    </td>
+                    <td className="py-3 px-4 text-slate-600">{p.email}</td>
+                    <td className="py-3 px-4">
+                      <span className="inline-flex items-center px-2.5 py-0.5 text-xs font-bold bg-slate-100 text-slate-800 border border-slate-300 rounded">
+                        {p.role || 'STAFF'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenResetModal({
+                            id: p.id,
+                            email: p.email,
+                            name: p.full_name || p.email,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-amber-600 rounded-lg hover:bg-amber-700 transition-colors"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        Set Password
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Main Queue Table */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
@@ -735,6 +890,82 @@ export default function HRITProvisioningDeskPage() {
           )}
         </div>
       </div>
+
+      {/* IN-ERP PASSWORD RESET MODAL */}
+      {showResetModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-amber-600" />
+                <h2 className="text-sm font-bold text-slate-900">
+                  Set / Reset ERP User Password
+                </h2>
+              </div>
+              <button
+                onClick={() => setShowResetModal(false)}
+                className="p-1 text-slate-500 hover:text-slate-800 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleResetPasswordSubmit} className="p-5 space-y-4 text-sm">
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                  Target User Corporate Email *
+                </label>
+                <input
+                  required
+                  type="email"
+                  value={resetEmail}
+                  onChange={(e) => {
+                    setResetEmail(e.target.value);
+                    setResetUserId('');
+                  }}
+                  placeholder="khalidahmad@universalengicon.com"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-medium"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Account: <span className="font-semibold text-slate-700">{resetUserName}</span>
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                  New Password (Min 6 Characters) *
+                </label>
+                <input
+                  required
+                  type="text"
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Enter new strong password"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setShowResetModal(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-700 border border-slate-300 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={resetting}
+                  className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg disabled:opacity-50"
+                >
+                  {resetting ? 'Updating...' : 'Update Password in ERP'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* HR NEW PROVISIONING REQUEST MODAL */}
       {showHRModal && (

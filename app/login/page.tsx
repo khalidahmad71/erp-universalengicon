@@ -76,15 +76,15 @@ export default function EnterpriseLoginPage() {
     setLoading(false);
 
     if (verifiedRole === 'IT_ADMIN' || verifiedRole === 'HR_MANAGER') {
-      router.replace('/hr-provisioning');
+      window.location.href = '/hr-provisioning';
     } else if (
       verifiedRole === 'PURCHASE_OFFICER' ||
       verifiedRole === 'PURCHASE_MANAGER' ||
       verifiedRole === 'VP_PROCUREMENT'
     ) {
-      router.replace('/po');
+      window.location.href = '/po';
     } else {
-      router.replace('/');
+      window.location.href = '/';
     }
   };
 
@@ -140,7 +140,7 @@ export default function EnterpriseLoginPage() {
       const verifiedRole = normalizeErpRole(bootRole);
       setErpRoleCookieClient(verifiedRole);
       setShowBootstrap(false);
-      router.replace('/hr-provisioning');
+      window.location.href = '/hr-provisioning';
     } catch (err) {
       setBootLoading(false);
       setBootError(err instanceof Error ? err.message : 'Network error.');
