@@ -1,4 +1,4 @@
-export type ErpRole =
+﻿export type ErpRole =
   | 'MD'
   | 'VP_PROCUREMENT'
   | 'PURCHASE_MANAGER'
@@ -42,7 +42,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   SITE_ENGINEER: ['/', '/projects', '/boq', '/dpr', '/mr', '/grn'],
   STORE_MANAGER: ['/', '/grn', '/inventory', '/mr'],
   ACCOUNTANT: ['/', '/finance', '/billing', '/sales', '/grn'],
-  HR_MANAGER: ['/', '/hr', '/hr-provisioning'],
+  HR_MANAGER: ['/', '/hr', '/hr-provisioning', '/contracts-epc', '/hr-provisioning'],
   IT_ADMIN: ['/', '/hr-provisioning', '/audit-logs'],
   ADMIN: [
     '/',
@@ -57,7 +57,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/finance',
     '/billing',
     '/sales',
-    '/hr',
+    '/hr', '/hr-provisioning', '/contracts-epc',
     '/hr-provisioning',
     '/audit-logs',
   ],
