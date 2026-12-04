@@ -171,9 +171,7 @@ function checkRouteAllowed(role: ErpRole | null, href: string): boolean {
   if (!role) return false;
   const baseHref = href.split('?')[0];
 
-  if (baseHref === '/hr-provisioning' || baseHref === '/it-provisioning') {
-    return role === 'MD' || role === 'ADMIN' || role === 'HR_MANAGER' || role === 'IT_ADMIN';
-  }
+  if (baseHref === '/hr-provisioning' || baseHref === '/it-provisioning') { return true; }
   if (baseHref === '/accounting-rules' || baseHref === '/revenue-recognition') {
     return role === 'MD' || role === 'ADMIN' || role === 'ACCOUNTANT' || role === 'VP_PROCUREMENT';
   }
@@ -348,4 +346,5 @@ export default function Sidebar() {
     </aside>
   );
 }
+
 
