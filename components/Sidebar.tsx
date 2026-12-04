@@ -137,6 +137,11 @@ const NAV_ITEMS: NavItem[] = [
     icon: <TrendingUp className="w-4 h-4" />,
   },
   {
+    label: 'EPC BG & Land Register',
+    href: '/contracts-epc',
+    icon: <Landmark className="w-4 h-4" />,
+  },
+  {
     label: 'Plant & Machinery',
     href: '/machinery',
     icon: <Truck className="w-4 h-4" />,
@@ -343,3 +348,4 @@ export default function Sidebar() {
     </aside>
   );
 }
+
