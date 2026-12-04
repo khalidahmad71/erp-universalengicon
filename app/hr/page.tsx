@@ -17,28 +17,6 @@ import {
   X,
 } from 'lucide-react';
 
-const CONSTRUCTION_DESIGNATIONS = [
-  'Project Director',
-  'Construction Manager',
-  'Project Manager (Civil)',
-  'Assistant Project Manager (APM)',
-  'Senior Civil Site Engineer',
-  'Junior Civil Site Engineer',
-  'Electrical Engineer',
-  'MEP / Plumbing Engineer',
-  'QS / Billing Engineer',
-  'QA / QC Engineer',
-  'Safety Officer (EHS)',
-  'Site Supervisor',
-  'General Foreman',
-  'Land & RERA Liaison Officer',
-  'Central Store Keeper',
-  'Purchase Officer',
-  'Senior GST & Project Accountant',
-  'Real Estate Sales Manager',
-  'HR & Admin Executive',
-];
-
 interface StaffPayrollRow {
   employeeCode: string;
   employeeName: string;
@@ -323,17 +301,8 @@ export default function HRAndPayrollEnginePage() {
                       value={row.employeeName}
                       placeholder="Employee Name"
                       onChange={(e) => updateRow(idx, 'employeeName', e.target.value)}
-                      className="w-44 block px-2 py-1 border border-slate-300 rounded font-semibold"
+                      className="w-40 block px-2 py-1 border border-slate-300 rounded font-semibold"
                     />
-                    <select
-                      value={row.designation}
-                      onChange={(e) => updateRow(idx, 'designation', e.target.value)}
-                      className="w-44 block px-2 py-1 border border-slate-300 rounded bg-slate-50 text-[11px] font-medium"
-                    >
-                      {CONSTRUCTION_DESIGNATIONS.map((d) => (
-                        <option key={d} value={d}>{d}</option>
-                      ))}
-                    </select>
                   </td>
                   <td className="py-2.5 px-3 space-y-1">
                     <input
@@ -700,4 +669,3 @@ export default function HRAndPayrollEnginePage() {
     </div>
   );
 }
-
