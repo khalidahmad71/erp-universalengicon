@@ -1,176 +1,328 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
-import Link from 'next/link';
-import { useReactToPrint } from 'react-to-print';
-import { createClient } from '@supabase/supabase-js';
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabaseClient';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://jvorxidiigvdznnpgxrj.supabase.co';
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-let supabase: any = null;
-try { if (supabaseUrl && supabaseKey) { supabase = createClient(supabaseUrl, supabaseKey); } } catch (e) {}
+export default function CustomerPaymentsReraPage() {
+  const [projects, setProjects] = useState<any[]>([]);
+  const [units, setUnits] = useState<any[]>([]);
+  const [ledgerEntries, setLedgerEntries] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
 
-export default function CustomerPaymentsModule() {
-  const [customerName, setCustomerName] = useState('Rajesh Kumar');
-  const [unitNo, setUnitNo] = useState('Godrej Zen Estate Phase-2 | Flat 402');
-  const [milestone, setMilestone] = useState('Plinth Casting Stage (20%)');
-  const [amountPaid, setAmountPaid] = useState<number>(350000);
-  const [paymentMode, setPaymentMode] = useState('Bank Transfer (NEFT/RTGS)');
-  const [receiptNo, setReceiptNo] = useState('UEPL/REC/26-27/402');
-  
-  // Unique Verification Code generated automatically
-  const [uniqueCode] = useState(`UEPL-SEC-TXN-${Math.floor(100000 + Math.random() * 900000)}`);
-  
-  const [isSaving, setIsSaving] = useState(false);
-  const [successMsg, setSuccessMsg] = useState('');
+  // Form States (Zero dummy records)
+  const [projectId, setProjectId] = useState('');
+  const [unitNumber, setUnitNumber] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [receiptNo, setReceiptNo] = useState('');
+  const [amount, setAmount] = useState('');
+  const [paymentMode, setPaymentMode] = useState('RTGS / NEFT');
 
-  const receiptRef = useRef<HTMLDivElement>(null);
-  const handlePrint = useReactToPrint({
-    contentRef: receiptRef,
-    documentTitle: `Receipt_${receiptNo}`,
-  });
+  const selectedProject = projects.find((p) => String(p.id) === String(projectId));
+  const isOcCompleted =
+    selectedProject?.occupancy_certificate_date &&
+    new Date(selectedProject.occupancy_certificate_date) <= new Date();
 
-  const handleSaveReceipt = async () => {
-    setIsSaving(true);
-    const receiptData = {
-      receipt_no: receiptNo,
-      unique_code: uniqueCode,
-      customer_name: customerName,
-      unit_no: unitNo,
-      milestone: milestone,
-      amount_paid: amountPaid,
-      payment_mode: paymentMode,
-      payment_date: new Date().toISOString().split('T')[0]
-    };
+  // Live 70/30 RERA Escrow Calculation
+  const totalAmt = parseFloat(amount) || 0;
+  const rera70Amt = Math.round(totalAmt * 70) / 100;
+  const operating30Amt = Math.round((totalAmt - rera70Amt) * 100) / 100;
 
-    try {
-      if (supabase) {
-        await supabase.from('customer_payments').insert([receiptData]);
+  async function loadInitialData() {
+    const [{ data: projData }, { data: ledgerData }] = await Promise.all([
+      supabase
+        .from('projects')
+        .select('id, name, rera_number, rera_escrow_account_no, occupancy_certificate_date')
+        .order('name'),
+      supabase
+        .from('finance_ledger')
+        .select('*, projects(name)')
+        .eq('voucher_type', 'CUSTOMER_RECEIPT')
+        .order('created_at', { ascending: false })
+        .limit(20),
+    ]);
+
+    setProjects(projData || []);
+    setLedgerEntries(ledgerData || []);
+  }
+
+  useEffect(() => {
+    loadInitialData();
+  }, []);
+
+  // Load sold/booked units when project changes
+  useEffect(() => {
+    async function loadUnitsForProject() {
+      if (!projectId) {
+        setUnits([]);
+        return;
       }
-      setSuccessMsg(`Receipt ${receiptNo} with Unique Code ${uniqueCode} saved successfully!`);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsSaving(false);
+      const { data } = await supabase
+        .from('real_estate_units')
+        .select('id, unit_number, customer_name, balance_amount')
+        .eq('project_id', Number(projectId))
+        .order('unit_number');
+      setUnits(data || []);
     }
-  };
+    loadUnitsForProject();
+  }, [projectId]);
+
+  function handleUnitSelect(selectedUnitNo: string) {
+    setUnitNumber(selectedUnitNo);
+    const matched = units.find((u) => u.unit_number === selectedUnitNo);
+    if (matched?.customer_name) {
+      setCustomerName(matched.customer_name);
+    }
+  }
+
+  async function handlePostReceipt(e: React.FormEvent) {
+    e.preventDefault();
+    setStatusMsg('');
+
+    if (!projectId || !unitNumber.trim() || !customerName.trim() || totalAmt <= 0) {
+      setStatusMsg('Error: Project, Unit Number, Customer Name, aur valid Amount bharna zaroori hai.');
+      return;
+    }
+
+    setLoading(true);
+    const { error } = await supabase.rpc('post_customer_payment_rera', {
+      p_project_id: Number(projectId),
+      p_unit_number: unitNumber.trim().toUpperCase(),
+      p_customer_name: customerName.trim(),
+      p_receipt_no: receiptNo.trim().toUpperCase(),
+      p_amount: totalAmt,
+      p_payment_mode: paymentMode,
+    });
+    setLoading(false);
+
+    if (error) {
+      setStatusMsg(`Error: ${error.message}`);
+      return;
+    }
+
+    setStatusMsg(
+      `Receipt ${receiptNo.toUpperCase()} posted: ₹${rera70Amt.toLocaleString('en-IN')} credited to RERA 70% Escrow & ₹${operating30Amt.toLocaleString('en-IN')} to Operating Account.`
+    );
+    setReceiptNo('');
+    setAmount('');
+    loadInitialData();
+  }
 
   return (
-    <div className="p-8 pb-20">
-      <div className="max-w-4xl mx-auto mb-6 flex justify-between items-center bg-slate-900 text-white px-6 py-4 rounded-xl shadow-md">
-        <div>
-          <span className="text-xs uppercase tracking-widest text-blue-400 font-bold">Universal Engicon ERP</span>
-          <h2 className="text-xl font-bold">Customer Payments & PDF Receipt Generator</h2>
+    <div className="min-h-screen bg-slate-100 p-6 text-slate-900">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Header */}
+        <div className="bg-white border-2 border-slate-900 p-5 flex flex-col md:flex-row md:justify-between md:items-center gap-2 shadow-sm">
+          <div>
+            <h1 className="text-xl font-bold uppercase tracking-tight">
+              UNIVERSAL ENGICON PVT LTD — Customer Receipts & RERA 70/30 Escrow Split
+            </h1>
+            <p className="text-xs text-slate-600 mt-1">
+              Mandatory RERA 70% Escrow Allocation • Ind AS 115 Revenue Recognition (Pre-OC Advance vs Post-OC Sales)
+            </p>
+          </div>
+          {selectedProject && (
+            <div className="text-xs bg-slate-900 text-white px-3 py-2 font-mono">
+              <div>RERA: {selectedProject.rera_number || 'NOT SET'}</div>
+              <div>
+                Ind AS 115 Mode:{' '}
+                <span className={isOcCompleted ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
+                  {isOcCompleted ? 'OC ISSUED (REVENUE)' : 'PRE-OC (ADVANCE LIABILITY)'}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
-        <Link href="/" className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold py-2 px-4 rounded border border-slate-700 transition">
-          ← Dashboard
-        </Link>
-      </div>
 
-      {successMsg && (
-        <div className="max-w-4xl mx-auto mb-6 bg-emerald-50 border border-emerald-300 text-emerald-900 p-4 rounded-xl font-bold text-center">
-          ✓ {successMsg}
-        </div>
-      )}
+        {statusMsg && (
+          <div
+            className={`border-2 p-3 text-sm font-medium ${
+              statusMsg.startsWith('Error')
+                ? 'bg-red-50 border-red-800 text-red-950'
+                : 'bg-emerald-50 border-emerald-800 text-emerald-950'
+            }`}
+          >
+            {statusMsg}
+          </div>
+        )}
 
-      {/* Input Form Controls */}
-      <div className="max-w-4xl mx-auto bg-white rounded-2xl shadow-xl border border-slate-200 p-8 mb-8">
-        <div className="flex justify-between items-center mb-4 pb-2 border-b">
-          <h3 className="text-lg font-black text-slate-900">Configure Receipt Details</h3>
-          <span className="bg-blue-50 text-blue-900 px-3 py-1 rounded-lg text-xs font-mono font-bold border border-blue-200">
-            Unique Code: {uniqueCode}
-          </span>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-          <div>
-            <label className="block text-xs font-bold text-slate-600 uppercase mb-2">Customer Name</label>
-            <input type="text" className="w-full p-3 border rounded-lg bg-slate-50 font-bold" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+        {/* Receipt Entry Form */}
+        <form onSubmit={handlePostReceipt} className="bg-white border-2 border-slate-900 p-6 space-y-5 shadow-sm">
+          <h2 className="text-sm font-bold uppercase tracking-wider border-b border-slate-300 pb-2">
+            Record Customer Installment / Booking Receipt
+          </h2>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">Project Site</label>
+              <select
+                required
+                value={projectId}
+                onChange={(e) => setProjectId(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white focus:outline-none focus:border-blue-700"
+              >
+                <option value="">Select Project</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">Flat / Shop / Office Unit No</label>
+              {units.length > 0 ? (
+                <select
+                  required
+                  value={unitNumber}
+                  onChange={(e) => handleUnitSelect(e.target.value)}
+                  className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white focus:outline-none focus:border-blue-700"
+                >
+                  <option value="">Select Booked Unit</option>
+                  {units.map((u) => (
+                    <option key={u.id} value={u.unit_number}>
+                      {u.unit_number} — {u.customer_name || 'Available'}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  required
+                  value={unitNumber}
+                  onChange={(e) => setUnitNumber(e.target.value)}
+                  className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white focus:outline-none focus:border-blue-700"
+                />
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">Customer / Allottee Name</label>
+              <input
+                required
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white focus:outline-none focus:border-blue-700"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">Receipt Voucher No</label>
+              <input
+                required
+                value={receiptNo}
+                onChange={(e) => setReceiptNo(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white focus:outline-none focus:border-blue-700"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">Payment Mode</label>
+              <select
+                value={paymentMode}
+                onChange={(e) => setPaymentMode(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white focus:outline-none focus:border-blue-700"
+              >
+                <option value="RTGS / NEFT">RTGS / NEFT</option>
+                <option value="CHEQUE">Cheque</option>
+                <option value="UPI / IMPS">UPI / IMPS</option>
+                <option value="HOME LOAN DISBURSEMENT">Bank Home Loan Disbursement</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">Receipt Amount (₹)</label>
+              <input
+                required
+                type="number"
+                step="0.01"
+                min="1"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white font-mono focus:outline-none focus:border-blue-700"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-600 uppercase mb-2">Unit Details</label>
-            <input type="text" className="w-full p-3 border rounded-lg bg-slate-50 font-bold" value={unitNo} onChange={(e) => setUnitNo(e.target.value)} />
+
+          {/* Live RERA 70/30 & Ind AS 115 Split Strip */}
+          <div className="bg-slate-900 text-white p-4 grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
+            <div>
+              <div className="text-slate-400 uppercase">Total Customer Receipt</div>
+              <div className="text-base font-mono font-bold mt-1">₹{totalAmt.toLocaleString('en-IN')}</div>
+            </div>
+            <div>
+              <div className="text-slate-400 uppercase">RERA 70% Escrow Bank (Dr)</div>
+              <div className="text-base font-mono font-bold text-emerald-400 mt-1">
+                ₹{rera70Amt.toLocaleString('en-IN')}
+              </div>
+            </div>
+            <div>
+              <div className="text-slate-400 uppercase">Operating Account 30% (Dr)</div>
+              <div className="text-base font-mono font-bold text-sky-400 mt-1">
+                ₹{operating30Amt.toLocaleString('en-IN')}
+              </div>
+            </div>
+            <div>
+              <div className="text-slate-400 uppercase">Accounting Credit Head (Cr)</div>
+              <div className="text-xs font-bold text-amber-300 mt-1.5 uppercase">
+                {isOcCompleted
+                  ? 'Real Estate Sales Revenue (OC Issued)'
+                  : 'Customer Advance Liability (Pre-OC)'}
+              </div>
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-600 uppercase mb-2">Payment Milestone</label>
-            <input type="text" className="w-full p-3 border rounded-lg bg-white font-bold" value={milestone} onChange={(e) => setMilestone(e.target.value)} />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-600 uppercase mb-2">Amount Paid (₹)</label>
-            <input type="number" className="w-full p-3 border rounded-lg bg-white font-bold text-emerald-700 text-lg" value={amountPaid} onChange={(e) => setAmountPaid(Number(e.target.value))} />
-          </div>
-        </div>
-        <div className="flex gap-4">
-          <button onClick={handleSaveReceipt} disabled={isSaving} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-black py-4 rounded-xl shadow transition uppercase tracking-wider text-sm">
-            {isSaving ? 'Saving...' : '💾 Save to Database'}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="bg-slate-900 text-white px-6 py-2.5 text-xs font-bold uppercase tracking-wider border-2 border-slate-900 hover:bg-slate-800 transition shadow"
+          >
+            {loading ? 'Posting Voucher...' : 'Post Receipt & Split 70/30'}
           </button>
-          <button onClick={() => handlePrint()} className="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-black py-4 rounded-xl shadow transition uppercase tracking-wider text-sm">
-            🖨️ Download / Print Official PDF
-          </button>
+        </form>
+
+        {/* Live RERA & Ledger Posting Register */}
+        <div className="bg-white border-2 border-slate-900 shadow-sm overflow-x-auto">
+          <div className="bg-slate-900 text-white px-4 py-3 text-xs font-bold uppercase tracking-wider">
+            Posted Customer Receipt Ledger Entries (70% Escrow / 30% Operating Split)
+          </div>
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-200 border-b-2 border-slate-900 uppercase">
+                <th className="p-3">Date</th>
+                <th className="p-3">Project</th>
+                <th className="p-3">Account Head</th>
+                <th className="p-3">Narration</th>
+                <th className="p-3 text-right">Debit (₹)</th>
+                <th className="p-3 text-right">Credit (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ledgerEntries.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="p-5 text-center text-slate-500 uppercase">
+                    No customer receipt entries posted yet.
+                  </td>
+                </tr>
+              )}
+              {ledgerEntries.map((entry) => (
+                <tr key={entry.id} className="border-b border-slate-300 hover:bg-slate-50">
+                  <td className="p-3 font-mono">{entry.entry_date}</td>
+                  <td className="p-3 font-semibold">{entry.projects?.name || '-'}</td>
+                  <td className="p-3 font-bold text-slate-900">{entry.account_head}</td>
+                  <td className="p-3 text-slate-700">{entry.narration}</td>
+                  <td className="p-3 text-right font-mono text-emerald-800 font-semibold">
+                    {Number(entry.debit) > 0 ? Number(entry.debit).toLocaleString('en-IN') : '—'}
+                  </td>
+                  <td className="p-3 text-right font-mono text-blue-900 font-semibold">
+                    {Number(entry.credit) > 0 ? Number(entry.credit).toLocaleString('en-IN') : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
-
-      {/* Printable Official Receipt Template with Unique Code */}
-      <div className="max-w-4xl mx-auto bg-white p-10 rounded-2xl shadow-xl border border-slate-300" ref={receiptRef}>
-        <div className="border-b-2 border-slate-900 pb-6 mb-6 flex justify-between items-start">
-          <div>
-            <h1 className="text-2xl font-black text-slate-900">UNIVERSAL ENGICON PRIVATE LIMITED</h1>
-            <p className="text-xs text-slate-600 font-medium">Civil Construction, Infrastructure & Real Estate Enterprise</p>
-            <p className="text-xs text-slate-500 mt-1">Project: Godrej Zen Estate Phase-2, Kolkata</p>
-          </div>
-          <div className="text-right">
-            <span className="bg-slate-900 text-white px-4 py-1.5 rounded text-xs font-mono font-bold">RECEIPT</span>
-            <p className="text-sm font-black text-slate-900 mt-2">{receiptNo}</p>
-            <p className="text-xs text-slate-500">Date: {new Date().toLocaleDateString()}</p>
-          </div>
-        </div>
-
-        {/* Unique Verification Code Badge inside Receipt */}
-        <div className="bg-slate-900 text-white p-4 rounded-xl mb-6 flex justify-between items-center">
-          <div>
-            <p className="text-[10px] uppercase tracking-widest text-slate-400 font-bold">Secure ERP Verification Identifier</p>
-            <p className="text-base font-mono font-black text-emerald-400 tracking-wider mt-0.5">{uniqueCode}</p>
-          </div>
-          <div className="text-right">
-            <span className="text-xs font-bold bg-emerald-600 text-white px-3 py-1 rounded">Verified Transaction</span>
-          </div>
-        </div>
-
-        <div className="space-y-4 mb-8 text-sm">
-          <div className="flex justify-between border-b pb-2">
-            <span className="text-slate-600 font-medium">Received with thanks from:</span>
-            <span className="font-bold text-slate-900">{customerName}</span>
-          </div>
-          <div className="flex justify-between border-b pb-2">
-            <span className="text-slate-600 font-medium">Allocated Real Estate Unit:</span>
-            <span className="font-bold text-slate-900">{unitNo}</span>
-          </div>
-          <div className="flex justify-between border-b pb-2">
-            <span className="text-slate-600 font-medium">Against Payment Milestone:</span>
-            <span className="font-bold text-slate-900">{milestone}</span>
-          </div>
-          <div className="flex justify-between border-b pb-2">
-            <span className="text-slate-600 font-medium">Mode of Payment:</span>
-            <span className="font-bold text-slate-900">{paymentMode}</span>
-          </div>
-        </div>
-
-        <div className="bg-slate-50 p-6 rounded-xl border border-slate-200 flex justify-between items-center mb-12">
-          <div>
-            <p className="text-xs uppercase font-bold text-slate-500">Total Amount Received</p>
-            <p className="text-2xl font-black text-emerald-700 mt-1">₹ {amountPaid.toLocaleString('en-IN')}</p>
-          </div>
-          <div className="text-right text-xs text-slate-500">
-            <p>Authorized Signatory</p>
-            <p className="font-bold text-slate-900 mt-4">For Universal Engicon Pvt. Ltd.</p>
-          </div>
-        </div>
-
-        <div className="flex justify-between items-center text-[10px] text-slate-400 border-t pt-4">
-          <span>Unique Hash ID: {uniqueCode}</span>
-          <span>Computer-generated official receipt for Universal Engicon Pvt. Ltd. ERP System.</span>
-        </div>
-      </div>
-
     </div>
   );
 }

@@ -1,275 +1,307 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { HardHat, PlusCircle, CheckCircle2, Calculator } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-import { getClientErpRole } from '@/lib/erp-session';
-import type { ErpRole } from '@/lib/rbac';
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabaseClient';
 
-export default function MbBillsPage() {
-  const [role, setRole] = useState<ErpRole | null>(null);
-  const [raNumber, setRaNumber] = useState<string>('');
-  const [contractorName, setContractorName] = useState<string>('');
-  const [workOrderRef, setWorkOrderRef] = useState<string>('');
-  const [grossAmount, setGrossAmount] = useState<string>('');
-  const [retentionPct, setRetentionPct] = useState<string>('5');
-  const [tdsPct, setTdsPct] = useState<string>('2');
-  const [remarks, setRemarks] = useState<string>('');
-  const [submitting, setSubmitting] = useState<boolean>(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+export default function ContractorRaBillEntryPage() {
+  const [projects, setProjects] = useState<any[]>([]);
+  const [vendors, setVendors] = useState<any[]>([]);
+  const [recentBills, setRecentBills] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState('');
 
-  const generateRaNo = () => {
-    const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, '');
-    const rand = Math.floor(100 + Math.random() * 900);
-    return `MB-UEPL-${stamp}-${rand}`;
-  };
+  // Form States (Zero dummy values)
+  const [raBillNo, setRaBillNo] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [vendorId, setVendorId] = useState('');
+  const [contractorType, setContractorType] = useState<'COMPANY' | 'INDIVIDUAL'>('COMPANY');
+  const [mbReferenceNo, setMbReferenceNo] = useState('');
+  const [grossWorkAmount, setGrossWorkAmount] = useState('');
+  const [retentionPercent, setRetentionPercent] = useState('5');
+  const [mobilizationRecovery, setMobilizationRecovery] = useState('0');
+  const [materialIssueRecovery, setMaterialIssueRecovery] = useState('0');
+  const [gstRate, setGstRate] = useState('18');
+
+  // Live Preview Calculation
+  const gross = parseFloat(grossWorkAmount) || 0;
+  const retPct = parseFloat(retentionPercent) || 0;
+  const mobRec = parseFloat(mobilizationRecovery) || 0;
+  const matRec = parseFloat(materialIssueRecovery) || 0;
+  const gstPct = parseFloat(gstRate) || 0;
+  const tdsPct = contractorType === 'INDIVIDUAL' ? 1 : 2;
+
+  const retentionAmt = Math.round((gross * retPct) / 100);
+  const gstAmt = Math.round((gross * gstPct) / 100);
+  const tdsAmt = Math.round((gross * tdsPct) / 100);
+  const netPayable = gross + gstAmt - retentionAmt - mobRec - matRec - tdsAmt;
+
+  async function loadMasters() {
+    const [{ data: projData }, { data: vendData }, { data: billData }] = await Promise.all([
+      supabase.from('projects').select('id, name, project_segment').order('name'),
+      supabase.from('vendors').select('id, name').order('name'),
+      supabase
+        .from('contractor_ra_bills')
+        .select('*, projects(name)')
+        .order('created_at', { ascending: false })
+        .limit(15),
+    ]);
+    setProjects(projData || []);
+    setVendors(vendData || []);
+    setRecentBills(billData || []);
+  }
 
   useEffect(() => {
-    setRole(getClientErpRole());
-    setRaNumber(generateRaNo());
+    loadMasters();
   }, []);
 
-  const gross = Number(grossAmount) || 0;
-  const retAmt = Number(((gross * (Number(retentionPct) || 0)) / 100).toFixed(2));
-  const tdsAmt = Number(((gross * (Number(tdsPct) || 0)) / 100).toFixed(2));
-  const netPayable = Math.max(0, Number((gross - retAmt - tdsAmt).toFixed(2)));
-
-  const formatINR = (val: number) =>
-    new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 2,
-    }).format(val);
-
-  const handleRaSubmit = async (e: React.FormEvent) => {
+  async function handleSubmitRaBill(e: React.FormEvent) {
     e.preventDefault();
-    setSubmitting(true);
-    setStatusMsg(null);
-    setErrorMsg(null);
-
-    if (gross <= 0) {
-      setErrorMsg('Please enter a valid gross bill amount greater than 0.');
-      setSubmitting(false);
+    setMessage('');
+    if (!projectId || !vendorId || gross <= 0) {
+      setMessage('Error: Project, Contractor, aur Gross Work Amount bharna zaroori hai.');
       return;
     }
 
-    try {
-      try {
-        await supabase.from('erp_audit_logs').insert([
-          {
-            action: 'MB_RA_BILL_SUBMITTED',
-            module: 'MB_CONTRACTOR_BILLING',
-            performed_by: `Role: ${role ?? 'Unauthenticated'}`,
-            role_used: role ?? 'SITE_ENGINEER',
-            details: `${raNumber} | Contractor: ${contractorName || 'N/A'} | WO: ${workOrderRef || 'N/A'} | Gross: ₹${gross} | Retention: ₹${retAmt} | TDS: ₹${tdsAmt} | Net: ₹${netPayable} | ${remarks || 'MB verified'}`,
-          },
-        ]);
-      } catch {
-        // Non-blocking audit log insert
-      }
+    setLoading(true);
+    const { error } = await supabase.from('contractor_ra_bills').insert({
+      ra_bill_no: raBillNo.trim().toUpperCase(),
+      project_id: Number(projectId),
+      vendor_id: Number(vendorId),
+      contractor_type: contractorType,
+      mb_reference_no: mbReferenceNo.trim().toUpperCase(),
+      gross_work_amount: gross,
+      retention_percent: retPct,
+      mobilization_recovery: mobRec,
+      material_issue_recovery: matRec,
+      gst_rate: gstPct,
+      approval_stage: 'SITE_ENGINEER_PENDING',
+    });
 
-      setStatusMsg(
-        `Bill ${raNumber} recorded — Net Payable: ${formatINR(netPayable)} (Retention: ${formatINR(retAmt)}, TDS: ${formatINR(tdsAmt)}).`
-      );
-      setContractorName('');
-      setWorkOrderRef('');
-      setGrossAmount('');
-      setRemarks('');
-      setRaNumber(generateRaNo());
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not record bill.');
-    } finally {
-      setSubmitting(false);
+    setLoading(false);
+
+    if (error) {
+      setMessage(`Error: ${error.message}`);
+      return;
     }
-  };
+
+    setMessage(`RA Bill ${raBillNo.toUpperCase()} submitted to Site Engineer & Finance Approval Queue.`);
+    setRaBillNo('');
+    setMbReferenceNo('');
+    setGrossWorkAmount('');
+    setMobilizationRecovery('0');
+    setMaterialIssueRecovery('0');
+    loadMasters();
+  }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 md:p-8">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-xl">
-          <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-widest">
-            <HardHat className="w-4 h-4" />
-            Measurement Book & Sub-Contractor Billing
-          </div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight mt-0.5">
-            MB & Contractor RA Billing — UNIVERSAL ENGICON PVT. LTD.
+    <div className="min-h-screen bg-slate-100 p-6 text-slate-900">
+      <div className="max-w-7xl mx-auto space-y-6">
+        <div className="bg-white border-2 border-slate-900 p-5 shadow-sm">
+          <h1 className="text-xl font-bold uppercase tracking-tight">
+            UNIVERSAL ENGICON PVT LTD — Contractor MB & RA Bill Submission
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Active Role:{' '}
-            <span className="font-semibold text-amber-300">
-              {role ?? 'Not Authenticated'}
-            </span>
+          <p className="text-xs text-slate-600 mt-1">
+            Auto-Deduction Engine: Retention Money • Mobilization Recovery • Material Issue • TDS (Sec 194C)
           </p>
         </div>
 
-        <form
-          onSubmit={handleRaSubmit}
-          className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl space-y-4"
-        >
-          <h2 className="text-sm font-bold uppercase tracking-wider text-amber-400">
-            New Measurement Book / RA Bill Entry
-          </h2>
-
-          {statusMsg && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-emerald-950/70 border border-emerald-700 text-emerald-200 text-xs font-semibold">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{statusMsg}</span>
-            </div>
-          )}
-
-          {errorMsg && (
-            <div className="p-3 rounded-lg bg-red-950/70 border border-red-700 text-red-200 text-xs font-semibold">
-              {errorMsg}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
-                MB / RA Bill Number
-              </label>
-              <input
-                type="text"
-                required
-                value={raNumber}
-                onChange={(e) => setRaNumber(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
-                Contractor Name
-              </label>
-              <input
-                type="text"
-                required
-                value={contractorName}
-                onChange={(e) => setContractorName(e.target.value)}
-                placeholder="Sub-contractor / agency name"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
-                Work Order / BOQ Ref
-              </label>
-              <input
-                type="text"
-                value={workOrderRef}
-                onChange={(e) => setWorkOrderRef(e.target.value)}
-                placeholder="WO-UEPL-..."
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
+        {message && (
+          <div className="bg-blue-50 border-2 border-blue-900 text-blue-950 p-3 text-sm font-medium">
+            {message}
           </div>
+        )}
 
+        <form onSubmit={handleSubmitRaBill} className="bg-white border-2 border-slate-900 p-6 space-y-5 shadow-sm">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
-                Gross Bill Amount (₹)
-              </label>
+              <label className="block text-xs font-bold uppercase mb-1">RA Bill Number</label>
               <input
+                required
+                value={raBillNo}
+                onChange={(e) => setRaBillNo(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">MB (Measurement Book) Ref No</label>
+              <input
+                required
+                value={mbReferenceNo}
+                onChange={(e) => setMbReferenceNo(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">Project Site</label>
+              <select
+                required
+                value={projectId}
+                onChange={(e) => setProjectId(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white"
+              >
+                <option value="">Select Project</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.project_segment})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">Sub-Contractor / Vendor</label>
+              <select
+                required
+                value={vendorId}
+                onChange={(e) => setVendorId(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white"
+              >
+                <option value="">Select Contractor</option>
+                {vendors.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">Contractor Entity (TDS Rule)</label>
+              <select
+                value={contractorType}
+                onChange={(e) => setContractorType(e.target.value as 'COMPANY' | 'INDIVIDUAL')}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white"
+              >
+                <option value="COMPANY">Company / Partnership Firm (2% TDS)</option>
+                <option value="INDIVIDUAL">Individual / Proprietor / HUF (1% TDS)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">Gross Certified Work Amount (₹)</label>
+              <input
+                required
                 type="number"
-                step="any"
+                step="0.01"
                 min="1"
-                required
-                value={grossAmount}
-                onChange={(e) => setGrossAmount(e.target.value)}
-                placeholder="0.00"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                value={grossWorkAmount}
+                onChange={(e) => setGrossWorkAmount(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white font-mono"
               />
             </div>
-
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
-                Retention Deduction (%)
-              </label>
+              <label className="block text-xs font-bold uppercase mb-1">Retention % (DLP Security)</label>
               <input
                 type="number"
-                step="any"
-                min="0"
-                max="100"
-                value={retentionPct}
-                onChange={(e) => setRetentionPct(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                step="0.5"
+                value={retentionPercent}
+                onChange={(e) => setRetentionPercent(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white font-mono"
               />
             </div>
-
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
-                TDS Deduction (%)
-              </label>
+              <label className="block text-xs font-bold uppercase mb-1">Mobilization Advance Recovery (₹)</label>
               <input
                 type="number"
-                step="any"
-                min="0"
-                max="100"
-                value={tdsPct}
-                onChange={(e) => setTdsPct(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                step="0.01"
+                value={mobilizationRecovery}
+                onChange={(e) => setMobilizationRecovery(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white font-mono"
               />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">Free-Issue Material Recovery (₹)</label>
+              <input
+                type="number"
+                step="0.01"
+                value={materialIssueRecovery}
+                onChange={(e) => setMaterialIssueRecovery(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase mb-1">GST Rate %</label>
+              <select
+                value={gstRate}
+                onChange={(e) => setGstRate(e.target.value)}
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white"
+              >
+                <option value="18">18% GST (Standard Works Contract)</option>
+                <option value="12">12% GST (Notified Govt/Infra)</option>
+                <option value="0">0% (Unregistered / Exempt)</option>
+              </select>
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold uppercase text-slate-300 mb-1.5">
-              Measurement Book (MB) / Site Remarks
-            </label>
-            <input
-              type="text"
-              value={remarks}
-              onChange={(e) => setRemarks(e.target.value)}
-              placeholder="MB page no., certified work milestone"
-              className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-            />
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+          {/* Live Calculation Strip */}
+          <div className="bg-slate-900 text-white p-4 grid grid-cols-2 md:grid-cols-5 gap-4 text-xs">
             <div>
-              <div className="text-slate-400 uppercase font-bold">Gross RA</div>
-              <div className="text-base font-extrabold text-white mt-0.5">
-                {formatINR(gross)}
-              </div>
+              <div className="text-slate-400 uppercase">Gross + GST</div>
+              <div className="text-sm font-mono font-bold mt-1">₹{(gross + gstAmt).toLocaleString('en-IN')}</div>
             </div>
             <div>
-              <div className="text-slate-400 uppercase font-bold">
-                Retention ({retentionPct || 0}%)
-              </div>
-              <div className="text-base font-extrabold text-amber-300 mt-0.5">
-                -{formatINR(retAmt)}
-              </div>
+              <div className="text-slate-400 uppercase">Retention ({retPct}%)</div>
+              <div className="text-sm font-mono text-amber-400 mt-1">-₹{retentionAmt.toLocaleString('en-IN')}</div>
             </div>
             <div>
-              <div className="text-slate-400 uppercase font-bold">
-                TDS ({tdsPct || 0}%)
-              </div>
-              <div className="text-base font-extrabold text-amber-300 mt-0.5">
-                -{formatINR(tdsAmt)}
-              </div>
+              <div className="text-slate-400 uppercase">TDS ({tdsPct}%)</div>
+              <div className="text-sm font-mono text-red-400 mt-1">-₹{tdsAmt.toLocaleString('en-IN')}</div>
             </div>
             <div>
-              <div className="text-slate-400 uppercase font-bold flex items-center gap-1">
-                <Calculator className="w-3.5 h-3.5 text-emerald-400" />
-                Net Payable
-              </div>
-              <div className="text-base font-extrabold text-emerald-400 mt-0.5">
-                {formatINR(netPayable)}
+              <div className="text-slate-400 uppercase">Mob + Mat Recovery</div>
+              <div className="text-sm font-mono text-amber-400 mt-1">-₹{(mobRec + matRec).toLocaleString('en-IN')}</div>
+            </div>
+            <div>
+              <div className="text-slate-400 uppercase">Net Contractor Payable</div>
+              <div className="text-base font-mono font-bold text-emerald-400 mt-1">
+                ₹{netPayable.toLocaleString('en-IN')}
               </div>
             </div>
           </div>
 
           <button
             type="submit"
-            disabled={submitting}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-extrabold text-sm shadow-lg transition-all"
+            disabled={loading}
+            className="bg-slate-900 text-white px-6 py-2.5 text-xs font-bold uppercase tracking-wider border-2 border-slate-900 hover:bg-slate-800"
           >
-            <PlusCircle className="w-4 h-4" />
-            {submitting ? 'Submitting Bill...' : 'Submit MB / RA Bill'}
+            {loading ? 'Submitting...' : 'Submit RA Bill to Approval Queue'}
           </button>
         </form>
+
+        {/* Submitted RA Bills Status Register */}
+        <div className="bg-white border-2 border-slate-900 shadow-sm overflow-x-auto">
+          <div className="bg-slate-900 text-white px-4 py-2.5 text-xs font-bold uppercase">
+            Submitted RA Bills Tracker
+          </div>
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-200 border-b-2 border-slate-900 uppercase">
+                <th className="p-3">RA Bill</th>
+                <th className="p-3">MB Ref</th>
+                <th className="p-3">Project</th>
+                <th className="p-3 text-right">Net Payable (₹)</th>
+                <th className="p-3">Approval Stage</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recentBills.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="p-4 text-center text-slate-500 uppercase">
+                    No RA bills submitted yet.
+                  </td>
+                </tr>
+              )}
+              {recentBills.map((b) => (
+                <tr key={b.id} className="border-b border-slate-300">
+                  <td className="p-3 font-bold">{b.ra_bill_no}</td>
+                  <td className="p-3">{b.mb_reference_no}</td>
+                  <td className="p-3">{b.projects?.name}</td>
+                  <td className="p-3 text-right font-mono font-bold">
+                    {Number(b.net_payable).toLocaleString('en-IN')}
+                  </td>
+                  <td className="p-3 font-bold text-blue-900">{b.approval_stage}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
