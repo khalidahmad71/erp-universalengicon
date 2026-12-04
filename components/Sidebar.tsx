@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -25,6 +25,9 @@ import {
   ChevronRight,
   LogOut,
   UserCheck,
+  Scale,
+  TrendingUp,
+  KeyRound,
 } from 'lucide-react';
 import { canAccessRoute, clearErpRoleCookieClient, type ErpRole } from '@/lib/rbac';
 import { clearErpRoleSession, getClientErpRole } from '@/lib/erp-session';
@@ -110,6 +113,7 @@ const NAV_ITEMS: NavItem[] = [
     children: [
       { label: 'Unit Matrix & Receipts', href: '/sales' },
       { label: 'CLP Milestones', href: '/milestones' },
+      { label: 'Ind AS 115 & RERA Gate', href: '/revenue-recognition' },
     ],
   },
   {
@@ -123,6 +127,16 @@ const NAV_ITEMS: NavItem[] = [
     icon: <Landmark className="w-4 h-4" />,
   },
   {
+    label: 'Accounting Rules Master',
+    href: '/accounting-rules',
+    icon: <Scale className="w-4 h-4" />,
+  },
+  {
+    label: 'Ind AS 115 & RERA Gate',
+    href: '/revenue-recognition',
+    icon: <TrendingUp className="w-4 h-4" />,
+  },
+  {
     label: 'Plant & Machinery',
     href: '/machinery',
     icon: <Truck className="w-4 h-4" />,
@@ -132,15 +146,14 @@ const NAV_ITEMS: NavItem[] = [
     href: '/hr',
     icon: <Users className="w-4 h-4" />,
     children: [
-      { label: 'Employee Master & Letters', href: '/hr?tab=MASTER', tab: 'MASTER' },
-      { label: 'Staff Onboarding & IT', href: '/hr?tab=ONBOARDING', tab: 'ONBOARDING' },
+      { label: 'Monthly Payroll & Statutory', href: '/hr' },
       { label: 'HR & IT Provisioning Gate', href: '/hr-provisioning' },
-      { label: 'Corporate Payroll', href: '/hr?tab=PAYROLL', tab: 'PAYROLL' },
-      { label: 'Salary Advance Ledger', href: '/hr?tab=ADVANCE', tab: 'ADVANCE' },
-      { label: 'Attendance & Leaves', href: '/hr?tab=ATTENDANCE', tab: 'ATTENDANCE' },
-      { label: 'Contractor Labour Muster', href: '/hr?tab=MUSTER', tab: 'MUSTER' },
-      { label: 'IT Provisioning Desk', href: '/it-provisioning' },
     ],
+  },
+  {
+    label: 'IT & HR Provisioning',
+    href: '/hr-provisioning',
+    icon: <KeyRound className="w-4 h-4" />,
   },
   {
     label: 'System Audit Logs',
@@ -153,11 +166,11 @@ function checkRouteAllowed(role: ErpRole | null, href: string): boolean {
   if (!role) return false;
   const baseHref = href.split('?')[0];
 
-  if (baseHref === '/hr-provisioning') {
+  if (baseHref === '/hr-provisioning' || baseHref === '/it-provisioning') {
     return role === 'MD' || role === 'ADMIN' || role === 'HR_MANAGER' || role === 'IT_ADMIN';
   }
-  if (baseHref === '/it-provisioning') {
-    return role === 'MD' || role === 'ADMIN' || role === 'IT_ADMIN';
+  if (baseHref === '/accounting-rules' || baseHref === '/revenue-recognition') {
+    return role === 'MD' || role === 'ADMIN' || role === 'ACCOUNTANT' || role === 'VP_PROCUREMENT';
   }
   if (baseHref === '/milestones') {
     return canAccessRoute(role, '/sales');
@@ -178,7 +191,6 @@ export default function Sidebar() {
   const [role, setRole] = useState<ErpRole | null>(null);
   const [salesOpen, setSalesOpen] = useState(true);
   const [hrOpen, setHrOpen] = useState(true);
-  const [activeHrTab, setActiveHrTab] = useState<string>('MASTER');
 
   useEffect(() => {
     setRole(getClientErpRole());
@@ -188,11 +200,6 @@ export default function Sidebar() {
       pathname === '/it-provisioning'
     ) {
       setHrOpen(true);
-    }
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const t = params.get('tab');
-      if (t) setActiveHrTab(t.toUpperCase());
     }
   }, [pathname]);
 
@@ -205,11 +212,16 @@ export default function Sidebar() {
     clearErpRoleSession();
     clearErpRoleCookieClient();
     setRole(null);
-    router.replace('/login');
-    router.refresh();
+    window.location.href = '/login';
   };
 
-  const visibleItems = NAV_ITEMS.filter((item) => checkRouteAllowed(role, item.href));
+  const visibleItems = NAV_ITEMS.filter((item) => {
+    const parentAllowed = checkRouteAllowed(role, item.href);
+    const anyChildAllowed = item.children
+      ? item.children.some((c) => checkRouteAllowed(role, c.href))
+      : false;
+    return parentAllowed || anyChildAllowed;
+  });
 
   return (
     <aside className="w-72 h-screen sticky top-0 shrink-0 bg-slate-100 text-slate-800 border-r border-slate-300 flex flex-col justify-between overflow-hidden select-none shadow-lg">
@@ -279,28 +291,11 @@ export default function Sidebar() {
                   <div className="pl-4 space-y-1.5 border-l-2 border-sky-300 ml-3">
                     {visibleChildren.map((sub) => {
                       const subBase = sub.href.split('?')[0];
-                      const subActive =
-                        isHrGroup && sub.tab
-                          ? pathname === '/hr' && activeHrTab === sub.tab
-                          : pathname === subBase;
+                      const subActive = pathname === subBase;
                       return (
                         <Link
                           key={sub.href}
                           href={sub.href}
-                          onClick={(e) => {
-                            if (isHrGroup && sub.tab) {
-                              e.preventDefault();
-                              setHrOpen(true);
-                              setActiveHrTab(sub.tab);
-                              if (typeof window !== 'undefined') {
-                                window.history.pushState(null, '', sub.href);
-                                window.dispatchEvent(
-                                  new CustomEvent('hr-tab-change', { detail: sub.tab })
-                                );
-                              }
-                              router.push(sub.href);
-                            }
-                          }}
                           className={`block px-3 py-2 rounded-lg text-xs font-bold border transition-all duration-150 ${
                             subActive
                               ? 'bg-sky-600 text-white border-sky-700 shadow-[0_2px_0_#0369a1]'
@@ -319,7 +314,7 @@ export default function Sidebar() {
 
           return (
             <Link
-              key={item.href}
+              key={`${item.label}-${item.href}`}
               href={item.href}
               className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-bold border transition-all duration-150 ${
                 isActive
