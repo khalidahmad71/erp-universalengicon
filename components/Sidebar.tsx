@@ -152,6 +152,7 @@ const NAV_ITEMS: NavItem[] = [
     icon: <Users className="w-4 h-4" />,
     children: [
       { label: 'Monthly Payroll & Statutory', href: '/hr' },
+  { label: 'IT & HR Provisioning', href: '/hr-provisioning', icon: <ShieldCheck className="w-4 h-4" /> },
       { label: 'HR & IT Provisioning Gate', href: '/hr-provisioning' },
     ],
   },
@@ -203,7 +204,8 @@ export default function Sidebar() {
       pathname === '/it-provisioning'
     ) {
       setHrOpen(true);
-    }
+    },
+  { label: 'IT & HR Provisioning', href: '/hr-provisioning', icon: <ShieldCheck className="w-4 h-4" /> }
   }, [pathname]);
 
   const handleLogout = async () => {
@@ -346,5 +348,6 @@ export default function Sidebar() {
     </aside>
   );
 }
+
 
 
