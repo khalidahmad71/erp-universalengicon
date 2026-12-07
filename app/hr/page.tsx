@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import {
   Users,
@@ -17,7 +18,8 @@ import {
   Building2,
   X,
   Briefcase,
-  ClipboardList,
+  HardHat,
+  KeyRound,
 } from 'lucide-react';
 
 const CONSTRUCTION_DESIGNATIONS = [
@@ -53,6 +55,15 @@ const DEPARTMENTS = [
   'HR & Administration',
 ];
 
+const LABOR_CATEGORIES = [
+  'Mason / Rajmistri',
+  'Bar Bender / Fitter',
+  'Carpenter / Shuttering',
+  'Electrician / Plumber',
+  'Unskilled Helper / Beldar',
+  'Machine Operator',
+] as const;
+
 interface EmployeeRecord {
   id?: string;
   employee_code: string;
@@ -77,12 +88,45 @@ interface EmployeeRecord {
   status: string;
 }
 
+interface MusterRecord {
+  id?: string;
+  attendance_date: string;
+  project_site: string;
+  contractor_or_gang: string;
+  worker_name: string;
+  skill_category: string;
+  shift_status: 'Present' | 'Half-Day' | 'Absent';
+  overtime_hours: number;
+  daily_wage_rate: number;
+  net_wage_payable?: number;
+  remarks?: string;
+}
+
+type HrTabType = 'MASTER' | 'ADD_STAFF' | 'MUSTER' | 'LETTERS' | 'PAYROLL';
+
 export default function UnifiedHRModulePage() {
-  const [activeTab, setActiveTab] = useState<'MASTER' | 'ADD_STAFF' | 'LETTERS' | 'PAYROLL'>('MASTER');
+  const searchParams = useSearchParams();
+  const [activeTab, setActiveTab] = useState<HrTabType>('MASTER');
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Sync URL ?tab=... with activeTab
+  useEffect(() => {
+    const tabParam = searchParams.get('tab')?.toLowerCase();
+    if (tabParam === 'onboarding' || tabParam === 'add_staff') {
+      setActiveTab('ADD_STAFF');
+    } else if (tabParam === 'muster') {
+      setActiveTab('MUSTER');
+    } else if (tabParam === 'letters') {
+      setActiveTab('LETTERS');
+    } else if (tabParam === 'payroll') {
+      setActiveTab('PAYROLL');
+    } else if (tabParam === 'master') {
+      setActiveTab('MASTER');
+    }
+  }, [searchParams]);
 
   // Auto Employee Code Generator
   const generateNextEmpCode = (list: EmployeeRecord[]) => {
@@ -111,6 +155,22 @@ export default function UnifiedHRModulePage() {
     esic_applicable: false,
     state_code: 'BR',
     status: 'ACTIVE',
+  });
+
+  // Labor Muster Roll State
+  const [musterDate, setMusterDate] = useState(new Date().toISOString().slice(0, 10));
+  const [musterList, setMusterList] = useState<MusterRecord[]>([]);
+  const [musterLoading, setMusterLoading] = useState(false);
+  const [newMuster, setNewMuster] = useState<MusterRecord>({
+    attendance_date: new Date().toISOString().slice(0, 10),
+    project_site: 'PAT-SITE-01',
+    contractor_or_gang: 'Direct Site Labor',
+    worker_name: '',
+    skill_category: 'Mason / Rajmistri',
+    shift_status: 'Present',
+    overtime_hours: 0,
+    daily_wage_rate: 850,
+    remarks: '',
   });
 
   // Offer / Appointment Letter Modal State
@@ -145,9 +205,28 @@ export default function UnifiedHRModulePage() {
     setLoading(false);
   };
 
+  const loadMusterRoll = async (dateStr: string) => {
+    setMusterLoading(true);
+    const { data, error } = await supabase
+      .from('labor_muster_roll')
+      .select('*')
+      .eq('attendance_date', dateStr)
+      .order('created_at', { ascending: false });
+
+    if (!error && data) {
+      setMusterList(data as MusterRecord[]);
+    }
+    setMusterLoading(false);
+  };
+
   useEffect(() => {
     loadEmployees();
   }, []);
+
+  useEffect(() => {
+    loadMusterRoll(musterDate);
+    setNewMuster((prev) => ({ ...prev, attendance_date: musterDate }));
+  }, [musterDate]);
 
   const handleSaveNewStaff = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,7 +251,7 @@ export default function UnifiedHRModulePage() {
       setErrorMsg(`Staff Save Error: ${error.message}`);
     } else {
       setSuccessMsg(
-        `Staff ${newEmp.full_name} (${newEmp.employee_code}) successfully onboard ho gaya hai! Ab aap Offer ya Appointment Letter generate kar sakte hain.`
+        `Staff ${newEmp.full_name} (${newEmp.employee_code}) successfully onboard ho gaya hai! Ab aap Offer/Appointment Letter ya IT Login Request generate kar sakte hain.`
       );
       setNewEmp({
         ...newEmp,
@@ -186,6 +265,44 @@ export default function UnifiedHRModulePage() {
       });
       await loadEmployees();
       setActiveTab('MASTER');
+    }
+  };
+
+  const handleSaveMusterEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    if (!newMuster.worker_name.trim()) {
+      setErrorMsg('Worker / Mistri ka naam enter karein.');
+      return;
+    }
+
+    const { error } = await supabase.from('labor_muster_roll').insert([
+      {
+        attendance_date: musterDate,
+        project_site: newMuster.project_site,
+        contractor_or_gang: newMuster.contractor_or_gang,
+        worker_name: newMuster.worker_name.trim(),
+        skill_category: newMuster.skill_category,
+        shift_status: newMuster.shift_status,
+        overtime_hours: Number(newMuster.overtime_hours || 0),
+        daily_wage_rate: Number(newMuster.daily_wage_rate || 0),
+        remarks: newMuster.remarks || '',
+      },
+    ]);
+
+    if (error) {
+      setErrorMsg(`Muster Roll Save Error: ${error.message}`);
+    } else {
+      setSuccessMsg(`Attendance recorded for ${newMuster.worker_name} (${musterDate}).`);
+      setNewMuster((prev) => ({
+        ...prev,
+        worker_name: '',
+        overtime_hours: 0,
+        remarks: '',
+      }));
+      await loadMusterRoll(musterDate);
     }
   };
 
@@ -240,6 +357,11 @@ export default function UnifiedHRModulePage() {
     }
   };
 
+  const totalDailyMusterWage = musterList.reduce(
+    (sum, item) => sum + Number(item.net_wage_payable || 0),
+    0
+  );
+
   return (
     <div className="min-h-screen bg-slate-50 p-4 md:p-6 text-slate-900">
       {/* Header */}
@@ -250,10 +372,10 @@ export default function UnifiedHRModulePage() {
           </div>
           <div>
             <h1 className="text-xl md:text-2xl font-extrabold text-slate-900">
-              HR Master, Letters &amp; Statutory Payroll
+              HR Master, Labor Muster Roll &amp; Statutory Payroll
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Auto Employee Code • Offer &amp; Appointment Letters • EPF/ESIC/PT/Sec 392 Payroll
+              UNIVERSAL ENGICON PVT LTD • Auto Employee Code • Site Muster Roll • Offer &amp; Appointment Letters • EPF/ESIC/PT/Sec 392 Payroll
             </p>
           </div>
         </div>
@@ -299,6 +421,18 @@ export default function UnifiedHRModulePage() {
         >
           <Plus className="w-4 h-4" />
           + Add New Staff (Auto Emp Code)
+        </button>
+
+        <button
+          onClick={() => setActiveTab('MUSTER')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold border transition-all ${
+            activeTab === 'MUSTER'
+              ? 'bg-amber-600 text-white border-amber-700 shadow-sm'
+              : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-50'
+          }`}
+        >
+          <HardHat className="w-4 h-4" />
+          Labor Muster Roll ({musterList.length})
         </button>
 
         <button
@@ -378,7 +512,7 @@ export default function UnifiedHRModulePage() {
                     <th className="py-3 px-4">Designation &amp; Dept</th>
                     <th className="py-3 px-4">Site &amp; DOJ</th>
                     <th className="py-3 px-4">Monthly CTC / Gross</th>
-                    <th className="py-3 px-4 text-right">Letters</th>
+                    <th className="py-3 px-4 text-right">Letters &amp; IT Access</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -409,19 +543,28 @@ export default function UnifiedHRModulePage() {
                         <td className="py-3 px-4 font-mono font-bold text-slate-900">
                           ₹{gross.toLocaleString('en-IN')} / mo
                         </td>
-                        <td className="py-3 px-4 text-right space-x-1.5">
-                          <button
-                            onClick={() => setLetterModal({ type: 'OFFER', emp })}
-                            className="px-2.5 py-1 bg-amber-100 text-amber-900 border border-amber-300 rounded font-bold hover:bg-amber-200"
-                          >
-                            Offer Letter
-                          </button>
-                          <button
-                            onClick={() => setLetterModal({ type: 'APPOINTMENT', emp })}
-                            className="px-2.5 py-1 bg-sky-700 text-white rounded font-bold hover:bg-sky-800"
-                          >
-                            Appointment
-                          </button>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            <button
+                              onClick={() => setLetterModal({ type: 'OFFER', emp })}
+                              className="px-2.5 py-1 bg-amber-100 text-amber-900 border border-amber-300 rounded font-bold hover:bg-amber-200"
+                            >
+                              Offer Letter
+                            </button>
+                            <button
+                              onClick={() => setLetterModal({ type: 'APPOINTMENT', emp })}
+                              className="px-2.5 py-1 bg-sky-700 text-white rounded font-bold hover:bg-sky-800"
+                            >
+                              Appointment
+                            </button>
+                            <Link
+                              href={`/hr-provisioning?empCode=${encodeURIComponent(emp.employee_code)}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-700 text-white rounded font-bold hover:bg-indigo-800"
+                            >
+                              <KeyRound className="w-3 h-3" />
+                              IT Login
+                            </Link>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -445,7 +588,7 @@ export default function UnifiedHRModulePage() {
                 Add New Staff Member (Automatic Employee Code Generation)
               </h2>
               <p className="text-slate-500">
-                Save karte hi Employee Master update hoga aur Offer / Appointment Letter generate karne ke liye ready ho jayega.
+                Save karte hi Employee Master update hoga aur Offer / Appointment Letter ya IT Login Request generate karne ke liye ready ho jayega.
               </p>
             </div>
             <span className="px-3 py-1.5 bg-sky-50 border border-sky-300 text-sky-900 font-mono font-extrabold rounded-lg text-sm">
@@ -719,7 +862,226 @@ export default function UnifiedHRModulePage() {
         </form>
       )}
 
-      {/* TAB 3: OFFER & APPOINTMENT LETTER GENERATOR */}
+      {/* TAB 3: LABOR MUSTER ROLL & SITE ATTENDANCE */}
+      {activeTab === 'MUSTER' && (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleSaveMusterEntry}
+            className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Daily Site Labor Muster Roll &amp; Wage Register
+                </h2>
+                <p className="text-slate-500">
+                  Site Mistri, Bar Bender, Carpenter aur Helper ki daily hajiri, overtime aur net wage record karein.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="font-bold uppercase text-slate-700">Muster Date:</label>
+                <input
+                  type="date"
+                  value={musterDate}
+                  onChange={(e) => setMusterDate(e.target.value)}
+                  className="px-3 py-1.5 border border-slate-300 rounded-lg font-bold bg-amber-50"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div>
+                <label className="block font-bold uppercase text-slate-700 mb-1">
+                  Project Site *
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={newMuster.project_site}
+                  onChange={(e) => setNewMuster({ ...newMuster, project_site: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold uppercase text-slate-700 mb-1">
+                  Contractor / Labor Gang *
+                </label>
+                <input
+                  required
+                  type="text"
+                  placeholder="e.g. Direct Site Labor / Ramesh Contractor"
+                  value={newMuster.contractor_or_gang}
+                  onChange={(e) =>
+                    setNewMuster({ ...newMuster, contractor_or_gang: e.target.value })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold uppercase text-slate-700 mb-1">
+                  Worker / Mistri Name *
+                </label>
+                <input
+                  required
+                  type="text"
+                  placeholder="e.g. Suresh Yadav"
+                  value={newMuster.worker_name}
+                  onChange={(e) => setNewMuster({ ...newMuster, worker_name: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold uppercase text-slate-700 mb-1">
+                  Trade / Skill Category *
+                </label>
+                <select
+                  value={newMuster.skill_category}
+                  onChange={(e) => setNewMuster({ ...newMuster, skill_category: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  {LABOR_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div>
+                <label className="block font-bold uppercase text-slate-700 mb-1">
+                  Attendance Shift *
+                </label>
+                <select
+                  value={newMuster.shift_status}
+                  onChange={(e) =>
+                    setNewMuster({
+                      ...newMuster,
+                      shift_status: e.target.value as 'Present' | 'Half-Day' | 'Absent',
+                    })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-bold"
+                >
+                  <option value="Present">Present (Full Day - 1.0)</option>
+                  <option value="Half-Day">Half-Day (0.5)</option>
+                  <option value="Absent">Absent (0.0)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold uppercase text-slate-700 mb-1">
+                  Daily Wage Rate (₹) *
+                </label>
+                <input
+                  required
+                  type="number"
+                  value={newMuster.daily_wage_rate}
+                  onChange={(e) =>
+                    setNewMuster({ ...newMuster, daily_wage_rate: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold uppercase text-slate-700 mb-1">
+                  Overtime (Hours)
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={newMuster.overtime_hours}
+                  onChange={(e) =>
+                    setNewMuster({ ...newMuster, overtime_hours: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg shadow-sm"
+                >
+                  + Save Muster Attendance
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {/* Muster Roll Table */}
+          <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase text-slate-800">
+                Muster Sheet for {musterDate} ({musterList.length} Workers)
+              </span>
+              <span className="font-mono text-sm font-extrabold text-emerald-800">
+                Total Daily Wage: ₹{totalDailyMusterWage.toLocaleString('en-IN')}
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              {musterLoading ? (
+                <div className="p-6 text-center text-xs text-slate-500">Loading muster sheet...</div>
+              ) : musterList.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  Is date ({musterDate}) ke liye abhi koi labor entry nahi hai. Upar form se attendance add karein.
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-100 border-b border-slate-200 font-bold uppercase text-slate-600">
+                      <th className="py-3 px-4">Worker Name</th>
+                      <th className="py-3 px-4">Category</th>
+                      <th className="py-3 px-4">Site / Gang</th>
+                      <th className="py-3 px-4">Shift</th>
+                      <th className="py-3 px-4">Rate &amp; OT</th>
+                      <th className="py-3 px-4 text-right">Net Wage (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {musterList.map((row) => (
+                      <tr key={row.id} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-4 font-bold text-slate-900">{row.worker_name}</td>
+                        <td className="py-2.5 px-4">{row.skill_category}</td>
+                        <td className="py-2.5 px-4">
+                          <span className="font-mono font-semibold">{row.project_site}</span> •{' '}
+                          {row.contractor_or_gang}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span
+                            className={`px-2 py-0.5 rounded font-bold ${
+                              row.shift_status === 'Present'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : row.shift_status === 'Half-Day'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {row.shift_status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 font-mono">
+                          ₹{Number(row.daily_wage_rate).toLocaleString('en-IN')} (+{row.overtime_hours}h OT)
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono font-extrabold text-slate-900">
+                          ₹{Number(row.net_wage_payable || 0).toLocaleString('en-IN')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: OFFER & APPOINTMENT LETTER GENERATOR */}
       {activeTab === 'LETTERS' && (
         <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
           <div className="p-4 bg-slate-50 border-b border-slate-200">
@@ -751,7 +1113,7 @@ export default function UnifiedHRModulePage() {
                       {emp.joining_date}
                     </div>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() => setLetterModal({ type: 'OFFER', emp })}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-amber-100 text-amber-950 border border-amber-300 rounded-lg hover:bg-amber-200"
@@ -766,6 +1128,13 @@ export default function UnifiedHRModulePage() {
                       <Award className="w-4 h-4" />
                       Generate Appointment Letter
                     </button>
+                    <Link
+                      href={`/hr-provisioning?empCode=${encodeURIComponent(emp.employee_code)}`}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-indigo-700 text-white rounded-lg hover:bg-indigo-800"
+                    >
+                      <KeyRound className="w-4 h-4" />
+                      IT Login Request
+                    </Link>
                   </div>
                 </div>
               ))
@@ -774,7 +1143,7 @@ export default function UnifiedHRModulePage() {
         </div>
       )}
 
-      {/* TAB 4: MONTHLY STATUTORY PAYROLL & FINANCE LEDGER POSTING */}
+      {/* TAB 5: MONTHLY STATUTORY PAYROLL & FINANCE LEDGER POSTING */}
       {activeTab === 'PAYROLL' && (
         <div className="space-y-6">
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">

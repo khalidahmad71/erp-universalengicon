@@ -1,7 +1,7 @@
 ﻿'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { logAuditEvent } from '@/lib/auditLogger';
 import {
@@ -53,6 +53,19 @@ interface ActiveProfile {
   department?: string | null;
 }
 
+interface MasterEmployee {
+  employee_code: string;
+  full_name: string;
+  designation: string;
+  department: string;
+  project_site: string;
+  joining_date: string;
+  mobile: string;
+  email: string;
+  pan_no: string;
+  uan_pf_no: string;
+}
+
 const MD_EMAILS = ['md@universalengicon.com', 'khalidahmad@universalengicon.com'];
 
 const ERP_ROLES = [
@@ -86,11 +99,44 @@ const BRANCHES = [
   { code: 'DEL-BR', name: 'New Delhi Office (NCR)' },
 ];
 
+function mapDesignationToRole(designation: string): string {
+  const d = designation.toLowerCase();
+  if (d.includes('project director')) return 'PROJECT_DIRECTOR';
+  if (d.includes('construction manager') || d.includes('project manager')) return 'CONSTRUCTION_MANAGER';
+  if (d.includes('assistant project manager')) return 'ASST_PROJECT_MANAGER';
+  if (d.includes('electrical')) return 'ELECTRICAL_ENGINEER';
+  if (d.includes('mep') || d.includes('plumbing')) return 'MEP_ENGINEER';
+  if (d.includes('qs') || d.includes('billing')) return 'QS_BILLING_ENGINEER';
+  if (d.includes('qa') || d.includes('qc')) return 'QA_QC_ENGINEER';
+  if (d.includes('safety')) return 'SAFETY_OFFICER';
+  if (d.includes('supervisor')) return 'SITE_SUPERVISOR';
+  if (d.includes('foreman')) return 'FOREMAN';
+  if (d.includes('store')) return 'STORE_MANAGER';
+  if (d.includes('purchase')) return 'PURCHASE_OFFICER';
+  if (d.includes('accountant')) return 'ACCOUNTANT';
+  if (d.includes('sales')) return 'SALES_MANAGER';
+  if (d.includes('land') || d.includes('rera')) return 'LAND_LIAISON_OFFICER';
+  if (d.includes('hr')) return 'HR_MANAGER';
+  return 'SITE_ENGINEER';
+}
+
+function mapSiteToBranch(site: string): string {
+  const s = site.toUpperCase();
+  if (s.startsWith('KOL')) return 'KOL-BR';
+  if (s.startsWith('RNC')) return 'RNC-BR';
+  if (s.startsWith('LKO')) return 'LKO-BR';
+  if (s.startsWith('DEL')) return 'DEL-BR';
+  return 'PAT-HQ';
+}
+
 export default function HRITProvisioningDeskPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
 
   const [requests, setRequests] = useState<HRProvisioningRequest[]>([]);
   const [profiles, setProfiles] = useState<ActiveProfile[]>([]);
+  const [masterEmployees, setMasterEmployees] = useState<MasterEmployee[]>([]);
+  const [selectedEmpCode, setSelectedEmpCode] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'ALL' | ProvisionStatus>('ALL');
@@ -107,9 +153,15 @@ export default function HRITProvisioningDeskPage() {
 
   const [showHRModal, setShowHRModal] = useState<boolean>(false);
   const [hrForm, setHrForm] = useState({
+    employee_code: '',
     employee_name: '',
     employee_email: '',
+    designation: '',
     department: 'Civil Execution',
+    project_site: 'PAT-SITE-01',
+    mobile: '',
+    joining_date: '',
+    pan_no: '',
     assigned_role: 'SITE_ENGINEER',
     branch_code: 'PAT-HQ',
     requested_by_hr: '',
@@ -128,6 +180,32 @@ export default function HRITProvisioningDeskPage() {
   const showToast = (msg: string) => {
     setSuccessMsg(msg);
     setTimeout(() => setSuccessMsg(null), 7000);
+  };
+
+  const fillFormFromMasterEmployee = (emp: MasterEmployee) => {
+    setSelectedEmpCode(emp.employee_code);
+    const autoEmail =
+      emp.email && emp.email.trim()
+        ? emp.email.trim().toLowerCase()
+        : `${emp.full_name.toLowerCase().replace(/[^a-z0-9]/g, '.').replace(/\.+/g, '.')}@universalengicon.com`;
+
+    const autoRemarks = `Emp Code: ${emp.employee_code} | Desig: ${emp.designation} | Site: ${emp.project_site} | DOJ: ${emp.joining_date} | Mob: ${emp.mobile || 'N/A'} | PAN: ${emp.pan_no || 'N/A'}`;
+
+    setHrForm((prev) => ({
+      ...prev,
+      employee_code: emp.employee_code,
+      employee_name: emp.full_name,
+      employee_email: autoEmail,
+      designation: emp.designation,
+      department: emp.department || 'Civil Execution',
+      project_site: emp.project_site || 'PAT-SITE-01',
+      mobile: emp.mobile || '',
+      joining_date: emp.joining_date || '',
+      pan_no: emp.pan_no || '',
+      assigned_role: mapDesignationToRole(emp.designation || ''),
+      branch_code: mapSiteToBranch(emp.project_site || ''),
+      hr_remarks: autoRemarks,
+    }));
   };
 
   useEffect(() => {
@@ -185,7 +263,7 @@ export default function HRITProvisioningDeskPage() {
   const fetchRequests = async () => {
     setLoading(true);
     setErrorMsg(null);
-    const [reqRes, profRes] = await Promise.all([
+    const [reqRes, profRes, empRes] = await Promise.all([
       supabase
         .from('hr_provisioning_requests')
         .select('*')
@@ -194,6 +272,10 @@ export default function HRITProvisioningDeskPage() {
         .from('profiles')
         .select('id, email, full_name, role, department')
         .order('full_name', { ascending: true }),
+      supabase
+        .from('corporate_hr_employees')
+        .select('employee_code, full_name, designation, department, project_site, joining_date, mobile, email, pan_no, uan_pf_no')
+        .order('employee_code', { ascending: true }),
     ]);
 
     if (reqRes.error) {
@@ -205,6 +287,21 @@ export default function HRITProvisioningDeskPage() {
     if (!profRes.error && profRes.data) {
       setProfiles(profRes.data as ActiveProfile[]);
     }
+
+    if (!empRes.error && empRes.data) {
+      const empList = empRes.data as MasterEmployee[];
+      setMasterEmployees(empList);
+
+      // Check if opened directly from Employee Master with ?empCode=...
+      const preselectCode = searchParams.get('empCode');
+      if (preselectCode) {
+        const matched = empList.find((e) => e.employee_code === preselectCode);
+        if (matched) {
+          fillFormFromMasterEmployee(matched);
+          setShowHRModal(true);
+        }
+      }
+    }
     setLoading(false);
   };
 
@@ -214,10 +311,9 @@ export default function HRITProvisioningDeskPage() {
     }
   }, [authChecking, activeDeskRole]);
 
-  const canHRRaise = activeDeskRole === 'HR_MANAGER' || activeDeskRole === 'ADMIN';
+  const canHRRaise = activeDeskRole === 'HR_MANAGER' || activeDeskRole === 'ADMIN' || activeDeskRole === 'MD';
   const canITProvision = activeDeskRole === 'IT_ADMIN' || activeDeskRole === 'ADMIN';
-  const isExecutiveReadOnly =
-    activeDeskRole === 'MD' || activeDeskRole === 'VP_PROCUREMENT';
+  const isExecutiveReadOnly = activeDeskRole === 'VP_PROCUREMENT';
 
   const handleOpenResetModal = (target?: { id?: string; email: string; name: string }) => {
     setErrorMsg(null);
@@ -338,6 +434,7 @@ export default function HRITProvisioningDeskPage() {
         recordId: reqNo,
         branchCode: hrForm.branch_code,
         details: {
+          employee_code: hrForm.employee_code,
           employee_name: cleanName,
           employee_email: cleanEmail,
           department: hrForm.department,
@@ -348,10 +445,17 @@ export default function HRITProvisioningDeskPage() {
       });
 
       setShowHRModal(false);
+      setSelectedEmpCode('');
       setHrForm({
+        employee_code: '',
         employee_name: '',
         employee_email: '',
+        designation: '',
         department: 'Civil Execution',
+        project_site: 'PAT-SITE-01',
+        mobile: '',
+        joining_date: '',
+        pan_no: '',
         assigned_role: 'SITE_ENGINEER',
         branch_code: 'PAT-HQ',
         requested_by_hr: `${actorName} (${actorEmail})`,
@@ -564,7 +668,6 @@ export default function HRITProvisioningDeskPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Read-Only Authenticated User & Role Badge */}
           <div className="flex items-center gap-2 bg-slate-100 border border-slate-300 px-3.5 py-2 rounded-lg">
             <UserCheck className="w-4 h-4 text-sky-800 shrink-0" />
             <div className="text-xs">
@@ -603,18 +706,16 @@ export default function HRITProvisioningDeskPage() {
         </div>
       </div>
 
-      {/* Executive Read-Only Notice for MD / VP */}
       {isExecutiveReadOnly && (
         <div className="mb-5 bg-amber-50 border border-amber-300 text-amber-950 px-4 py-3 rounded-xl text-xs md:text-sm flex items-center gap-3">
           <Lock className="w-5 h-5 text-amber-600 shrink-0" />
           <div>
             <strong>Executive Delegation Policy ({activeDeskRole}):</strong> Staff login IDs aur roles banana{' '}
-            <strong>HR Manager</strong> aur <strong>IT Admin</strong> ki zimmedari hai. Aap yahan live audit status dekh sakte hain; account activate karne ke liye IT Admin apni login ID se sign-in karega.
+            <strong>HR Manager</strong> aur <strong>IT Admin</strong> ki zimmedari hai.
           </div>
         </div>
       )}
 
-      {/* Alerts */}
       {errorMsg && (
         <div className="mb-4 flex items-center justify-between gap-2 bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm font-medium">
           <div className="flex items-center gap-2">
@@ -661,7 +762,7 @@ export default function HRITProvisioningDeskPage() {
         </div>
       </div>
 
-      {/* Active ERP User Directory (Direct Password Reset for MD & All Staff) */}
+      {/* Active ERP User Directory */}
       {canITProvision && profiles.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden mb-6">
           <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
@@ -979,17 +1080,17 @@ export default function HRITProvisioningDeskPage() {
         </div>
       )}
 
-      {/* HR NEW PROVISIONING REQUEST MODAL */}
+      {/* HR NEW PROVISIONING REQUEST MODAL (AUTO-POPULATED FROM EMPLOYEE MASTER) */}
       {showHRModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden my-6">
             <div className="flex items-center justify-between p-5 border-b border-slate-200 bg-slate-50">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
                   HR Login Provisioning Request
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Employee onboarding verification &amp; RBAC role assignment for IT Admin Desk
+                  Employee Master se staff select karein — saara details apne aap form mein bhar jayega
                 </p>
               </div>
               <button
@@ -1001,6 +1102,52 @@ export default function HRITProvisioningDeskPage() {
             </div>
 
             <form onSubmit={handleCreateHRRequest} className="p-5 space-y-4">
+              {/* Auto-Fill Selector from corporate_hr_employees */}
+              <div className="p-3.5 bg-sky-50 border border-sky-200 rounded-xl">
+                <label className="block text-xs font-extrabold text-sky-950 uppercase mb-1.5">
+                  Select Onboarded Employee from HR Master (Auto-Fill Details)
+                </label>
+                <select
+                  value={selectedEmpCode}
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    setSelectedEmpCode(code);
+                    const found = masterEmployees.find((emp) => emp.employee_code === code);
+                    if (found) fillFormFromMasterEmployee(found);
+                  }}
+                  className="w-full px-3 py-2 text-sm border border-sky-300 rounded-lg bg-white font-semibold text-slate-900"
+                >
+                  <option value="">-- Employee Master se staff chunein (ya neeche manually bharein) --</option>
+                  {masterEmployees.map((emp) => (
+                    <option key={emp.employee_code} value={emp.employee_code}>
+                      {emp.employee_code} — {emp.full_name} ({emp.designation} • {emp.project_site})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Read-only Summary Strip when employee is selected */}
+              {hrForm.employee_code && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 bg-slate-100 border border-slate-200 rounded-lg text-[11px]">
+                  <div>
+                    <span className="text-slate-500 block">Emp Code</span>
+                    <strong className="font-mono text-sky-900">{hrForm.employee_code}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Designation</span>
+                    <strong className="text-slate-900">{hrForm.designation}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Mobile / DOJ</span>
+                    <strong className="text-slate-900">{hrForm.mobile || 'N/A'} • {hrForm.joining_date}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Site / PAN</span>
+                    <strong className="font-mono text-slate-900">{hrForm.project_site} • {hrForm.pan_no || 'N/A'}</strong>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
@@ -1014,7 +1161,7 @@ export default function HRITProvisioningDeskPage() {
                       setHrForm({ ...hrForm, employee_name: e.target.value })
                     }
                     placeholder="e.g. Rahul Kumar"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-semibold"
                   />
                 </div>
 
@@ -1074,14 +1221,14 @@ export default function HRITProvisioningDeskPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  ERP Access Role (RBAC Permission Level) *
+                  ERP Access Role (Auto-Mapped from Designation) *
                 </label>
                 <select
                   value={hrForm.assigned_role}
                   onChange={(e) =>
                     setHrForm({ ...hrForm, assigned_role: e.target.value })
                   }
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-semibold"
                 >
                   {ERP_ROLES.map((r) => (
                     <option key={r.value} value={r.value}>
@@ -1093,7 +1240,7 @@ export default function HRITProvisioningDeskPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  HR Verification Remarks (Offer Letter / Joining Info)
+                  HR Verification Remarks (Employee Code, Site, DOJ, Mobile, PAN)
                 </label>
                 <textarea
                   rows={2}
@@ -1101,7 +1248,7 @@ export default function HRITProvisioningDeskPage() {
                   onChange={(e) =>
                     setHrForm({ ...hrForm, hr_remarks: e.target.value })
                   }
-                  placeholder="Offer letter signed, ID & PAN verified for Sahar Apartment..."
+                  placeholder="Offer letter signed, ID & PAN verified..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -1143,4 +1290,3 @@ export default function HRITProvisioningDeskPage() {
     </div>
   );
 }
-

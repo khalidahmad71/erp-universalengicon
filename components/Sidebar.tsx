@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { createClient } from '@supabase/supabase-js';
 import {
   LayoutDashboard,
@@ -13,6 +13,7 @@ import {
   PackageCheck,
   Warehouse,
   HardHat,
+  FileText,
   Building2,
   Building,
   Landmark,
@@ -26,8 +27,6 @@ import {
   LogOut,
   UserCheck,
   Scale,
-  TrendingUp,
-  KeyRound,
 } from 'lucide-react';
 import { canAccessRoute, clearErpRoleCookieClient, type ErpRole } from '@/lib/rbac';
 import { clearErpRoleSession, getClientErpRole } from '@/lib/erp-session';
@@ -40,7 +39,6 @@ const supabase = createClient(
 interface NavSubItem {
   label: string;
   href: string;
-  tab?: string;
 }
 
 interface NavItem {
@@ -98,8 +96,13 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     label: 'Contractor RA Billing',
-    href: '/mb-bills',
+    href: '/billing',
     icon: <HardHat className="w-4 h-4" />,
+  },
+  {
+    label: 'Client RA Invoicing',
+    href: '/ra',
+    icon: <FileText className="w-4 h-4" />,
   },
   {
     label: 'Site Daily Payments',
@@ -114,6 +117,7 @@ const NAV_ITEMS: NavItem[] = [
       { label: 'Unit Matrix & Receipts', href: '/sales' },
       { label: 'CLP Milestones', href: '/milestones' },
       { label: 'Ind AS 115 & RERA Gate', href: '/revenue-recognition' },
+      { label: 'Land Register & EPC BG', href: '/contracts-epc' },
     ],
   },
   {
@@ -132,16 +136,6 @@ const NAV_ITEMS: NavItem[] = [
     icon: <Scale className="w-4 h-4" />,
   },
   {
-    label: 'Ind AS 115 & RERA Gate',
-    href: '/revenue-recognition',
-    icon: <TrendingUp className="w-4 h-4" />,
-  },
-  {
-    label: 'EPC BG & Land Register',
-    href: '/contracts-epc',
-    icon: <Landmark className="w-4 h-4" />,
-  },
-  {
     label: 'Plant & Machinery',
     href: '/machinery',
     icon: <Truck className="w-4 h-4" />,
@@ -151,14 +145,13 @@ const NAV_ITEMS: NavItem[] = [
     href: '/hr',
     icon: <Users className="w-4 h-4" />,
     children: [
-      { label: 'Monthly Payroll & Statutory', href: '/hr' },
+      { label: 'Staff Onboarding & Code', href: '/hr?tab=onboarding' },
+      { label: 'Employee Master Data', href: '/hr?tab=master' },
+      { label: 'Labor Muster Roll', href: '/hr?tab=muster' },
+      { label: 'Offer & Appointment Letters', href: '/hr?tab=letters' },
+      { label: 'Monthly Payroll & Statutory', href: '/hr?tab=payroll' },
       { label: 'HR & IT Provisioning Gate', href: '/hr-provisioning' },
     ],
-  },
-  {
-    label: 'IT & HR Provisioning',
-    href: '/hr-provisioning',
-    icon: <KeyRound className="w-4 h-4" />,
   },
   {
     label: 'System Audit Logs',
@@ -171,14 +164,18 @@ function checkRouteAllowed(role: ErpRole | null, href: string): boolean {
   if (!role) return false;
   const baseHref = href.split('?')[0];
 
-  if (baseHref === '/hr-provisioning' || baseHref === '/it-provisioning') { return true; }
+  if (role === 'MD' || role === 'ADMIN') return true;
+
+  if (baseHref === '/hr' || baseHref === '/hr-provisioning' || baseHref === '/it-provisioning') {
+    return canAccessRoute(role, '/hr') || canAccessRoute(role, '/hr-provisioning');
+  }
   if (baseHref === '/accounting-rules' || baseHref === '/revenue-recognition') {
-    return role === 'MD' || role === 'ADMIN' || role === 'ACCOUNTANT' || role === 'VP_PROCUREMENT';
+    return canAccessRoute(role, '/finance');
   }
-  if (baseHref === '/milestones') {
-    return canAccessRoute(role, '/sales');
+  if (baseHref === '/milestones' || baseHref === '/contracts-epc') {
+    return canAccessRoute(role, '/sales') || canAccessRoute(role, '/contracts-epc');
   }
-  if (baseHref === '/mb-bills') {
+  if (baseHref === '/billing' || baseHref === '/mb-bills' || baseHref === '/ra') {
     return canAccessRoute(role, '/ra') || canAccessRoute(role, '/contractor-bills');
   }
   if (baseHref === '/bank') {
@@ -190,21 +187,19 @@ function checkRouteAllowed(role: ErpRole | null, href: string): boolean {
 
 export default function Sidebar() {
   const pathname = usePathname();
-  const router = useRouter();
   const [role, setRole] = useState<ErpRole | null>(null);
-  const [salesOpen, setSalesOpen] = useState(true);
-  const [hrOpen, setHrOpen] = useState(true);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    'Real Estate Sales': true,
+    'HR & Payroll': true,
+  });
 
   useEffect(() => {
     setRole(getClientErpRole());
-    if (
-      pathname === '/hr' ||
-      pathname === '/hr-provisioning' ||
-      pathname === '/it-provisioning'
-    ) {
-      setHrOpen(true);
-    }
   }, [pathname]);
+
+  const toggleGroup = (label: string) => {
+    setOpenGroups((prev) => ({ ...prev, [label]: !prev[label] }));
+  };
 
   const handleLogout = async () => {
     try {
@@ -244,18 +239,10 @@ export default function Sidebar() {
         </div>
       </div>
 
-      {/* Navigation Buttons (3D Embossed Sky Blue & Cool Grey) */}
+      {/* Navigation Buttons */}
       <nav className="flex-1 overflow-y-auto p-3 space-y-2">
         {visibleItems.map((item) => {
-          const isHrGroup = item.label === 'HR & Payroll';
-          const isOpen = isHrGroup ? hrOpen : salesOpen;
-          const toggleOpen = () => {
-            if (isHrGroup) {
-              setHrOpen((prev) => !prev);
-            } else {
-              setSalesOpen((prev) => !prev);
-            }
-          };
+          const isOpen = !!openGroups[item.label];
 
           const visibleChildren = item.children
             ? item.children.filter((sub) => checkRouteAllowed(role, sub.href))
@@ -272,7 +259,7 @@ export default function Sidebar() {
               <div key={item.label} className="space-y-1.5">
                 <button
                   type="button"
-                  onClick={toggleOpen}
+                  onClick={() => toggleGroup(item.label)}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold border transition-all duration-150 ${
                     isActive
                       ? 'bg-sky-600 text-white border-sky-700 shadow-[0_3px_0_#0369a1]'
@@ -294,7 +281,7 @@ export default function Sidebar() {
                   <div className="pl-4 space-y-1.5 border-l-2 border-sky-300 ml-3">
                     {visibleChildren.map((sub) => {
                       const subBase = sub.href.split('?')[0];
-                      const subActive = pathname === subBase;
+                      const subActive = pathname === subBase && !sub.href.includes('?');
                       return (
                         <Link
                           key={sub.href}
@@ -346,7 +333,3 @@ export default function Sidebar() {
     </aside>
   );
 }
-
-
-
-
