@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -104,7 +104,7 @@ interface MusterRecord {
 
 type HrTabType = 'MASTER' | 'ADD_STAFF' | 'MUSTER' | 'LETTERS' | 'PAYROLL';
 
-export default function UnifiedHRModulePage() {
+function UnifiedHRModulePageContent() {
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<HrTabType>('MASTER');
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
@@ -386,7 +386,7 @@ export default function UnifiedHRModulePage() {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100"
           >
             <UserPlus className="w-4 h-4" />
-            HR → IT Login Provisioning
+            HR ? IT Login Provisioning
           </Link>
         </div>
       </div>
@@ -541,7 +541,7 @@ export default function UnifiedHRModulePage() {
                           <div className="text-[11px] text-slate-500">DOJ: {emp.joining_date}</div>
                         </td>
                         <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                          ₹{gross.toLocaleString('en-IN')} / mo
+                          ?{gross.toLocaleString('en-IN')} / mo
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex flex-wrap justify-end gap-1.5">
@@ -758,7 +758,7 @@ export default function UnifiedHRModulePage() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Monthly Basic (₹) *</label>
+                <label className="block font-bold text-slate-700 mb-1">Monthly Basic (?) *</label>
                 <input
                   required
                   type="number"
@@ -770,7 +770,7 @@ export default function UnifiedHRModulePage() {
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Monthly HRA (₹)</label>
+                <label className="block font-bold text-slate-700 mb-1">Monthly HRA (?)</label>
                 <input
                   type="number"
                   value={newEmp.monthly_hra}
@@ -782,7 +782,7 @@ export default function UnifiedHRModulePage() {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  Site / Project Allowance (₹)
+                  Site / Project Allowance (?)
                 </label>
                 <input
                   type="number"
@@ -825,7 +825,7 @@ export default function UnifiedHRModulePage() {
                   checked={newEmp.esic_applicable}
                   onChange={(e) => setNewEmp({ ...newEmp, esic_applicable: e.target.checked })}
                 />
-                ESIC Applicable (if Gross ≤ ₹21,000)
+                ESIC Applicable (if Gross = ?21,000)
               </label>
               <div className="flex items-center gap-2">
                 <span className="font-bold text-slate-700">PT State:</span>
@@ -974,7 +974,7 @@ export default function UnifiedHRModulePage() {
 
               <div>
                 <label className="block font-bold uppercase text-slate-700 mb-1">
-                  Daily Wage Rate (₹) *
+                  Daily Wage Rate (?) *
                 </label>
                 <input
                   required
@@ -1021,7 +1021,7 @@ export default function UnifiedHRModulePage() {
                 Muster Sheet for {musterDate} ({musterList.length} Workers)
               </span>
               <span className="font-mono text-sm font-extrabold text-emerald-800">
-                Total Daily Wage: ₹{totalDailyMusterWage.toLocaleString('en-IN')}
+                Total Daily Wage: ?{totalDailyMusterWage.toLocaleString('en-IN')}
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -1040,7 +1040,7 @@ export default function UnifiedHRModulePage() {
                       <th className="py-3 px-4">Site / Gang</th>
                       <th className="py-3 px-4">Shift</th>
                       <th className="py-3 px-4">Rate &amp; OT</th>
-                      <th className="py-3 px-4 text-right">Net Wage (₹)</th>
+                      <th className="py-3 px-4 text-right">Net Wage (?)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -1066,10 +1066,10 @@ export default function UnifiedHRModulePage() {
                           </span>
                         </td>
                         <td className="py-2.5 px-4 font-mono">
-                          ₹{Number(row.daily_wage_rate).toLocaleString('en-IN')} (+{row.overtime_hours}h OT)
+                          ?{Number(row.daily_wage_rate).toLocaleString('en-IN')} (+{row.overtime_hours}h OT)
                         </td>
                         <td className="py-2.5 px-4 text-right font-mono font-extrabold text-slate-900">
-                          ₹{Number(row.net_wage_payable || 0).toLocaleString('en-IN')}
+                          ?{Number(row.net_wage_payable || 0).toLocaleString('en-IN')}
                         </td>
                       </tr>
                     ))}
@@ -1184,8 +1184,8 @@ export default function UnifiedHRModulePage() {
                   <th className="py-3 px-4">Employee</th>
                   <th className="py-3 px-4">Monthly Gross</th>
                   <th className="py-3 px-4">Paid Days (of 30)</th>
-                  <th className="py-3 px-4">Sec 392 TDS (₹)</th>
-                  <th className="py-3 px-4">Advance Recovery (₹)</th>
+                  <th className="py-3 px-4">Sec 392 TDS (?)</th>
+                  <th className="py-3 px-4">Advance Recovery (?)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -1203,7 +1203,7 @@ export default function UnifiedHRModulePage() {
                         </div>
                       </td>
                       <td className="py-2.5 px-4 font-mono font-bold">
-                        ₹{gross.toLocaleString('en-IN')}
+                        ?{gross.toLocaleString('en-IN')}
                       </td>
                       <td className="py-2.5 px-4">
                         <input
@@ -1259,20 +1259,20 @@ export default function UnifiedHRModulePage() {
                   Statutory Summary ({payrollResult.voucherNo})
                 </span>
                 <span className="font-mono font-extrabold text-emerald-800 text-sm">
-                  Net Bank Payout: ₹{payrollResult.summary.totalNetSalaryPayable.toLocaleString('en-IN')}
+                  Net Bank Payout: ?{payrollResult.summary.totalNetSalaryPayable.toLocaleString('en-IN')}
                 </span>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div className="p-3 bg-slate-50 rounded border">
-                  Gross: <strong>₹{payrollResult.summary.totalGross.toLocaleString('en-IN')}</strong>
+                  Gross: <strong>?{payrollResult.summary.totalGross.toLocaleString('en-IN')}</strong>
                 </div>
                 <div className="p-3 bg-slate-50 rounded border">
-                  Total EPF: <strong>₹{payrollResult.summary.totalEpfPayable.toLocaleString('en-IN')}</strong>
+                  Total EPF: <strong>?{payrollResult.summary.totalEpfPayable.toLocaleString('en-IN')}</strong>
                 </div>
                 <div className="p-3 bg-slate-50 rounded border">
                   ESIC + PT:{' '}
                   <strong>
-                    ₹
+                    ?
                     {(
                       payrollResult.summary.totalEsicPayable +
                       payrollResult.summary.totalPtPayable
@@ -1282,7 +1282,7 @@ export default function UnifiedHRModulePage() {
                 <div className="p-3 bg-slate-50 rounded border">
                   TDS + Adv:{' '}
                   <strong>
-                    ₹
+                    ?
                     {(
                       payrollResult.summary.totalTdsPayable +
                       payrollResult.summary.totalAdvanceRecovered
@@ -1382,25 +1382,25 @@ export default function UnifiedHRModulePage() {
                   <div className="flex justify-between">
                     <span>Basic Salary</span>
                     <span className="font-mono font-bold">
-                      ₹{Number(letterModal.emp.monthly_basic).toLocaleString('en-IN')}
+                      ?{Number(letterModal.emp.monthly_basic).toLocaleString('en-IN')}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span>House Rent Allowance (HRA)</span>
                     <span className="font-mono font-bold">
-                      ₹{Number(letterModal.emp.monthly_hra).toLocaleString('en-IN')}
+                      ?{Number(letterModal.emp.monthly_hra).toLocaleString('en-IN')}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span>Site / Project Execution Allowance</span>
                     <span className="font-mono font-bold">
-                      ₹{Number(letterModal.emp.monthly_site_allowance).toLocaleString('en-IN')}
+                      ?{Number(letterModal.emp.monthly_site_allowance).toLocaleString('en-IN')}
                     </span>
                   </div>
                   <div className="flex justify-between border-t border-slate-300 pt-2 font-extrabold text-sm">
                     <span>Total Monthly Gross Emoluments</span>
                     <span className="font-mono">
-                      ₹
+                      ?
                       {(
                         Number(letterModal.emp.monthly_basic) +
                         Number(letterModal.emp.monthly_hra) +
@@ -1440,3 +1440,14 @@ export default function UnifiedHRModulePage() {
     </div>
   );
 }
+
+
+export default function UnifiedHRModulePage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-slate-600">Loading HR Module...</div>}>
+      <UnifiedHRModulePageContent />
+    </Suspense>
+  );
+}
+
+

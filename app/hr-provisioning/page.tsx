@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { logAuditEvent } from '@/lib/auditLogger';
@@ -81,9 +81,9 @@ const ERP_ROLES = [
   { value: 'SITE_SUPERVISOR', label: 'Site Supervisor (Daily Labour Muster, Work Execution & DPR)' },
   { value: 'FOREMAN', label: 'General Foreman (Gang Supervision & Daily Measurement Entry)' },
   { value: 'STORE_MANAGER', label: 'Central Store Manager (GRN, Inventory & Site Material Issue)' },
-  { value: 'PURCHASE_OFFICER', label: 'Purchase Officer (Create PO & Approve ≤ ₹20,000)' },
-  { value: 'PURCHASE_MANAGER', label: 'Purchase Manager (Create PO & Approve ₹20k – ₹5L)' },
-  { value: 'VP_PROCUREMENT', label: 'VP Procurement (Approval Only > ₹5,00,000)' },
+  { value: 'PURCHASE_OFFICER', label: 'Purchase Officer (Create PO & Approve = ?20,000)' },
+  { value: 'PURCHASE_MANAGER', label: 'Purchase Manager (Create PO & Approve ?20k – ?5L)' },
+  { value: 'VP_PROCUREMENT', label: 'VP Procurement (Approval Only > ?5,00,000)' },
   { value: 'ACCOUNTANT', label: 'Finance & GST Accountant (RA Bills, RERA 70/30, GST & TDS)' },
   { value: 'SALES_MANAGER', label: 'Real Estate Sales & CRM Manager (Unit Matrix, Bookings & Receipts)' },
   { value: 'LAND_LIAISON_OFFICER', label: 'Land & RERA Liaison Officer (Land Bank, Approvals & Compliance)' },
@@ -129,7 +129,7 @@ function mapSiteToBranch(site: string): string {
   return 'PAT-HQ';
 }
 
-export default function HRITProvisioningDeskPage() {
+function HRITProvisioningDeskPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -662,7 +662,7 @@ export default function HRITProvisioningDeskPage() {
               HR &amp; IT Login Provisioning Desk
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Delegated Access Control: HR Manager Initiates → IT Admin Activates Login
+              UNIVERSAL ENGICON PVT LTD • Delegated Access Control: HR Manager Initiates ? IT Admin Activates Login
             </p>
           </div>
         </div>
@@ -1290,3 +1290,14 @@ export default function HRITProvisioningDeskPage() {
     </div>
   );
 }
+
+
+export default function HRITProvisioningDeskPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-slate-600">Loading Provisioning Desk...</div>}>
+      <HRITProvisioningDeskPageContent />
+    </Suspense>
+  );
+}
+
+

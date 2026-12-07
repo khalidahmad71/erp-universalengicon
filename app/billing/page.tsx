@@ -1,7 +1,9 @@
-import { createClient } from '@/lib/supabase/client';
+'use client';
+
 import React, { useState, useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
+import { createClient } from '@/lib/supabase/client';
 import { Printer, Save, Calculator, FileText, Plus } from 'lucide-react';
+
 interface ContractorRABill {
   id?: string;
   ra_bill_no: string;
