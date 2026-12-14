@@ -5,10 +5,8 @@ import { createClient } from "@supabase/supabase-js";
 import {
   BadgeIndianRupee,
   Building2,
-  CheckCircle2,
   Home,
   Layers,
-  Lock,
   Plus,
   Printer,
   Receipt,
@@ -58,6 +56,8 @@ interface CustomerReceipt {
   customer_name: string;
   clp_milestone: string;
   amount: number;
+  rera_escrow_70: number;
+  operating_30: number;
   payment_mode: string;
   transaction_ref: string;
 }
@@ -190,7 +190,6 @@ export default function RealEstateSalesPage() {
           .limit(100),
       ]);
 
-      // Filter out any legacy sample projects permanently
       if (!projRes.error && Array.isArray(projRes.data)) {
         const cleanProjects: ProjectRecord[] = projRes.data
           .map((p: Record<string, unknown>) => ({
@@ -263,18 +262,32 @@ export default function RealEstateSalesPage() {
 
       if (!rcpRes.error && Array.isArray(rcpRes.data)) {
         const mappedRcp: CustomerReceipt[] = rcpRes.data.map(
-          (r: Record<string, unknown>) => ({
-            id: String(r.id || ""),
-            receipt_no: String(r.receipt_no || ""),
-            receipt_date: String(r.receipt_date || r.created_at || ""),
-            project_name: String(r.project_name || "Sahar Apartment"),
-            unit_number: String(r.unit_number || ""),
-            customer_name: String(r.customer_name || ""),
-            clp_milestone: String(r.clp_milestone || ""),
-            amount: Number(r.amount || 0),
-            payment_mode: String(r.payment_mode || ""),
-            transaction_ref: String(r.transaction_ref || ""),
-          })
+          (r: Record<string, unknown>) => {
+            const amt = Number(r.amount || 0);
+            const rera70 =
+              Number(r.rera_escrow_70 || 0) > 0
+                ? Number(r.rera_escrow_70)
+                : Math.round(amt * 0.7 * 100) / 100;
+            const oper30 =
+              Number(r.operating_30 || 0) > 0
+                ? Number(r.operating_30)
+                : Math.round((amt - rera70) * 100) / 100;
+
+            return {
+              id: String(r.id || ""),
+              receipt_no: String(r.receipt_no || ""),
+              receipt_date: String(r.receipt_date || r.created_at || ""),
+              project_name: String(r.project_name || "Sahar Apartment"),
+              unit_number: String(r.unit_number || ""),
+              customer_name: String(r.customer_name || ""),
+              clp_milestone: String(r.clp_milestone || ""),
+              amount: amt,
+              rera_escrow_70: rera70,
+              operating_30: oper30,
+              payment_mode: String(r.payment_mode || ""),
+              transaction_ref: String(r.transaction_ref || ""),
+            };
+          }
         );
         setReceipts(mappedRcp);
       } else {
@@ -432,7 +445,7 @@ export default function RealEstateSalesPage() {
         "success",
         `Receipt ${receiptNo} (${formatINR(
           amt
-        )}) post ho gaya aur Finance Ledger mein credit update ho gaya.`
+        )}) post ho gaya — RERA 70% Escrow & 30% Operating ledger updated.`
       );
       setReceiptUnit(null);
       setReceiptAmount("");
@@ -525,7 +538,7 @@ export default function RealEstateSalesPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Dynamic Floor Matrix, JDA Builder vs Landowner Share tracking, unit booking
-            aur atomic <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">post_customer_payment</code> receipt ledger.
+            aur atomic <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">post_customer_payment</code> RERA 70:30 split ledger.
           </p>
         </div>
 
@@ -607,7 +620,8 @@ export default function RealEstateSalesPage() {
             {formatINR(totalCollected)}
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            Synced with <code className="text-xs">finance_ledger</code>
+            RERA 70% Escrow ({formatINR(totalCollected * 0.7)}) • 30% Operating (
+            {formatINR(totalCollected * 0.3)})
           </p>
         </div>
 
@@ -836,7 +850,7 @@ export default function RealEstateSalesPage() {
                   <th className="px-4 py-3.5">Receipt No &amp; Date</th>
                   <th className="px-4 py-3.5">Project &amp; Unit</th>
                   <th className="px-4 py-3.5">Customer Name</th>
-                  <th className="px-4 py-3.5">CLP Milestone</th>
+                  <th className="px-4 py-3.5">CLP Milestone &amp; RERA Split</th>
                   <th className="px-4 py-3.5 text-right">Amount Received</th>
                   <th className="px-4 py-3.5 text-right">A4 Receipt</th>
                 </tr>
@@ -867,9 +881,13 @@ export default function RealEstateSalesPage() {
                         {rcp.customer_name}
                       </td>
                       <td className="px-4 py-3.5 text-xs text-slate-700">
-                        {rcp.clp_milestone}
+                        <div>{rcp.clp_milestone}</div>
                         <div className="text-slate-400">
                           {rcp.payment_mode} • {rcp.transaction_ref}
+                        </div>
+                        <div className="mt-0.5 font-semibold text-blue-700">
+                          70% RERA: {formatINR(rcp.rera_escrow_70)} | 30% Operating:{" "}
+                          {formatINR(rcp.operating_30)}
                         </div>
                       </td>
                       <td className="px-4 py-3.5 text-right font-extrabold text-emerald-700">
@@ -1102,13 +1120,14 @@ export default function RealEstateSalesPage() {
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
             <div className="border-b border-slate-200 pb-3">
               <span className="text-xs font-bold uppercase text-emerald-700">
-                Atomic Customer Payment Posting
+                Atomic Customer Payment Posting (RERA 70:30 Auto-Split)
               </span>
               <h2 className="text-lg font-extrabold text-slate-900">
                 Unit {receiptUnit.unit_number} — {receiptUnit.customer_name}
               </h2>
               <p className="text-xs text-slate-500">
-                Current Balance Due: <strong>{formatINR(receiptUnit.balance_amount)}</strong>
+                Current Balance Due:{" "}
+                <strong>{formatINR(receiptUnit.balance_amount)}</strong>
               </p>
             </div>
 
@@ -1310,6 +1329,27 @@ export default function RealEstateSalesPage() {
                   </tr>
                 </tbody>
               </table>
+
+              {/* RERA Section 4(2)(l)(D) 70:30 Escrow Allocation Summary */}
+              <div className="mt-4 rounded-lg border border-slate-300 bg-slate-50 p-3 text-xs">
+                <div className="font-extrabold uppercase tracking-wider text-slate-800">
+                  RERA Compliance &amp; Fund Allocation Breakdown
+                </div>
+                <div className="mt-1.5 grid grid-cols-2 gap-3 text-slate-700">
+                  <div>
+                    <span className="font-semibold">70% RERA Designated Escrow A/c: </span>
+                    <span className="font-extrabold text-slate-950">
+                      {formatINR(printReceipt.rera_escrow_70)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-semibold">30% Company Operating A/c: </span>
+                    <span className="font-extrabold text-slate-950">
+                      {formatINR(printReceipt.operating_30)}
+                    </span>
+                  </div>
+                </div>
+              </div>
 
               <div className="mt-16 flex justify-between text-xs">
                 <div className="border-t border-slate-500 px-6 pt-2 text-center">
