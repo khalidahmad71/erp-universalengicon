@@ -24,7 +24,7 @@ type InstrumentType =
 type BgStatus = 'ACTIVE' | 'RENEWAL_DUE' | 'EXPIRED' | 'RELEASED' | 'INVOKED';
 
 interface ProjectOption {
-  id: string;
+  id: string | number;
   name: string;
   code?: string;
 }
@@ -45,7 +45,6 @@ interface BankGuarantee {
   claim_expiry_date: string | null;
   status: BgStatus;
   remarks: string | null;
-  projects?: { name: string } | null;
 }
 
 const INSTRUMENT_LABELS: Record<InstrumentType, string> = {
@@ -90,7 +89,7 @@ export default function BankGuaranteesPage() {
       const [{ data: bgData, error: bgErr }, { data: projData }] = await Promise.all([
         supabase
           .from('bank_guarantees')
-          .select('*, projects(name)')
+          .select('*')
           .order('expiry_date', { ascending: true }),
         supabase.from('projects').select('id, name').order('name', { ascending: true }),
       ]);
@@ -108,6 +107,19 @@ export default function BankGuaranteesPage() {
   useEffect(() => {
     loadData();
   }, []);
+
+  const projectNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    projects.forEach((p) => {
+      map.set(String(p.id), p.name);
+    });
+    return map;
+  }, [projects]);
+
+  const getProjectLabel = (projectId: string | null) => {
+    if (!projectId) return 'General / Pre-Award Tender';
+    return projectNameMap.get(String(projectId)) || projectId;
+  };
 
   const getDaysRemaining = (expiryDate: string) => {
     const today = new Date();
@@ -135,11 +147,13 @@ export default function BankGuaranteesPage() {
 
   const filteredRecords = useMemo(() => {
     return records.filter((item) => {
+      const projLabel = getProjectLabel(item.project_id).toLowerCase();
+      const q = searchTerm.toLowerCase();
       const matchesSearch =
-        item.bg_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.issuing_bank.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.beneficiary_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (item.projects?.name || '').toLowerCase().includes(searchTerm.toLowerCase());
+        item.bg_number.toLowerCase().includes(q) ||
+        item.issuing_bank.toLowerCase().includes(q) ||
+        item.beneficiary_name.toLowerCase().includes(q) ||
+        projLabel.includes(q);
 
       if (!matchesSearch) return false;
       if (statusFilter === 'ALL') return true;
@@ -149,7 +163,7 @@ export default function BankGuaranteesPage() {
       }
       return item.status === statusFilter;
     });
-  }, [records, searchTerm, statusFilter]);
+  }, [records, searchTerm, statusFilter, projectNameMap]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -373,7 +387,7 @@ export default function BankGuaranteesPage() {
                         {INSTRUMENT_LABELS[item.instrument_type]}
                       </span>
                       <div className="mt-1 font-bold text-slate-900">
-                        {item.projects?.name || 'General / Pre-Award Tender'}
+                        {getProjectLabel(item.project_id)}
                       </div>
                     </td>
 
@@ -519,7 +533,7 @@ export default function BankGuaranteesPage() {
                   >
                     <option value="">-- Pre-Award / General Tender --</option>
                     {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
+                      <option key={String(p.id)} value={String(p.id)}>
                         {p.name}
                       </option>
                     ))}
