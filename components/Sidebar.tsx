@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   Building2,
@@ -30,6 +30,10 @@ import {
   LogOut,
   ChevronDown,
   ChevronRight,
+  Trophy,
+  Briefcase,
+  Scale,
+  Coins,
 } from 'lucide-react';
 
 type RoleKey =
@@ -96,6 +100,30 @@ const EXECUTIVE_NAV: NavItem[] = [
 // DIVISION 1: EPC & INFRASTRUCTURE
 const EPC_INFRA_NAV: NavItem[] = [
   {
+    label: 'Tenders & Bid Pipeline',
+    href: '/tenders',
+    icon: Trophy,
+    roles: [
+      'MD',
+      'ADMIN',
+      'VP_PROCUREMENT',
+      'EPC_PROJECT_MANAGER',
+      'FINANCE_HEAD',
+    ],
+  },
+  {
+    label: 'BG & Tender EMD Register',
+    href: '/bank-guarantees',
+    icon: ShieldCheck,
+    roles: [
+      'MD',
+      'ADMIN',
+      'EPC_PROJECT_MANAGER',
+      'FINANCE_HEAD',
+      'ACCOUNTANT',
+    ],
+  },
+  {
     label: 'EPC Projects & Packages',
     href: '/projects',
     icon: Building2,
@@ -122,6 +150,20 @@ const EPC_INFRA_NAV: NavItem[] = [
       'EPC_PROJECT_MANAGER',
       'SITE_ENGINEER',
       'EPC_SITE_ENGINEER',
+    ],
+  },
+  {
+    label: 'Sub-Contractor Work Orders',
+    href: '/subcontracts',
+    icon: Briefcase,
+    roles: [
+      'MD',
+      'ADMIN',
+      'VP_PROCUREMENT',
+      'PURCHASE_MANAGER',
+      'EPC_PROJECT_MANAGER',
+      'FINANCE_HEAD',
+      'ACCOUNTANT',
     ],
   },
   {
@@ -204,6 +246,20 @@ const EPC_INFRA_NAV: NavItem[] = [
     ],
   },
   {
+    label: 'Material Reconciliation & Wastage',
+    href: '/reconciliation',
+    icon: Scale,
+    roles: [
+      'MD',
+      'ADMIN',
+      'MATERIAL_ENGINEER',
+      'EPC_PROJECT_MANAGER',
+      'STORE_MANAGER',
+      'FINANCE_HEAD',
+      'ACCOUNTANT',
+    ],
+  },
+  {
     label: 'Contractor RA Billing',
     href: '/contractor-billing',
     icon: HardHat,
@@ -232,6 +288,21 @@ const EPC_INFRA_NAV: NavItem[] = [
     label: 'Site Daily Payments',
     href: '/site-payments',
     icon: Wallet,
+    roles: [
+      'MD',
+      'ADMIN',
+      'EPC_PROJECT_MANAGER',
+      'SITE_ENGINEER',
+      'EPC_SITE_ENGINEER',
+      'RE_SITE_ENGINEER',
+      'FINANCE_HEAD',
+      'ACCOUNTANT',
+    ],
+  },
+  {
+    label: 'Site Petty Cash & Imprest',
+    href: '/petty-cash',
+    icon: Coins,
     roles: [
       'MD',
       'ADMIN',
