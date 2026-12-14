@@ -1,32 +1,66 @@
-﻿export type ErpRole =
+﻿export type ErpDivision = 'EPC_INFRA' | 'REAL_ESTATE' | 'CORPORATE';
+
+export type UserRole =
   | 'MD'
-  | 'VP_PROCUREMENT'
-  | 'PURCHASE_MANAGER'
-  | 'PURCHASE_OFFICER'
-  | 'SITE_ENGINEER'
-  | 'STORE_MANAGER'
+  | 'ADMIN'
   | 'ACCOUNTANT'
-  | 'HR_MANAGER'
-  | 'IT_ADMIN'
-  | 'ADMIN';
+  | 'EPC_PROJECT_MANAGER'
+  | 'EPC_SITE_ENGINEER'
+  | 'RE_SALES_MANAGER'
+  | 'RE_SITE_ENGINEER'
+  | 'STORE_MANAGER'
+  | 'VP_PROCUREMENT'
+  | 'SITE_ENGINEER';
 
-export const ERP_ROLE_LABELS: Record<ErpRole, string> = {
-  MD: 'Managing Director',
-  VP_PROCUREMENT: 'VP Procurement',
-  PURCHASE_MANAGER: 'Purchase Manager',
-  PURCHASE_OFFICER: 'Purchase Officer',
-  SITE_ENGINEER: 'Site Engineer',
-  STORE_MANAGER: 'Central Store Manager',
-  ACCOUNTANT: 'Finance & GST Accountant',
-  HR_MANAGER: 'HR Manager',
-  IT_ADMIN: 'IT Department Admin',
-  ADMIN: 'System Administrator',
+export const ROLE_DIVISION_MAP: Record<UserRole, ErpDivision> = {
+  MD: 'CORPORATE',
+  ADMIN: 'CORPORATE',
+  ACCOUNTANT: 'CORPORATE',
+  VP_PROCUREMENT: 'CORPORATE',
+  STORE_MANAGER: 'CORPORATE',
+  EPC_PROJECT_MANAGER: 'EPC_INFRA',
+  EPC_SITE_ENGINEER: 'EPC_INFRA',
+  RE_SALES_MANAGER: 'REAL_ESTATE',
+  RE_SITE_ENGINEER: 'REAL_ESTATE',
+  SITE_ENGINEER: 'EPC_INFRA',
 };
 
-export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
-  MD: [
+export const ROLE_ALLOWED_ROUTES: Record<UserRole, string[]> = {
+  MD: ['*'],
+  ADMIN: ['*'],
+  ACCOUNTANT: [
     '/',
-    '/md-approvals',
+    '/projects',
+    '/po',
+    '/grn',
+    '/inventory',
+    '/contractor-billing',
+    '/billing',
+    '/client-billing',
+    '/ra',
+    '/site-payments',
+    '/sales',
+    '/finance',
+    '/payroll',
+  ],
+  VP_PROCUREMENT: [
+    '/',
+    '/projects',
+    '/boq',
+    '/mr',
+    '/po',
+    '/grn',
+    '/inventory',
+  ],
+  STORE_MANAGER: [
+    '/',
+    '/mr',
+    '/po',
+    '/grn',
+    '/inventory',
+  ],
+  EPC_PROJECT_MANAGER: [
+    '/',
     '/projects',
     '/boq',
     '/dpr',
@@ -34,79 +68,53 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/po',
     '/grn',
     '/inventory',
-    '/finance',
-    '/billing',
     '/contractor-billing',
+    '/billing',
     '/client-billing',
+    '/ra',
     '/site-payments',
-    '/sales',
-    '/hr',
-    '/hr-provisioning',
-    '/contracts-epc',
-    '/audit-logs',
   ],
-  VP_PROCUREMENT: ['/', '/po', '/mr', '/projects', '/boq'],
-  PURCHASE_MANAGER: ['/', '/po', '/mr', '/projects', '/boq'],
-  PURCHASE_OFFICER: ['/', '/po', '/mr', '/projects'],
-  SITE_ENGINEER: ['/', '/projects', '/boq', '/dpr', '/mr', '/grn', '/site-payments', '/contractor-billing'],
-  STORE_MANAGER: ['/', '/grn', '/inventory', '/mr'],
-  ACCOUNTANT: ['/', '/finance', '/billing', '/contractor-billing', '/client-billing', '/sales', '/grn', '/site-payments'],
-  HR_MANAGER: ['/', '/hr', '/hr-provisioning', '/contracts-epc'],
-  IT_ADMIN: ['/', '/hr-provisioning', '/audit-logs'],
-  ADMIN: [
+  EPC_SITE_ENGINEER: [
     '/',
-    '/md-approvals',
-    '/projects',
-    '/boq',
     '/dpr',
     '/mr',
-    '/po',
     '/grn',
     '/inventory',
-    '/finance',
-    '/billing',
-    '/contractor-billing',
-    '/client-billing',
     '/site-payments',
+  ],
+  RE_SALES_MANAGER: [
+    '/',
+    '/projects',
     '/sales',
-    '/hr',
-    '/hr-provisioning',
-    '/contracts-epc',
-    '/audit-logs',
+    '/finance',
+  ],
+  RE_SITE_ENGINEER: [
+    '/',
+    '/dpr',
+    '/mr',
+    '/grn',
+    '/inventory',
+    '/site-payments',
+  ],
+  SITE_ENGINEER: [
+    '/',
+    '/dpr',
+    '/mr',
+    '/grn',
+    '/inventory',
+    '/site-payments',
   ],
 };
 
-export function normalizeErpRole(raw?: string | null): ErpRole {
-  const upper = String(raw || '').trim().toUpperCase();
-  if (upper in ROLE_ALLOWED_ROUTES) {
-    return upper as ErpRole;
-  }
-  return 'SITE_ENGINEER';
-}
+export function canAccessRoute(role: string | null | undefined, pathname: string): boolean {
+  const normalizedRole = (role || 'MD').toUpperCase() as UserRole;
+  if (normalizedRole === 'MD' || normalizedRole === 'ADMIN') return true;
 
-export function canAccessRoute(role: ErpRole, pathname: string): boolean {
-  if (pathname === '/' || pathname === '/unauthorized' || pathname === '/login') {
-    return true;
-  }
-  if (role === 'MD' || role === 'ADMIN') {
-    return true;
-  }
-  const allowed = ROLE_ALLOWED_ROUTES[role] || [];
+  const allowed = ROLE_ALLOWED_ROUTES[normalizedRole] || ['/'];
+  if (allowed.includes('*')) return true;
+  if (pathname === '/') return true;
+
   return allowed.some(
     (route) => route !== '/' && (pathname === route || pathname.startsWith(`${route}/`))
   );
-}
-
-export function setErpRoleCookieClient(role: ErpRole) {
-  if (typeof document !== 'undefined') {
-    document.cookie = `erp_role=${role}; path=/; max-age=86400; SameSite=Lax`;
-    localStorage.setItem('erp_role', role);
-  }
-}
-
-export function clearErpRoleCookieClient() {
-  if (typeof document !== 'undefined') {
-    document.cookie = 'erp_role=; path=/; max-age=0; SameSite=Lax';
-    localStorage.removeItem('erp_role');
-  }
 }
