@@ -360,7 +360,7 @@ export default function PurchaseOrderApprovalPage() {
 
         const verifiedRole = normalizeErpRole(rawRole);
         setErpRoleCookieClient(verifiedRole);
-        setCurrentRole(verifiedRole);
+        setCurrentRole(verifiedRole as any);
         setLoggedInName(displayName);
       } catch {
         clearErpRoleCookieClient();
