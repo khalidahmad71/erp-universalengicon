@@ -1,333 +1,391 @@
 ﻿'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
-  FolderKanban,
+  Building2,
+  ShieldCheck,
   FileSpreadsheet,
   ClipboardCheck,
+  FilePlus2,
   ShoppingCart,
-  PackageCheck,
   Warehouse,
+  Boxes,
   HardHat,
-  FileText,
-  Building2,
-  Building,
-  Landmark,
+  Receipt,
   Wallet,
-  ShieldCheck,
-  History,
+  Landmark,
   Users,
-  Truck,
+  UserPlus,
+  IdCard,
+  UsersRound,
+  FileSignature,
+  Banknote,
+  KeyRound,
+  FileSearch,
+  LogOut,
   ChevronDown,
   ChevronRight,
-  LogOut,
-  UserCheck,
-  Scale,
 } from 'lucide-react';
-import { canAccessRoute, clearErpRoleCookieClient, type ErpRole } from '@/lib/rbac';
-import { clearErpRoleSession, getClientErpRole } from '@/lib/erp-session';
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
-
-interface NavSubItem {
-  label: string;
-  href: string;
-}
+type RoleKey =
+  | 'MD'
+  | 'VP_PROCUREMENT'
+  | 'PURCHASE_MANAGER'
+  | 'PURCHASE_OFFICER'
+  | 'MATERIAL_ENGINEER'
+  | 'SITE_ENGINEER'
+  | 'FINANCE_HEAD'
+  | 'ACCOUNTANT'
+  | 'HR_MANAGER'
+  | 'IT_ADMIN'
+  | 'IT_HEAD';
 
 interface NavItem {
   label: string;
   href: string;
-  icon: React.ReactNode;
-  children?: NavSubItem[];
+  icon: React.ComponentType<{ className?: string }>;
+  roles: RoleKey[];
 }
 
-const NAV_ITEMS: NavItem[] = [
+const ALL_ROLES: RoleKey[] = [
+  'MD',
+  'VP_PROCUREMENT',
+  'PURCHASE_MANAGER',
+  'PURCHASE_OFFICER',
+  'MATERIAL_ENGINEER',
+  'SITE_ENGINEER',
+  'FINANCE_HEAD',
+  'ACCOUNTANT',
+  'HR_MANAGER',
+  'IT_ADMIN',
+  'IT_HEAD',
+];
+
+const CORE_OPERATIONS_NAV: NavItem[] = [
   {
     label: 'Command Center',
     href: '/',
-    icon: <LayoutDashboard className="w-4 h-4" />,
+    icon: LayoutDashboard,
+    roles: ALL_ROLES,
   },
   {
     label: 'Projects & Sites',
     href: '/projects',
-    icon: <FolderKanban className="w-4 h-4" />,
+    icon: Building2,
+    roles: ['MD', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'SITE_ENGINEER', 'FINANCE_HEAD'],
   },
   {
     label: 'MD Approval Center',
     href: '/md-approvals',
-    icon: <ShieldCheck className="w-4 h-4" />,
+    icon: ShieldCheck,
+    roles: ['MD'],
   },
   {
     label: 'BOQ & Estimates',
     href: '/boq',
-    icon: <FileSpreadsheet className="w-4 h-4" />,
+    icon: FileSpreadsheet,
+    roles: ['MD', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'SITE_ENGINEER'],
   },
   {
     label: 'Daily Progress (DPR)',
     href: '/dpr',
-    icon: <ClipboardCheck className="w-4 h-4" />,
+    icon: ClipboardCheck,
+    roles: ['MD', 'SITE_ENGINEER'],
   },
   {
-    label: 'Material Requests (MR)',
+    label: 'Material Request (MR)',
     href: '/mr',
-    icon: <ClipboardCheck className="w-4 h-4" />,
+    icon: FilePlus2,
+    roles: ['MD', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'PURCHASE_OFFICER', 'MATERIAL_ENGINEER', 'SITE_ENGINEER'],
   },
   {
     label: 'Purchase Orders (PO)',
     href: '/po',
-    icon: <ShoppingCart className="w-4 h-4" />,
+    icon: ShoppingCart,
+    roles: ['MD', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'PURCHASE_OFFICER', 'MATERIAL_ENGINEER'],
   },
   {
     label: 'Central Store & GRN',
     href: '/grn',
-    icon: <PackageCheck className="w-4 h-4" />,
+    icon: Warehouse,
+    roles: ['MD', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'SITE_ENGINEER', 'ACCOUNTANT'],
   },
   {
     label: 'Inventory Stock',
     href: '/inventory',
-    icon: <Warehouse className="w-4 h-4" />,
+    icon: Boxes,
+    roles: ['MD', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'SITE_ENGINEER'],
   },
   {
     label: 'Contractor RA Billing',
-    href: '/billing',
-    icon: <HardHat className="w-4 h-4" />,
+    href: '/contractor-billing',
+    icon: HardHat,
+    roles: ['MD', 'SITE_ENGINEER', 'FINANCE_HEAD', 'ACCOUNTANT'],
   },
   {
     label: 'Client RA Invoicing',
-    href: '/ra',
-    icon: <FileText className="w-4 h-4" />,
+    href: '/client-billing',
+    icon: Receipt,
+    roles: ['MD', 'FINANCE_HEAD', 'ACCOUNTANT'],
   },
   {
     label: 'Site Daily Payments',
     href: '/site-payments',
-    icon: <Wallet className="w-4 h-4" />,
+    icon: Wallet,
+    roles: ['MD', 'SITE_ENGINEER', 'FINANCE_HEAD', 'ACCOUNTANT'],
   },
   {
-    label: 'Real Estate Sales',
-    href: '/sales',
-    icon: <Building2 className="w-4 h-4" />,
-    children: [
-      { label: 'Unit Matrix & Receipts', href: '/sales' },
-      { label: 'CLP Milestones', href: '/milestones' },
-      { label: 'Ind AS 115 & RERA Gate', href: '/revenue-recognition' },
-      { label: 'Land Register & EPC BG', href: '/contracts-epc' },
-    ],
-  },
-  {
-    label: 'Bank & Treasury',
-    href: '/bank',
-    icon: <Building className="w-4 h-4" />,
-  },
-  {
-    label: 'Finance & GST Ledger',
+    label: 'Real Estate & Finance',
     href: '/finance',
-    icon: <Landmark className="w-4 h-4" />,
+    icon: Landmark,
+    roles: ['MD', 'FINANCE_HEAD', 'ACCOUNTANT'],
+  },
+];
+
+// HR & Payroll items: Strictly hidden for IT_ADMIN / IT_HEAD
+const HR_SUB_ITEMS: NavItem[] = [
+  {
+    label: 'Staff Onboarding & Code',
+    href: '/hr?tab=onboarding',
+    icon: UserPlus,
+    roles: ['MD', 'HR_MANAGER'],
   },
   {
-    label: 'Accounting Rules Master',
-    href: '/accounting-rules',
-    icon: <Scale className="w-4 h-4" />,
+    label: 'Employee Master Data',
+    href: '/hr?tab=employees',
+    icon: IdCard,
+    roles: ['MD', 'HR_MANAGER'],
   },
   {
-    label: 'Plant & Machinery',
-    href: '/machinery',
-    icon: <Truck className="w-4 h-4" />,
+    label: 'Labor Muster Roll',
+    href: '/hr?tab=muster',
+    icon: UsersRound,
+    roles: ['MD', 'HR_MANAGER', 'SITE_ENGINEER'],
   },
   {
-    label: 'HR & Payroll',
-    href: '/hr',
-    icon: <Users className="w-4 h-4" />,
-    children: [
-      { label: 'Staff Onboarding & Code', href: '/hr?tab=onboarding' },
-      { label: 'Employee Master Data', href: '/hr?tab=master' },
-      { label: 'Labor Muster Roll', href: '/hr?tab=muster' },
-      { label: 'Offer & Appointment Letters', href: '/hr?tab=letters' },
-      { label: 'Monthly Payroll & Statutory', href: '/hr?tab=payroll' },
-      { label: 'HR & IT Provisioning Gate', href: '/hr-provisioning' },
-    ],
+    label: 'Offer & Appointment Letters',
+    href: '/hr?tab=letters',
+    icon: FileSignature,
+    roles: ['MD', 'HR_MANAGER'],
+  },
+  {
+    label: 'Monthly Payroll & Statutory',
+    href: '/hr?tab=payroll',
+    icon: Banknote,
+    roles: ['MD', 'HR_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'],
+  },
+];
+
+// IT Governance & Audit items: Dedicated top-level access for IT_ADMIN
+const IT_AND_AUDIT_ITEMS: NavItem[] = [
+  {
+    label: 'IT Governance & Login Provisioning',
+    href: '/hr-provisioning',
+    icon: KeyRound,
+    roles: ['MD', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'],
   },
   {
     label: 'System Audit Logs',
     href: '/audit-logs',
-    icon: <History className="w-4 h-4" />,
+    icon: FileSearch,
+    roles: ['MD', 'IT_ADMIN', 'IT_HEAD', 'FINANCE_HEAD'],
   },
 ];
 
-function checkRouteAllowed(role: ErpRole | null, href: string): boolean {
-  if (!role) return false;
-  const baseHref = href.split('?')[0];
-
-  if (role === 'MD' || role === 'ADMIN') return true;
-
-  if (baseHref === '/hr' || baseHref === '/hr-provisioning' || baseHref === '/it-provisioning') {
-    return canAccessRoute(role, '/hr') || canAccessRoute(role, '/hr-provisioning');
-  }
-  if (baseHref === '/accounting-rules' || baseHref === '/revenue-recognition') {
-    return canAccessRoute(role, '/finance');
-  }
-  if (baseHref === '/milestones' || baseHref === '/contracts-epc') {
-    return canAccessRoute(role, '/sales') || canAccessRoute(role, '/contracts-epc');
-  }
-  if (baseHref === '/billing' || baseHref === '/mb-bills' || baseHref === '/ra') {
-    return canAccessRoute(role, '/ra') || canAccessRoute(role, '/contractor-bills');
-  }
-  if (baseHref === '/bank') {
-    return canAccessRoute(role, '/finance');
-  }
-
-  return canAccessRoute(role, baseHref);
+function getCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+  return match ? decodeURIComponent(match[2]) : null;
 }
 
 export default function Sidebar() {
   const pathname = usePathname();
-  const [role, setRole] = useState<ErpRole | null>(null);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    'Real Estate Sales': true,
-    'HR & Payroll': true,
-  });
+  const router = useRouter();
+  const [role, setRole] = useState<RoleKey>('MD');
+  const [hrOpen, setHrOpen] = useState<boolean>(true);
 
   useEffect(() => {
-    setRole(getClientErpRole());
+    const cookieRole = getCookie('erp_role') as RoleKey | null;
+    const storedRole =
+      typeof window !== 'undefined'
+        ? (localStorage.getItem('erp_role') as RoleKey | null)
+        : null;
+    const resolvedRole = cookieRole || storedRole || 'MD';
+    setRole(resolvedRole);
   }, [pathname]);
 
-  const toggleGroup = (label: string) => {
-    setOpenGroups((prev) => ({ ...prev, [label]: !prev[label] }));
-  };
+  const isItRole = role === 'IT_ADMIN' || role === 'IT_HEAD';
 
-  const handleLogout = async () => {
-    try {
-      await supabase.auth.signOut();
-    } catch {
-      // ignore signOut network errors
+  const visibleCoreNav = CORE_OPERATIONS_NAV.filter((item) =>
+    item.roles.includes(role)
+  );
+
+  // For IT_ADMIN / IT_HEAD, HR sub-items are completely hidden
+  const visibleHrItems = isItRole
+    ? []
+    : HR_SUB_ITEMS.filter((item) => item.roles.includes(role));
+
+  const visibleItAuditItems = IT_AND_AUDIT_ITEMS.filter((item) =>
+    item.roles.includes(role)
+  );
+
+  const handleSignOut = () => {
+    if (typeof document !== 'undefined') {
+      document.cookie =
+        'erp_role=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
     }
-    clearErpRoleSession();
-    clearErpRoleCookieClient();
-    setRole(null);
-    window.location.href = '/login';
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('erp_role');
+      localStorage.removeItem('erp_user_email');
+    }
+    router.push('/login');
   };
-
-  const visibleItems = NAV_ITEMS.filter((item) => {
-    const parentAllowed = checkRouteAllowed(role, item.href);
-    const anyChildAllowed = item.children
-      ? item.children.some((c) => checkRouteAllowed(role, c.href))
-      : false;
-    return parentAllowed || anyChildAllowed;
-  });
 
   return (
-    <aside className="w-72 h-screen sticky top-0 shrink-0 bg-slate-100 text-slate-800 border-r border-slate-300 flex flex-col justify-between overflow-hidden select-none shadow-lg">
-      {/* Header */}
-      <div className="p-5 border-b border-slate-300 bg-gradient-to-r from-slate-200 via-sky-50 to-slate-100 shrink-0">
-        <div className="text-[11px] font-extrabold tracking-widest text-sky-700 uppercase">
+    <aside className="flex h-screen w-72 flex-col border-r border-slate-300 bg-slate-100 text-slate-900 select-none">
+      {/* Corporate Brand Header */}
+      <div className="border-b border-slate-300 bg-white px-4 py-4">
+        <p className="text-[11px] font-bold tracking-wider text-amber-700 uppercase">
           Enterprise ERP Portal
-        </div>
-        <div className="text-base font-black text-slate-900 tracking-tight mt-0.5">
+        </p>
+        <h1 className="mt-0.5 text-sm font-extrabold tracking-tight text-slate-950">
           UNIVERSAL ENGICON PVT. LTD.
-        </div>
-        <div className="mt-3 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-sky-200 shadow-[0_2px_0_#cbd5e1]">
-          <UserCheck className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-          <span className="text-xs font-bold text-slate-700 truncate">
-            Role: {role ?? 'Authenticating...'}
-          </span>
+        </h1>
+
+        <div className="mt-3 flex items-center gap-2 rounded-md border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
+          <Users className="h-3.5 w-3.5 text-amber-600" />
+          <span>Role: {role}</span>
         </div>
       </div>
 
-      {/* Navigation Buttons */}
-      <nav className="flex-1 overflow-y-auto p-3 space-y-2">
-        {visibleItems.map((item) => {
-          const isOpen = !!openGroups[item.label];
-
-          const visibleChildren = item.children
-            ? item.children.filter((sub) => checkRouteAllowed(role, sub.href))
-            : undefined;
-
+      {/* Navigation List */}
+      <nav className="flex-1 space-y-2 overflow-y-auto px-3 py-3">
+        {/* Core Operations */}
+        {visibleCoreNav.map((item) => {
+          const Icon = item.icon;
           const isActive =
-            pathname === item.href ||
-            pathname.startsWith(`${item.href}/`) ||
-            (visibleChildren &&
-              visibleChildren.some((c) => pathname === c.href.split('?')[0]));
-
-          if (visibleChildren && visibleChildren.length > 0) {
-            return (
-              <div key={item.label} className="space-y-1.5">
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(item.label)}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold border transition-all duration-150 ${
-                    isActive
-                      ? 'bg-sky-600 text-white border-sky-700 shadow-[0_3px_0_#0369a1]'
-                      : 'bg-white text-slate-700 border-slate-300 shadow-[0_3px_0_#cbd5e1] hover:bg-sky-100 hover:border-sky-400 hover:text-sky-900 active:translate-y-0.5'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    {item.icon}
-                    {item.label}
-                  </span>
-                  {isOpen ? (
-                    <ChevronDown className="w-4 h-4" />
-                  ) : (
-                    <ChevronRight className="w-4 h-4" />
-                  )}
-                </button>
-
-                {isOpen && (
-                  <div className="pl-4 space-y-1.5 border-l-2 border-sky-300 ml-3">
-                    {visibleChildren.map((sub) => {
-                      const subBase = sub.href.split('?')[0];
-                      const subActive = pathname === subBase && !sub.href.includes('?');
-                      return (
-                        <Link
-                          key={sub.href}
-                          href={sub.href}
-                          className={`block px-3 py-2 rounded-lg text-xs font-bold border transition-all duration-150 ${
-                            subActive
-                              ? 'bg-sky-600 text-white border-sky-700 shadow-[0_2px_0_#0369a1]'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 shadow-[0_2px_0_#cbd5e1] hover:bg-sky-100 hover:border-sky-400 hover:text-sky-900'
-                          }`}
-                        >
-                          {sub.label}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          }
+            item.href === '/'
+              ? pathname === '/'
+              : pathname === item.href || pathname.startsWith(item.href + '/');
 
           return (
             <Link
-              key={`${item.label}-${item.href}`}
+              key={item.href}
               href={item.href}
-              className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-bold border transition-all duration-150 ${
+              className={`group flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-xs font-semibold transition-all duration-150 ${
                 isActive
-                  ? 'bg-sky-600 text-white border-sky-700 shadow-[0_3px_0_#0369a1]'
-                  : 'bg-white text-slate-700 border-slate-300 shadow-[0_3px_0_#cbd5e1] hover:bg-sky-100 hover:border-sky-400 hover:text-sky-900 active:translate-y-0.5'
+                  ? 'border-slate-900 bg-slate-900 text-amber-400 shadow-sm'
+                  : 'border-slate-300 bg-white text-slate-800 hover:-translate-y-0.5 hover:border-amber-500 hover:bg-slate-900 hover:text-amber-300 hover:shadow'
               }`}
             >
-              {item.icon}
-              <span>{item.label}</span>
+              <Icon
+                className={`h-4 w-4 shrink-0 ${
+                  isActive
+                    ? 'text-amber-400'
+                    : 'text-slate-600 group-hover:text-amber-400'
+                }`}
+              />
+              <span className="truncate">{item.label}</span>
             </Link>
           );
         })}
+
+        {/* HR & Payroll Dropdown (Strictly Hidden for IT_ADMIN) */}
+        {visibleHrItems.length > 0 && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setHrOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between rounded-lg border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs font-bold text-amber-400 shadow-sm transition hover:bg-slate-800"
+            >
+              <span className="flex items-center gap-2.5">
+                <Users className="h-4 w-4 text-amber-400" />
+                <span>HR &amp; Payroll</span>
+              </span>
+              {hrOpen ? (
+                <ChevronDown className="h-4 w-4 text-amber-400" />
+              ) : (
+                <ChevronRight className="h-4 w-4 text-amber-400" />
+              )}
+            </button>
+
+            {hrOpen && (
+              <div className="mt-1.5 space-y-1.5 pl-2">
+                {visibleHrItems.map((sub) => {
+                  const SubIcon = sub.icon;
+                  const isSubActive = pathname === '/hr';
+                  return (
+                    <Link
+                      key={sub.href}
+                      href={sub.href}
+                      className={`group flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-all duration-150 ${
+                        isSubActive
+                          ? 'border-amber-500 bg-amber-50 text-slate-950'
+                          : 'border-slate-300 bg-white text-slate-800 hover:border-amber-500 hover:bg-slate-900 hover:text-amber-300'
+                      }`}
+                    >
+                      <SubIcon className="h-3.5 w-3.5 shrink-0 text-slate-600 group-hover:text-amber-400" />
+                      <span className="truncate">{sub.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* IT Governance & Audit Logs (Clean Top-Level Section for IT_ADMIN) */}
+        {visibleItAuditItems.length > 0 && (
+          <div className="space-y-2 pt-1">
+            {isItRole && (
+              <div className="px-1 pt-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                IT Administration
+              </div>
+            )}
+            {visibleItAuditItems.map((item) => {
+              const Icon = item.icon;
+              const isActive =
+                pathname === item.href ||
+                (item.href === '/hr-provisioning' &&
+                  pathname === '/it-provisioning');
+
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`group flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-xs font-semibold transition-all duration-150 ${
+                    isActive
+                      ? 'border-slate-900 bg-slate-900 text-amber-400 shadow-sm'
+                      : 'border-slate-300 bg-white text-slate-800 hover:-translate-y-0.5 hover:border-amber-500 hover:bg-slate-900 hover:text-amber-300 hover:shadow'
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
+                      isActive
+                        ? 'text-amber-400'
+                        : 'text-slate-600 group-hover:text-amber-400'
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </nav>
 
-      {/* Sign Out Button */}
-      <div className="p-4 border-t border-slate-300 bg-slate-200/70 shrink-0">
+      {/* Bottom Role Switch / Sign Out */}
+      <div className="border-t border-slate-300 bg-white p-3">
         <button
           type="button"
-          onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-300 shadow-[0_3px_0_#fda4af] font-extrabold text-xs uppercase tracking-wider transition-all"
+          onClick={handleSignOut}
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 text-xs font-extrabold tracking-wide text-red-700 uppercase transition hover:border-red-600 hover:bg-red-600 hover:text-white"
         >
-          <LogOut className="w-4 h-4" />
-          Switch Role / Sign Out
+          <LogOut className="h-4 w-4" />
+          <span>Switch Role / Sign Out</span>
         </button>
       </div>
     </aside>

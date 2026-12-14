@@ -1,587 +1,501 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
-import {
-  Wallet,
-  PlusCircle,
-  RefreshCw,
-  CheckCircle2,
-  AlertTriangle,
-  IndianRupee,
-  FolderKanban,
-} from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-import { getClientErpRole } from '@/lib/erp-session';
-import type { ErpRole } from '@/lib/rbac';
+import React, { useEffect, useState, useMemo } from 'react';
+import { createClient } from '@supabase/supabase-js';
 
-type PaymentCategory = 'Labor' | 'Staff' | 'Vendor' | 'Petty Cash';
-type PaymentMode = 'UPI' | 'Cash' | 'NEFT' | 'Cheque';
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
 
-interface ProjectItem {
-  id: number | string;
-  name?: string | null;
-  project_name?: string | null;
-  site_name?: string | null;
-}
+type CategoryType = 'DAILY_LABOR' | 'VENDOR' | 'DIESEL_MACHINERY' | 'PETTY_CASH' | 'MISC';
+type ModeType = 'UPI' | 'CASH' | 'NEFT' | 'CHEQUE';
 
-interface SitePaymentRow {
-  id: number | string;
-  project_id?: number | null;
+interface SitePayment {
+  id: string;
+  entry_date: string;
   project_name: string;
-  category: PaymentCategory | string;
+  category: CategoryType;
   payee_name: string;
-  payment_mode: PaymentMode | string;
-  reference_no?: string | null;
+  description: string | null;
   amount: number;
-  payment_date: string;
-  remarks?: string | null;
-  created_at?: string | null;
+  payment_mode: ModeType;
+  reference_no: string | null;
+  paid_by: string;
+  bill_available: boolean;
+  recon_status: 'PENDING' | 'RECONCILED' | 'HOLD';
+  voucher_no: string | null;
+  created_at: string;
 }
 
-const SITE_PAYMENTS_CACHE_KEY = 'ue_site_daily_payments_v1';
+const CATEGORIES: { value: CategoryType; label: string }[] = [
+  { value: 'DAILY_LABOR', label: 'Labor / Hajiri' },
+  { value: 'VENDOR', label: 'Vendor / Material' },
+  { value: 'DIESEL_MACHINERY', label: 'Diesel / Machine' },
+  { value: 'PETTY_CASH', label: 'Petty Cash' },
+  { value: 'MISC', label: 'Misc' },
+];
 
-function readCachedPayments(): SitePaymentRow[] {
-  try {
-    const raw = localStorage.getItem(SITE_PAYMENTS_CACHE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as SitePaymentRow[]) : [];
-  } catch {
-    return [];
-  }
-}
+const MODES: ModeType[] = ['UPI', 'CASH', 'NEFT', 'CHEQUE'];
 
-function writeCachedPayments(rows: SitePaymentRow[]) {
-  try {
-    localStorage.setItem(SITE_PAYMENTS_CACHE_KEY, JSON.stringify(rows));
-  } catch {}
-}
+export default function MobileSitePaymentsPage() {
+  const [payments, setPayments] = useState<SitePayment[]>([]);
+  const [projects, setProjects] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [reconcilingId, setReconcilingId] = useState<string | null>(null);
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'RECONCILED'>('ALL');
+  const [customSite, setCustomSite] = useState(false);
 
-export default function SiteDailyPaymentsPage() {
-  const [role, setRole] = useState<ErpRole | null>(null);
-  const [projects, setProjects] = useState<ProjectItem[]>([]);
-  const [payments, setPayments] = useState<SitePaymentRow[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [submitting, setSubmitting] = useState<boolean>(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Form State
+  const [entryDate, setEntryDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [projectName, setProjectName] = useState('');
+  const [category, setCategory] = useState<CategoryType>('DAILY_LABOR');
+  const [payeeName, setPayeeName] = useState('');
+  const [description, setDescription] = useState('');
+  const [amount, setAmount] = useState('');
+  const [paymentMode, setPaymentMode] = useState<ModeType>('UPI');
+  const [referenceNo, setReferenceNo] = useState('');
+  const [paidBy, setPaidBy] = useState('');
+  const [billAvailable, setBillAvailable] = useState(false);
 
-  const [projectName, setProjectName] = useState<string>('');
-  const [category, setCategory] = useState<PaymentCategory>('Labor');
-  const [payeeName, setPayeeName] = useState<string>('');
-  const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
-  const [referenceNo, setReferenceNo] = useState<string>('');
-  const [amount, setAmount] = useState<string>('');
-  const [paymentDate, setPaymentDate] = useState<string>(
-    new Date().toISOString().split('T')[0]
-  );
-  const [remarks, setRemarks] = useState<string>('');
-
-  const [filterCategory, setFilterCategory] = useState<string>('ALL');
-  const [filterMode, setFilterMode] = useState<string>('ALL');
-
-  const loadData = useCallback(async () => {
+  const fetchData = async () => {
     setLoading(true);
-    setErrorMsg(null);
-    const cached = readCachedPayments();
+    const [{ data: payData }, { data: projData }] = await Promise.all([
+      supabase
+        .from('site_daily_payments')
+        .select('*')
+        .order('entry_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(100),
+      supabase.from('projects').select('name').order('name', { ascending: true }),
+    ]);
 
-    try {
-      const [projRes, payRes] = await Promise.all([
-        supabase.from('projects').select('*').order('id', { ascending: false }),
-        supabase
-          .from('site_daily_payments')
-          .select('*')
-          .order('id', { ascending: false }),
-      ]);
-
-      if (!projRes.error && Array.isArray(projRes.data)) {
-        const cleanProj = (projRes.data as ProjectItem[]).filter(
-          (p) => !(p.name || p.project_name || '').toLowerCase().includes('godrej zen')
-        );
-        setProjects(cleanProj);
-      }
-
-      if (payRes.error) {
-        setErrorMsg(`Supabase load warning: ${payRes.error.message}`);
-        setPayments(cached);
-      } else if (Array.isArray(payRes.data)) {
-        const cleanRows = (payRes.data as SitePaymentRow[]).filter(
-          (r) => !(r.project_name || '').toLowerCase().includes('godrej zen')
-        );
-        setPayments(cleanRows);
-        writeCachedPayments(cleanRows);
-      }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to load site payments.');
-      setPayments(cached);
-    } finally {
-      setLoading(false);
+    if (payData) setPayments(payData as SitePayment[]);
+    if (projData && projData.length > 0) {
+      const names = projData.map((p: { name: string }) => p.name).filter(Boolean);
+      setProjects(names);
+      if (!projectName && names.length > 0) setProjectName(names[0]);
+    } else {
+      setCustomSite(true);
     }
-  }, []);
+    setLoading(false);
+  };
 
   useEffect(() => {
-    setRole(getClientErpRole());
-    loadData();
-  }, [loadData]);
+    fetchData();
+  }, []);
 
-  const projectNames = useMemo(() => {
-    const names = new Set<string>();
-    for (const p of projects) {
-      const label = String(p.name ?? p.project_name ?? p.site_name ?? '').trim();
-      if (label && !label.toLowerCase().includes('godrej zen')) names.add(label);
-    }
-    for (const row of payments) {
-      const label = String(row.project_name ?? '').trim();
-      if (label && !label.toLowerCase().includes('godrej zen')) names.add(label);
-    }
-    return Array.from(names);
-  }, [projects, payments]);
-
-  const projectIdLookup = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const p of projects) {
-      const label = String(p.name ?? p.project_name ?? p.site_name ?? '').trim();
-      if (label && Number.isInteger(Number(p.id))) {
-        map.set(label.toLowerCase(), Number(p.id));
-      }
-    }
-    return map;
-  }, [projects]);
-
-  const filteredPayments = useMemo(() => {
-    return payments.filter((row) => {
-      const catOk = filterCategory === 'ALL' || row.category === filterCategory;
-      const modeOk = filterMode === 'ALL' || row.payment_mode === filterMode;
-      return catOk && modeOk;
-    });
-  }, [payments, filterCategory, filterMode]);
-
-  const summary = useMemo(() => {
-    const totalAmount = filteredPayments.reduce((sum, r) => sum + Number(r.amount || 0), 0);
-    const laborTotal = payments
-      .filter((r) => r.category === 'Labor')
-      .reduce((sum, r) => sum + Number(r.amount || 0), 0);
-    const vendorTotal = payments
-      .filter((r) => r.category === 'Vendor')
-      .reduce((sum, r) => sum + Number(r.amount || 0), 0);
-    const staffPettyTotal = payments
-      .filter((r) => r.category === 'Staff' || r.category === 'Petty Cash')
-      .reduce((sum, r) => sum + Number(r.amount || 0), 0);
-
-    return { totalAmount, laborTotal, vendorTotal, staffPettyTotal };
-  }, [filteredPayments, payments]);
-
-  const handleCreatePayment = async (e: React.FormEvent) => {
+  const handleSaveEntry = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
-    setStatusMsg(null);
-    setErrorMsg(null);
-
-    const cleanProject = projectName.trim();
-    const cleanPayee = payeeName.trim();
-    const amtNum = Number(amount);
-
-    if (!cleanProject || !cleanPayee || !Number.isFinite(amtNum) || amtNum <= 0) {
-      setErrorMsg('Please enter Project/Site, Payee Name, and a valid Amount greater than 0.');
-      setSubmitting(false);
+    const numericAmount = parseFloat(amount);
+    if (!projectName.trim() || !payeeName.trim() || !paidBy.trim() || isNaN(numericAmount) || numericAmount <= 0) {
+      alert('Kripya Site Name, Payee Name, Paid By aur valid Amount bharein.');
       return;
     }
 
-    const matchedProjectId = projectIdLookup.get(cleanProject.toLowerCase()) ?? null;
-
-    try {
-      // Ensure project exists in projects master if manually typed
-      if (matchedProjectId === null) {
-        await supabase.from('projects').insert([
-          {
-            name: cleanProject,
-            site_name: cleanProject,
-            status: 'ACTIVE',
-          },
-        ]);
-      }
-
-      const payload = {
-        project_id: matchedProjectId,
-        project_name: cleanProject,
+    setSubmitting(true);
+    const { error } = await supabase.from('site_daily_payments').insert([
+      {
+        entry_date: entryDate,
+        project_name: projectName.trim(),
         category,
-        payee_name: cleanPayee,
+        payee_name: payeeName.trim(),
+        description: description.trim() || null,
+        amount: numericAmount,
         payment_mode: paymentMode,
         reference_no: referenceNo.trim() || null,
-        amount: amtNum,
-        payment_date: paymentDate,
-        remarks: remarks.trim() || null,
-        created_by: role ?? 'SITE_ENGINEER',
-      };
+        paid_by: paidBy.trim(),
+        bill_available: billAvailable,
+        recon_status: 'PENDING',
+      },
+    ]);
 
-      const { data, error } = await supabase
-        .from('site_daily_payments')
-        .insert([payload])
-        .select('*');
-
-      if (error) {
-        setErrorMsg(`Database save failed: ${error.message}`);
-        return;
-      }
-
-      const savedRow: SitePaymentRow =
-        Array.isArray(data) && data.length > 0
-          ? (data[0] as SitePaymentRow)
-          : { ...payload, id: Date.now(), created_at: new Date().toISOString() };
-
-      const nextList = [savedRow, ...payments.filter((r) => String(r.id) !== String(savedRow.id))];
-      setPayments(nextList);
-      writeCachedPayments(nextList);
-
-      try {
-        await supabase.from('erp_audit_logs').insert([
-          {
-            action: 'SITE_PAYMENT_LOGGED',
-            module: 'SITE_DAILY_PAYMENTS',
-            performed_by: `Role: ${role ?? 'SITE_ENGINEER'}`,
-            role_used: role ?? 'SITE_ENGINEER',
-            details: `${cleanProject} | ${category} | ${cleanPayee} | ${paymentMode}: ₹${amtNum}`,
-          },
-        ]);
-      } catch {}
-
-      setStatusMsg(`Logged ₹${amtNum.toLocaleString('en-IN')} (${paymentMode}) for ${cleanPayee} on ${cleanProject}.`);
-      setPayeeName('');
-      setReferenceNo('');
-      setAmount('');
-      setRemarks('');
-      await loadData();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unexpected error saving payment.');
-    } finally {
-      setSubmitting(false);
+    setSubmitting(false);
+    if (error) {
+      alert('Entry save karne mein error: ' + error.message);
+      return;
     }
+
+    // Reset entry fields (keep Date, Site & Paid By for fast next entry)
+    setPayeeName('');
+    setDescription('');
+    setAmount('');
+    setReferenceNo('');
+    setBillAvailable(false);
+    fetchData();
   };
 
-  const formatINR = (val: number) =>
-    new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(val);
+  const handleReconcile = async (id: string) => {
+    setReconcilingId(id);
+    const { data, error } = await supabase.rpc('reconcile_site_payment', {
+      p_payment_id: id,
+    });
+    setReconcilingId(null);
+
+    if (error) {
+      alert('ERP Reconciliation Error: ' + error.message);
+      return;
+    }
+    alert(`ERP Reconciled! Voucher Generated: ${data}`);
+    fetchData();
+  };
+
+  const stats = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    let todayTotal = 0;
+    let pendingTotal = 0;
+    let reconciledTotal = 0;
+
+    payments.forEach((p) => {
+      const amt = Number(p.amount) || 0;
+      if (p.entry_date === todayStr) todayTotal += amt;
+      if (p.recon_status === 'PENDING') pendingTotal += amt;
+      if (p.recon_status === 'RECONCILED') reconciledTotal += amt;
+    });
+    return { todayTotal, pendingTotal, reconciledTotal };
+  }, [payments]);
+
+  const filteredPayments = useMemo(() => {
+    if (filterStatus === 'ALL') return payments;
+    return payments.filter((p) => p.recon_status === filterStatus);
+  }, [payments, filterStatus]);
 
   return (
-    <div className="min-h-screen bg-[#faf7f2] text-stone-900 p-4 sm:p-6 lg:p-8">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header Card */}
-        <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="min-h-screen bg-slate-100 pb-12 text-slate-900">
+      {/* Sticky Corporate Mobile Header */}
+      <header className="sticky top-0 z-20 bg-[#1B365D] text-white px-4 py-3.5 shadow-md border-b-2 border-[#C59B27]">
+        <div className="max-w-xl mx-auto flex items-center justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 text-amber-700 text-xs font-extrabold uppercase tracking-widest">
-              <Wallet className="w-4 h-4" />
-              Field &amp; Site Disbursement Tracker
-            </div>
-            <h1 className="text-2xl font-extrabold text-stone-900 tracking-tight mt-1">
-              Site Daily Payments — UNIVERSAL ENGICON PVT LTD
-            </h1>
-            <p className="text-xs text-stone-600 mt-1">
-              Active Role: <span className="font-bold text-stone-900">{role ?? 'SITE_ENGINEER'}</span> • Labor, Staff, Vendor &amp; Petty Cash via UPI, Cash, NEFT &amp; Cheque
+            <p className="text-[11px] font-semibold tracking-wider text-[#FACC15] uppercase">
+              Universal Engicon Pvt. Ltd.
+            </p>
+            <h1 className="text-lg font-bold leading-tight">Daily Site Payment Entry</h1>
+          </div>
+          <a
+            href="/"
+            className="text-xs font-semibold bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded border border-white/30"
+          >
+            ERP Home
+          </a>
+        </div>
+      </header>
+
+      <main className="max-w-xl mx-auto px-3 pt-4 space-y-4">
+        {/* Summary KPI Strip */}
+        <div className="grid grid-cols-3 gap-2">
+          <div className="bg-white p-2.5 rounded-lg border border-slate-300 shadow-sm">
+            <p className="text-[11px] font-semibold text-slate-500 uppercase">Today Spend</p>
+            <p className="text-sm font-extrabold text-[#1B365D] mt-0.5">
+              ₹{stats.todayTotal.toLocaleString('en-IN')}
             </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link
-              href="/projects"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#f4efe6] hover:bg-stone-200 text-stone-900 border border-stone-300 text-xs font-extrabold uppercase transition-all"
-            >
-              <FolderKanban className="w-4 h-4 text-amber-700" />
-              Projects Master
-            </Link>
-            <button
-              type="button"
-              onClick={loadData}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-[#faf7f2] text-xs font-extrabold uppercase shadow-[0_3px_0_#44403c] transition-all cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              Sync
-            </button>
+          <div className="bg-amber-50 p-2.5 rounded-lg border border-amber-300 shadow-sm">
+            <p className="text-[11px] font-semibold text-amber-800 uppercase">Pending Recon</p>
+            <p className="text-sm font-extrabold text-amber-900 mt-0.5">
+              ₹{stats.pendingTotal.toLocaleString('en-IN')}
+            </p>
+          </div>
+          <div className="bg-emerald-50 p-2.5 rounded-lg border border-emerald-300 shadow-sm">
+            <p className="text-[11px] font-semibold text-emerald-800 uppercase">ERP Posted</p>
+            <p className="text-sm font-extrabold text-emerald-900 mt-0.5">
+              ₹{stats.reconciledTotal.toLocaleString('en-IN')}
+            </p>
           </div>
         </div>
 
-        {/* Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
-            <div className="flex items-center justify-between text-xs font-bold text-stone-500">
-              <span>Filtered Total</span>
-              <IndianRupee className="w-4 h-4 text-amber-700" />
-            </div>
-            <div className="text-2xl font-extrabold text-stone-900 mt-2">
-              {formatINR(summary.totalAmount)}
-            </div>
-            <div className="text-[11px] text-stone-600 mt-1">
-              {filteredPayments.length} Entries
-            </div>
-          </div>
-
-          <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
-            <div className="text-xs font-bold text-stone-500">Labor Payments</div>
-            <div className="text-2xl font-extrabold text-stone-900 mt-2">
-              {formatINR(summary.laborTotal)}
-            </div>
-            <div className="text-[11px] text-emerald-700 font-semibold mt-1">Site Wages &amp; Hajri</div>
-          </div>
-
-          <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
-            <div className="text-xs font-bold text-stone-500">Vendor Payments</div>
-            <div className="text-2xl font-extrabold text-stone-900 mt-2">
-              {formatINR(summary.vendorTotal)}
-            </div>
-            <div className="text-[11px] text-stone-600 mt-1">Suppliers &amp; Contractors</div>
-          </div>
-
-          <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-[0_3px_0_#e7e2d8]">
-            <div className="text-xs font-bold text-stone-500">Staff &amp; Petty Cash</div>
-            <div className="text-2xl font-extrabold text-stone-900 mt-2">
-              {formatINR(summary.staffPettyTotal)}
-            </div>
-            <div className="text-[11px] text-stone-600 mt-1">Site Imprest &amp; Expenses</div>
-          </div>
-        </div>
-
-        {/* Log Daily Payment Form */}
+        {/* Mobile Entry Form Card */}
         <form
-          onSubmit={handleCreatePayment}
-          className="bg-white border border-stone-200 rounded-2xl p-6 shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] space-y-4"
+          onSubmit={handleSaveEntry}
+          className="bg-white rounded-xl border-2 border-slate-300 shadow-sm p-4 space-y-3.5"
         >
-          <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800">
-            + Log Daily Site Payment
-          </h2>
+          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+            <h2 className="text-sm font-bold text-[#1B365D] uppercase tracking-wide">
+              + New Site Payment
+            </h2>
+            <input
+              type="date"
+              value={entryDate}
+              onChange={(e) => setEntryDate(e.target.value)}
+              className="text-xs font-semibold border border-slate-300 rounded px-2.5 py-1.5 bg-slate-50"
+              required
+            />
+          </div>
 
-          {statusMsg && (
-            <div className="flex items-center gap-2 p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
-              <span>{statusMsg}</span>
+          {/* Site / Project Selector */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-bold text-slate-700">Project / Site Name *</label>
+              {projects.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomSite(!customSite);
+                    setProjectName('');
+                  }}
+                  className="text-[11px] font-semibold text-[#1B365D] underline"
+                >
+                  {customSite ? 'Select from ERP List' : '+ Type New Site'}
+                </button>
+              )}
             </div>
-          )}
-
-          {errorMsg && (
-            <div className="flex items-center gap-2 p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-900 text-xs font-semibold">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-red-700" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
-                Project / Site *
-              </label>
-              <input
-                type="text"
-                list="site-payment-projects"
-                required
+            {!customSite && projects.length > 0 ? (
+              <select
                 value={projectName}
                 onChange={(e) => setProjectName(e.target.value)}
-                placeholder="Select or enter project/site"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900 focus:outline-none focus:border-amber-600"
-              />
-              <datalist id="site-payment-projects">
-                {projectNames.map((p) => (
-                  <option key={p} value={p} />
-                ))}
-              </datalist>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
-                Category *
-              </label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as PaymentCategory)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900 focus:outline-none focus:border-amber-600"
+                className="w-full h-11 px-3 text-sm font-medium border-2 border-slate-300 rounded-lg bg-white focus:border-[#1B365D] outline-none"
+                required
               >
-                <option value="Labor">Labor</option>
-                <option value="Staff">Staff</option>
-                <option value="Vendor">Vendor</option>
-                <option value="Petty Cash">Petty Cash</option>
+                {projects.map((proj) => (
+                  <option key={proj} value={proj}>
+                    {proj}
+                  </option>
+                ))}
               </select>
-            </div>
+            ) : (
+              <input
+                type="text"
+                placeholder="e.g., Patna Site / Godrej Zen Estate Kolkata"
+                value={projectName}
+                onChange={(e) => setProjectName(e.target.value)}
+                className="w-full h-11 px-3 text-sm border-2 border-slate-300 rounded-lg focus:border-[#1B365D] outline-none"
+                required
+              />
+            )}
+          </div>
 
+          {/* Quick Category Buttons */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">Expense Category *</label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {CATEGORIES.map((cat) => {
+                const active = category === cat.value;
+                return (
+                  <button
+                    key={cat.value}
+                    type="button"
+                    onClick={() => setCategory(cat.value)}
+                    className={`py-2.5 px-2 text-xs font-bold rounded-lg border-2 transition ${
+                      active
+                        ? 'bg-[#1B365D] text-white border-[#1B365D]'
+                        : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Payee & Amount */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
-                Payee Name *
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Payee / Mistri / Vendor *
               </label>
               <input
                 type="text"
-                required
+                placeholder="Name of person or party"
                 value={payeeName}
                 onChange={(e) => setPayeeName(e.target.value)}
-                placeholder="Worker / Staff / Vendor name"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
+                className="w-full h-11 px-3 text-sm border-2 border-slate-300 rounded-lg focus:border-[#1B365D] outline-none"
+                required
               />
             </div>
-
             <div>
-              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
-                Amount (₹) *
-              </label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Amount (₹) *</label>
               <input
                 type="number"
-                step="any"
-                min="0.01"
-                required
+                inputMode="decimal"
+                step="0.01"
+                placeholder="0.00"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="0"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-bold text-stone-900 focus:outline-none focus:border-amber-600"
+                className="w-full h-11 px-3 text-base font-bold text-[#1B365D] border-2 border-slate-300 rounded-lg focus:border-[#1B365D] outline-none"
+                required
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
-                Payment Mode *
-              </label>
-              <select
-                value={paymentMode}
-                onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-semibold text-stone-900 focus:outline-none focus:border-amber-600"
-              >
-                <option value="UPI">UPI</option>
-                <option value="Cash">Cash</option>
-                <option value="NEFT">NEFT</option>
-                <option value="Cheque">Cheque</option>
-              </select>
-            </div>
+          {/* Work Description */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Work / Expense Detail
+            </label>
+            <input
+              type="text"
+              placeholder="e.g., 10 Mason + 15 Helper hajiri / 40L Diesel"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full h-11 px-3 text-sm border-2 border-slate-300 rounded-lg focus:border-[#1B365D] outline-none"
+            />
+          </div>
 
+          {/* Payment Mode Pills */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">Payment Mode *</label>
+            <div className="grid grid-cols-4 gap-2">
+              {MODES.map((m) => {
+                const active = paymentMode === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setPaymentMode(m)}
+                    className={`py-2.5 text-xs font-bold rounded-lg border-2 transition ${
+                      active
+                        ? 'bg-[#C59B27] text-slate-950 border-[#1B365D]'
+                        : 'bg-slate-50 text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Ref No & Paid By */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
-                UTR / Cheque / Voucher Ref
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                UTR / Ref / Voucher No.
               </label>
               <input
                 type="text"
+                placeholder="UPI Ref or Cash Voucher"
                 value={referenceNo}
                 onChange={(e) => setReferenceNo(e.target.value)}
-                placeholder="Optional reference number"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
+                className="w-full h-11 px-3 text-sm border-2 border-slate-300 rounded-lg focus:border-[#1B365D] outline-none"
               />
             </div>
-
             <div>
-              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
-                Payment Date *
-              </label>
-              <input
-                type="date"
-                required
-                value={paymentDate}
-                onChange={(e) => setPaymentDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase text-stone-700 mb-1.5">
-                Remarks
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Paid By (Site Staff) *
               </label>
               <input
                 type="text"
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-                placeholder="Site work / bill note"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-amber-600"
+                placeholder="Engineer / Supervisor Name"
+                value={paidBy}
+                onChange={(e) => setPaidBy(e.target.value)}
+                className="w-full h-11 px-3 text-sm border-2 border-slate-300 rounded-lg focus:border-[#1B365D] outline-none"
+                required
               />
             </div>
           </div>
+
+          {/* Bill Checkbox */}
+          <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={billAvailable}
+              onChange={(e) => setBillAvailable(e.target.checked)}
+              className="w-5 h-5 accent-[#1B365D] rounded"
+            />
+            <span className="text-xs font-semibold text-slate-700">
+              Physical Bill / Signed Muster Voucher Collected
+            </span>
+          </label>
 
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-extrabold text-sm shadow-[0_3px_0_#92400e] transition-all cursor-pointer"
+            className="w-full h-12 bg-[#1B365D] hover:bg-[#142947] active:scale-[0.99] text-white font-bold text-sm rounded-lg shadow transition disabled:opacity-60"
           >
-            <PlusCircle className="w-4 h-4" />
-            {submitting ? 'Saving Payment...' : 'Record Site Payment'}
+            {submitting ? 'Saving Entry...' : 'SAVE DAILY PAYMENT ENTRY'}
           </button>
         </form>
 
-        {/* Payments Ledger Table */}
-        <div className="bg-white border border-stone-200 rounded-2xl shadow-[0_4px_0_#e7e2d8,0_10px_24px_rgba(28,25,23,0.06)] overflow-hidden">
-          <div className="px-6 py-4 border-b border-stone-200 bg-[#f7f3eb] flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800">
-              Recorded Site Payments ({filteredPayments.length})
-            </h2>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={filterCategory}
-                onChange={(e) => setFilterCategory(e.target.value)}
-                className="px-3 py-1.5 rounded-lg bg-white border border-stone-300 text-xs font-bold text-stone-800"
-              >
-                <option value="ALL">All Categories</option>
-                <option value="Labor">Labor</option>
-                <option value="Staff">Staff</option>
-                <option value="Vendor">Vendor</option>
-                <option value="Petty Cash">Petty Cash</option>
-              </select>
-
-              <select
-                value={filterMode}
-                onChange={(e) => setFilterMode(e.target.value)}
-                className="px-3 py-1.5 rounded-lg bg-white border border-stone-300 text-xs font-bold text-stone-800"
-              >
-                <option value="ALL">All Modes</option>
-                <option value="UPI">UPI</option>
-                <option value="Cash">Cash</option>
-                <option value="NEFT">NEFT</option>
-                <option value="Cheque">Cheque</option>
-              </select>
+        {/* Entries List & One-Click ERP Reconciliation */}
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between pt-2">
+            <h3 className="text-sm font-bold text-[#1B365D] uppercase">
+              Recent Entries ({filteredPayments.length})
+            </h3>
+            <div className="flex gap-1.5">
+              {(['ALL', 'PENDING', 'RECONCILED'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setFilterStatus(st)}
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded border ${
+                    filterStatus === st
+                      ? 'bg-[#1B365D] text-white border-[#1B365D]'
+                      : 'bg-white text-slate-700 border-slate-300'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[#faf7f2] text-stone-600 uppercase border-b border-stone-200">
-                  <th className="py-3.5 px-4 font-extrabold">Date</th>
-                  <th className="py-3.5 px-4 font-extrabold">Project / Site</th>
-                  <th className="py-3.5 px-4 font-extrabold">Category</th>
-                  <th className="py-3.5 px-4 font-extrabold">Payee</th>
-                  <th className="py-3.5 px-4 font-extrabold">Mode &amp; Ref</th>
-                  <th className="py-3.5 px-4 text-right font-extrabold">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-200">
-                {filteredPayments.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-stone-500">
-                      {loading
-                        ? 'Loading site payments...'
-                        : 'No site payments recorded yet. Use the form above to log an entry.'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredPayments.map((row) => (
-                    <tr key={String(row.id)} className="hover:bg-[#faf7f2]">
-                      <td className="py-3.5 px-4 text-stone-700 font-medium">{row.payment_date}</td>
-                      <td className="py-3.5 px-4 font-bold text-stone-900">{row.project_name}</td>
-                      <td className="py-3.5 px-4">
-                        <span className="px-2.5 py-1 rounded-md bg-amber-100 text-amber-900 font-extrabold">
-                          {row.category}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-stone-800 font-semibold">{row.payee_name}</td>
-                      <td className="py-3.5 px-4 text-stone-600">
-                        {row.payment_mode}
-                        {row.reference_no ? ` • ${row.reference_no}` : ''}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-extrabold text-emerald-700">
-                        {formatINR(Number(row.amount || 0))}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
+          {loading ? (
+            <div className="bg-white p-6 rounded-xl border border-slate-300 text-center text-sm text-slate-500">
+              Loading site entries...
+            </div>
+          ) : filteredPayments.length === 0 ? (
+            <div className="bg-white p-6 rounded-xl border border-slate-300 text-center text-sm text-slate-500">
+              No site payment entries found.
+            </div>
+          ) : (
+            filteredPayments.map((item) => {
+              const isPending = item.recon_status === 'PENDING';
+              return (
+                <div
+                  key={item.id}
+                  className="bg-white rounded-xl border-2 border-slate-200 p-3.5 shadow-sm space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300 mr-1.5">
+                        {item.project_name}
+                      </span>
+                      <span className="inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-blue-50 text-[#1B365D] border border-blue-200">
+                        {item.category}
+                      </span>
+                      <h4 className="text-sm font-bold text-slate-900 mt-1">{item.payee_name}</h4>
+                      {item.description && (
+                        <p className="text-xs text-slate-600">{item.description}</p>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-base font-extrabold text-[#1B365D]">
+                        ₹{Number(item.amount).toLocaleString('en-IN')}
+                      </p>
+                      <p className="text-[11px] font-semibold text-slate-500">
+                        {item.payment_mode} • {item.entry_date}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                    <span>
+                      Paid by: <strong className="text-slate-700">{item.paid_by}</strong>
+                      {item.reference_no ? ` • Ref: ${item.reference_no}` : ''}
+                    </span>
+                    {isPending ? (
+                      <button
+                        type="button"
+                        disabled={reconcilingId === item.id}
+                        onClick={() => handleReconcile(item.id)}
+                        className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-lg shadow-sm disabled:opacity-50"
+                      >
+                        {reconcilingId === item.id ? 'Posting...' : 'Reconcile to ERP →'}
+                      </button>
+                    ) : (
+                      <span className="px-2.5 py-1 bg-emerald-100 text-emerald-900 font-bold rounded border border-emerald-300">
+                        ✓ {item.voucher_no}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </section>
+      </main>
     </div>
   );
 }
