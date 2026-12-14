@@ -62,7 +62,7 @@ interface NavItem {
   roles: RoleKey[];
 }
 
-const ALL_ROLES: RoleKey[] = [
+const VALID_ROLES: RoleKey[] = [
   'MD',
   'ADMIN',
   'VP_PROCUREMENT',
@@ -81,6 +81,8 @@ const ALL_ROLES: RoleKey[] = [
   'IT_ADMIN',
   'IT_HEAD',
 ];
+
+const ALL_ROLES: RoleKey[] = [...VALID_ROLES];
 
 const EXECUTIVE_NAV: NavItem[] = [
   {
@@ -414,12 +416,18 @@ export default function Sidebar() {
   const [hrOpen, setHrOpen] = useState<boolean>(false);
 
   useEffect(() => {
-    const cookieRole = getCookie('erp_role') as RoleKey | null;
+    const cookieRole = getCookie('erp_role');
     const storedRole =
-      typeof window !== 'undefined'
-        ? (localStorage.getItem('erp_role') as RoleKey | null)
-        : null;
-    const resolvedRole = cookieRole || storedRole || 'MD';
+      typeof window !== 'undefined' ? localStorage.getItem('erp_role') : null;
+    const raw = (cookieRole || storedRole || 'MD')
+      .trim()
+      .toUpperCase()
+      .replace(/[\s-]+/g, '_');
+
+    const resolvedRole: RoleKey = VALID_ROLES.includes(raw as RoleKey)
+      ? (raw as RoleKey)
+      : 'MD';
+
     setRole(resolvedRole);
 
     if (pathname.startsWith('/hr') && pathname !== '/hr-provisioning') {
