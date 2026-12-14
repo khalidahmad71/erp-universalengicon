@@ -21,6 +21,8 @@ export type ErpRole =
 
 export type UserRole = ErpRole;
 
+export const ERP_ROLE_COOKIE_NAME = 'erp_role';
+
 export const ROLE_DIVISION_MAP: Record<ErpRole, ErpDivision> = {
   MD: 'CORPORATE',
   ADMIN: 'CORPORATE',
@@ -221,7 +223,7 @@ export function normalizeErpRole(rawRole: string | null | undefined): ErpRole {
   if (VALID_ROLES.has(cleaned)) {
     return cleaned as ErpRole;
   }
-  return 'SITE_ENGINEER';
+  return 'MD';
 }
 
 export function canAccessRoute(
@@ -239,4 +241,43 @@ export function canAccessRoute(
     (route) =>
       route !== '/' && (pathname === route || pathname.startsWith(`${route}/`))
   );
+}
+
+export function setErpRoleCookieClient(role: string | null | undefined): ErpRole {
+  const normalized = normalizeErpRole(role);
+  if (typeof document !== 'undefined') {
+    document.cookie = `${ERP_ROLE_COOKIE_NAME}=${encodeURIComponent(
+      normalized
+    )}; path=/; max-age=2592000; SameSite=Lax`;
+  }
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(ERP_ROLE_COOKIE_NAME, normalized);
+  }
+  return normalized;
+}
+
+export function clearErpRoleCookieClient(): void {
+  if (typeof document !== 'undefined') {
+    document.cookie = `${ERP_ROLE_COOKIE_NAME}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+  }
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem(ERP_ROLE_COOKIE_NAME);
+    localStorage.removeItem('erp_user_email');
+  }
+}
+
+export function getErpRoleCookieClient(): ErpRole {
+  if (typeof document !== 'undefined') {
+    const match = document.cookie.match(
+      new RegExp('(^| )' + ERP_ROLE_COOKIE_NAME + '=([^;]+)')
+    );
+    if (match) {
+      return normalizeErpRole(decodeURIComponent(match[2]));
+    }
+  }
+  if (typeof window !== 'undefined') {
+    const stored = localStorage.getItem(ERP_ROLE_COOKIE_NAME);
+    if (stored) return normalizeErpRole(stored);
+  }
+  return 'MD';
 }
