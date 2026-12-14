@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { createClient } from '@/lib/supabase/client';
-import { Printer, Save, Calculator, FileText, Plus } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { createClient } from '@supabase/supabase-js';
+import { Printer, Save, Calculator, FileText, Plus, AlertTriangle } from 'lucide-react';
 
 interface ContractorRABill {
   id?: string;
@@ -29,7 +29,12 @@ interface ContractorRABill {
 }
 
 export default function ContractorBillingPage() {
-  const supabase = createClient();
+  const supabase = useMemo(() => {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+    return createClient(url, key);
+  }, []);
+
   const [bills, setBills] = useState<ContractorRABill[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -37,7 +42,7 @@ export default function ContractorBillingPage() {
 
   const [form, setForm] = useState<ContractorRABill>({
     ra_bill_no: `RA-CON-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
-    project_name: '',
+    project_name: 'Sahar Apartment',
     contractor_name: '',
     contractor_gstin: '',
     contractor_pan: '',
@@ -55,7 +60,7 @@ export default function ContractorBillingPage() {
     gst_percent: 18,
     gst_amount: 0,
     net_payable_amount: 0,
-    status: 'PENDING_QS_APPROVAL',
+    status: 'POSTED_TO_LEDGER',
   });
 
   useEffect(() => {
@@ -106,6 +111,11 @@ export default function ContractorBillingPage() {
     setForm((prev) => ({ ...prev, [name]: value }));
   };
 
+  const cumulativeBilled =
+    (Number(form.previous_billed_amount) || 0) + (Number(form.current_gross_amount) || 0);
+  const exceedsWorkOrder =
+    Number(form.wo_total_value) > 0 && cumulativeBilled > Number(form.wo_total_value);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.project_name || !form.contractor_name || Number(form.current_gross_amount) <= 0) {
@@ -113,29 +123,146 @@ export default function ContractorBillingPage() {
       return;
     }
 
+    if (Number(form.net_payable_amount) < 0) {
+      alert('Deductions/Recoveries Current Gross + GST se zyada nahi ho sakti.');
+      return;
+    }
+
+    if (exceedsWorkOrder) {
+      const proceed = window.confirm(
+        `Warning: Cumulative billed (${cumulativeBilled}) Work Order value (${form.wo_total_value}) se zyada hai. Kya aap phir bhi save karna chahte hain?`
+      );
+      if (!proceed) return;
+    }
+
     setSaving(true);
+    const payload: ContractorRABill = {
+      ...form,
+      wo_total_value: Number(form.wo_total_value) || 0,
+      previous_billed_amount: Number(form.previous_billed_amount) || 0,
+      current_gross_amount: Number(form.current_gross_amount) || 0,
+      retention_percent: Number(form.retention_percent) || 0,
+      tds_percent: Number(form.tds_percent) || 0,
+      mobilization_recovery: Number(form.mobilization_recovery) || 0,
+      material_recovery: Number(form.material_recovery) || 0,
+      gst_percent: Number(form.gst_percent) || 0,
+    };
+
     const { data, error } = await supabase
       .from('contractor_ra_bills')
-      .insert([form])
+      .insert([payload])
       .select()
       .single();
 
+    if (error) {
+      setSaving(false);
+      alert(`Save Error: ${error.message}`);
+      return;
+    }
+
+    // Post Balanced Double-Entry Accounting Rows to finance_ledger
+    const ledgerEntries: Array<{
+      voucher_no: string;
+      entry_date: string;
+      project_name: string;
+      account_head: string;
+      debit_amount: number;
+      credit_amount: number;
+      narration: string;
+    }> = [
+      {
+        voucher_no: payload.ra_bill_no,
+        entry_date: payload.bill_date,
+        project_name: payload.project_name,
+        account_head: 'Sub-Contractor Direct Project Cost (EPC/Civil)',
+        debit_amount: payload.current_gross_amount,
+        credit_amount: 0,
+        narration: `RA Bill ${payload.ra_bill_no} | ${payload.contractor_name} | WO: ${payload.work_order_no}`,
+      },
+    ];
+
+    if (payload.gst_amount > 0) {
+      ledgerEntries.push({
+        voucher_no: payload.ra_bill_no,
+        entry_date: payload.bill_date,
+        project_name: payload.project_name,
+        account_head: 'Input GST Receivable (CGST/SGST)',
+        debit_amount: payload.gst_amount,
+        credit_amount: 0,
+        narration: `Input GST @ ${payload.gst_percent}% on ${payload.ra_bill_no} (${payload.contractor_gstin || 'Unregistered'})`,
+      });
+    }
+
+    if (payload.retention_amount > 0) {
+      ledgerEntries.push({
+        voucher_no: payload.ra_bill_no,
+        entry_date: payload.bill_date,
+        project_name: payload.project_name,
+        account_head: 'Contractor Retention Money Payable (DLP Security)',
+        debit_amount: 0,
+        credit_amount: payload.retention_amount,
+        narration: `Retention @ ${payload.retention_percent}% deducted from ${payload.contractor_name} (${payload.ra_bill_no})`,
+      });
+    }
+
+    if (payload.tds_amount > 0) {
+      ledgerEntries.push({
+        voucher_no: payload.ra_bill_no,
+        entry_date: payload.bill_date,
+        project_name: payload.project_name,
+        account_head: 'TDS Payable u/s 194C (Contractors)',
+        debit_amount: 0,
+        credit_amount: payload.tds_amount,
+        narration: `IT TDS @ ${payload.tds_percent}% u/s 194C | PAN: ${payload.contractor_pan || 'N/A'} | ${payload.ra_bill_no}`,
+      });
+    }
+
+    const totalRecovery = payload.mobilization_recovery + payload.material_recovery;
+    if (totalRecovery > 0) {
+      ledgerEntries.push({
+        voucher_no: payload.ra_bill_no,
+        entry_date: payload.bill_date,
+        project_name: payload.project_name,
+        account_head: 'Contractor Advance & Store Material Recovery',
+        debit_amount: 0,
+        credit_amount: totalRecovery,
+        narration: `Mob Adv: ${payload.mobilization_recovery} + Store Mat: ${payload.material_recovery} | ${payload.ra_bill_no}`,
+      });
+    }
+
+    if (payload.net_payable_amount > 0) {
+      ledgerEntries.push({
+        voucher_no: payload.ra_bill_no,
+        entry_date: payload.bill_date,
+        project_name: payload.project_name,
+        account_head: `Sundry Creditors - ${payload.contractor_name}`,
+        debit_amount: 0,
+        credit_amount: payload.net_payable_amount,
+        narration: `Net Payable against ${payload.ra_bill_no} (WO: ${payload.work_order_no})`,
+      });
+    }
+
+    const { error: ledgerErr } = await supabase.from('finance_ledger').insert(ledgerEntries);
+
     setSaving(false);
 
-    if (error) {
-      alert(`Save Error: ${error.message}`);
+    if (ledgerErr) {
+      alert(
+        `RA Bill saved, lekin Finance Ledger sync warning: ${ledgerErr.message}`
+      );
     } else {
-      alert('Contractor RA Bill saved!');
-      setPrintBill(data);
-      fetchContractorBills();
-      setForm((prev) => ({
-        ...prev,
-        ra_bill_no: `RA-CON-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
-        current_gross_amount: 0,
-        mobilization_recovery: 0,
-        material_recovery: 0,
-      }));
+      alert('Contractor RA Bill saved & Finance Ledger (Retention + 194C TDS + Net Payable) updated!');
     }
+
+    setPrintBill(data);
+    fetchContractorBills();
+    setForm((prev) => ({
+      ...prev,
+      ra_bill_no: `RA-CON-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
+      current_gross_amount: 0,
+      mobilization_recovery: 0,
+      material_recovery: 0,
+    }));
   };
 
   const triggerPrint = (bill: ContractorRABill) => {
@@ -144,7 +271,11 @@ export default function ContractorBillingPage() {
   };
 
   const formatINR = (val: number) =>
-    new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(val || 0);
+    new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: 'INR',
+      maximumFractionDigits: 2,
+    }).format(val || 0);
 
   return (
     <div className="min-h-screen bg-slate-100 p-6">
@@ -152,8 +283,10 @@ export default function ContractorBillingPage() {
         {/* Header */}
         <div className="bg-slate-900 text-white px-6 py-4 rounded-lg shadow flex justify-between items-center border-b-4 border-amber-500">
           <div>
-            <h1 className="text-xl font-bold tracking-wide">CONTRACTOR RA BILLING & MB ABSTRACT</h1>
-            <p className="text-xs text-slate-300">UNIVERSAL ENGICON PVT LTD — Sub-Contractor Work Certification & Deductions</p>
+            <h1 className="text-xl font-bold tracking-wide">CONTRACTOR RA BILLING &amp; MB ABSTRACT</h1>
+            <p className="text-xs text-slate-300">
+              UNIVERSAL ENGICON PVT LTD — Sub-Contractor Work Certification, 194C TDS, Retention &amp; Ledger Sync
+            </p>
           </div>
           <span className="text-xs font-mono bg-slate-800 px-3 py-1 rounded border border-slate-700 text-amber-400">
             /billing
@@ -168,6 +301,14 @@ export default function ContractorBillingPage() {
           </div>
 
           <div className="p-6 space-y-5">
+            {exceedsWorkOrder && (
+              <div className="flex items-center gap-2 rounded-lg border border-amber-400 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                Cumulative Billed ({formatINR(cumulativeBilled)}) Work Order Value (
+                {formatINR(form.wo_total_value)}) se zyada ho raha hai!
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-1">RA Bill No *</label>
@@ -269,7 +410,7 @@ export default function ContractorBillingPage() {
             <div className="border-t-2 border-slate-200 pt-4">
               <h3 className="text-xs font-bold text-slate-800 uppercase mb-3 flex items-center gap-1.5">
                 <Calculator className="w-4 h-4 text-amber-600" />
-                Valuation, GST & Statutory Deductions
+                Valuation, GST &amp; Statutory Deductions
               </h3>
 
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-slate-50 p-4 rounded border border-slate-300">
@@ -375,7 +516,9 @@ export default function ContractorBillingPage() {
             <div className="flex flex-col md:flex-row justify-between items-center bg-slate-900 text-white p-4 rounded-lg gap-4">
               <div>
                 <span className="text-xs text-slate-400 block">NET PAYABLE TO CONTRACTOR</span>
-                <span className="text-2xl font-mono font-bold text-emerald-400">{formatINR(form.net_payable_amount)}</span>
+                <span className="text-2xl font-mono font-bold text-emerald-400">
+                  {formatINR(form.net_payable_amount)}
+                </span>
               </div>
 
               <button
@@ -384,7 +527,7 @@ export default function ContractorBillingPage() {
                 className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-6 py-3 rounded shadow flex items-center gap-2 transition cursor-pointer"
               >
                 <Save className="w-4 h-4" />
-                {saving ? 'SAVING...' : 'SAVE & GENERATE A4 ABSTRACT'}
+                {saving ? 'SAVING & POSTING...' : 'SAVE, POST TO LEDGER & PRINT A4'}
               </button>
             </div>
           </div>
@@ -446,7 +589,7 @@ export default function ContractorBillingPage() {
           <div className="border-b-2 border-black pb-4 mb-4 flex justify-between items-start">
             <div>
               <h1 className="text-2xl font-extrabold uppercase">UNIVERSAL ENGICON PVT LTD</h1>
-              <p className="text-xs font-semibold">Civil Construction, Infrastructure & Real Estate Development</p>
+              <p className="text-xs font-semibold">Civil Construction, Infrastructure &amp; Real Estate Development</p>
               <p className="text-xs">Patna, Bihar | Email: khalidahmad@universalengicon.com</p>
             </div>
             <div className="border-2 border-black px-3 py-1.5 text-right">
@@ -537,7 +680,7 @@ export default function ContractorBillingPage() {
           <div className="grid grid-cols-4 gap-4 mt-16 pt-4 text-center text-xs">
             <div className="border-t border-black pt-1 font-bold">Site Engineer / QS</div>
             <div className="border-t border-black pt-1 font-bold">Project Manager</div>
-            <div className="border-t border-black pt-1 font-bold">Accounts & Finance</div>
+            <div className="border-t border-black pt-1 font-bold">Accounts &amp; Finance</div>
             <div className="border-t border-black pt-1 font-bold">Managing Director</div>
           </div>
         </div>
