@@ -29,20 +29,29 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/md-approvals',
     '/projects',
     '/boq',
+    '/dpr',
+    '/mr',
     '/po',
+    '/grn',
+    '/inventory',
     '/finance',
     '/billing',
+    '/contractor-billing',
+    '/client-billing',
+    '/site-payments',
     '/sales',
+    '/hr',
     '/hr-provisioning',
+    '/contracts-epc',
     '/audit-logs',
   ],
-  VP_PROCUREMENT: ['/', '/po', '/projects', '/boq'],
+  VP_PROCUREMENT: ['/', '/po', '/mr', '/projects', '/boq'],
   PURCHASE_MANAGER: ['/', '/po', '/mr', '/projects', '/boq'],
   PURCHASE_OFFICER: ['/', '/po', '/mr', '/projects'],
-  SITE_ENGINEER: ['/', '/projects', '/boq', '/dpr', '/mr', '/grn'],
+  SITE_ENGINEER: ['/', '/projects', '/boq', '/dpr', '/mr', '/grn', '/site-payments', '/contractor-billing'],
   STORE_MANAGER: ['/', '/grn', '/inventory', '/mr'],
-  ACCOUNTANT: ['/', '/finance', '/billing', '/sales', '/grn'],
-  HR_MANAGER: ['/', '/hr', '/hr-provisioning', '/contracts-epc', '/hr-provisioning'],
+  ACCOUNTANT: ['/', '/finance', '/billing', '/contractor-billing', '/client-billing', '/sales', '/grn', '/site-payments'],
+  HR_MANAGER: ['/', '/hr', '/hr-provisioning', '/contracts-epc'],
   IT_ADMIN: ['/', '/hr-provisioning', '/audit-logs'],
   ADMIN: [
     '/',
@@ -56,9 +65,13 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/inventory',
     '/finance',
     '/billing',
+    '/contractor-billing',
+    '/client-billing',
+    '/site-payments',
     '/sales',
-    '/hr', '/hr-provisioning', '/contracts-epc',
+    '/hr',
     '/hr-provisioning',
+    '/contracts-epc',
     '/audit-logs',
   ],
 };
@@ -73,6 +86,9 @@ export function normalizeErpRole(raw?: string | null): ErpRole {
 
 export function canAccessRoute(role: ErpRole, pathname: string): boolean {
   if (pathname === '/' || pathname === '/unauthorized' || pathname === '/login') {
+    return true;
+  }
+  if (role === 'MD' || role === 'ADMIN') {
     return true;
   }
   const allowed = ROLE_ALLOWED_ROUTES[role] || [];
