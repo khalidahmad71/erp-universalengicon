@@ -13,7 +13,8 @@ export default function SidebarWrapper({ children }: { children: React.ReactNode
     setMobileMenuOpen(false);
   }, [pathname]);
 
-  const isLoginPage = pathname === "/login" || pathname.startsWith("/login/");
+  const isLoginPage =
+    pathname === "/login" || pathname.startsWith("/login/") || pathname.startsWith("/verify/");
   if (isLoginPage) {
     return <div className="min-h-screen w-full">{children}</div>;
   }

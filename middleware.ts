@@ -1,40 +1,54 @@
 ﻿import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { canAccessRoute, normalizeErpRole } from '@/lib/rbac';
+import { canAccessRoute } from '@/lib/rbac';
+import { SESSION_COOKIE_NAME, clearCookieHeaders, verifySession } from '@/lib/session';
 
+// Pages anyone can open without logging in
 const PUBLIC_PATHS = ['/login', '/unauthorized'];
+const PUBLIC_PREFIXES = ['/verify/'];
+// APIs anyone can call (they do their own checks)
+const PUBLIC_API_PREFIXES = ['/api/auth/', '/api/public/'];
 
-export function middleware(req: NextRequest) {
+function clearAndRedirect(req: NextRequest, to: string) {
+  const res = NextResponse.redirect(new URL(to, req.url));
+  clearCookieHeaders().forEach((c) => res.headers.append('Set-Cookie', c));
+  return res;
+}
+
+export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  // Static files aur API routes ko allow karein
-  if (
-    pathname.startsWith('/_next') ||
-    pathname.startsWith('/api') ||
-    pathname.includes('.')
-  ) {
+  if (pathname.startsWith('/_next') || (pathname.includes('.') && !pathname.startsWith('/api'))) {
     return NextResponse.next();
   }
 
-  const roleCookie = req.cookies.get('erp_role')?.value;
-
-  // 1. Agar user logged in nahi hai -> seedha /login par bhejein (No Direct Dashboard!)
-  if (!roleCookie) {
-    if (PUBLIC_PATHS.includes(pathname)) {
-      return NextResponse.next();
+  // ---------- API routes ----------
+  if (pathname.startsWith('/api')) {
+    if (PUBLIC_API_PREFIXES.some((p) => pathname.startsWith(p))) return NextResponse.next();
+    const session = await verifySession(req.cookies.get(SESSION_COOKIE_NAME)?.value);
+    if (!session) {
+      return NextResponse.json({ success: false, error: 'Login required. Please sign in again.' }, { status: 401 });
     }
-    const loginUrl = new URL('/login', req.url);
-    return NextResponse.redirect(loginUrl);
+    return NextResponse.next(); // each API checks its own allowed roles
   }
 
-  // 2. Agar logged-in user /login khole -> uske department home par bhejein
+  // ---------- Pages ----------
+  const isPublic =
+    PUBLIC_PATHS.includes(pathname) || PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
+
+  // Only the server-signed cookie counts. The plain `erp_role` cookie is for menus only.
+  const session = await verifySession(req.cookies.get(SESSION_COOKIE_NAME)?.value);
+
+  if (!session) {
+    if (isPublic) return NextResponse.next();
+    return clearAndRedirect(req, '/login');
+  }
+
   if (pathname === '/login') {
     return NextResponse.redirect(new URL('/', req.url));
   }
 
-  // 3. Department Role Check: Kya is role ko is page ki permission hai?
-  const userRole = normalizeErpRole(roleCookie);
-  if (!PUBLIC_PATHS.includes(pathname) && !canAccessRoute(userRole, pathname)) {
+  if (!isPublic && !canAccessRoute(session.role, pathname)) {
     return NextResponse.redirect(new URL('/unauthorized', req.url));
   }
 

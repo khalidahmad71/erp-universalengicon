@@ -1,7 +1,13 @@
-﻿import { NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { parseErpRole } from '@/lib/rbac';
+import { MD_EMAILS, requireRole } from '@/lib/session';
 
 export async function POST(req: Request) {
+  // Only HR / IT heads (and MD / Admin) may create or change logins
+  const auth = await requireRole(req, ['IT_ADMIN', 'IT_HEAD', 'HR_MANAGER']);
+  if (auth instanceof Response) return auth;
+
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -22,12 +28,25 @@ export async function POST(req: Request) {
     const fullName = String(
       body.fullName || body.full_name || cleanEmail.split('@')[0]
     ).trim();
-    const role = String(body.role || 'SITE_ENGINEER').trim().toUpperCase();
+    const role = parseErpRole(String(body.role || ''));
+    if (!role) {
+      return NextResponse.json(
+        { success: false, error: 'Valid ERP role select karein.' },
+        { status: 400 }
+      );
+    }
+    const callerIsTop = auth.role === 'MD' || auth.role === 'ADMIN';
+    if ((role === 'MD' || role === 'ADMIN') && !callerIsTop) {
+      return NextResponse.json(
+        { success: false, error: 'MD / ADMIN login sirf MD bana sakte hain.' },
+        { status: 403 }
+      );
+    }
     const branchCode = String(body.branchCode || body.branch_code || 'PAT-HQ').trim();
     const tempPassword = String(
       body.tempPassword ||
         body.password ||
-        `Uepl@${Math.floor(1000 + Math.random() * 9000)}`
+        `Uepl@${crypto.randomUUID().slice(0, 8)}`
     ).trim();
     const requestId = body.requestId ? String(body.requestId) : null;
 
@@ -38,9 +57,16 @@ export async function POST(req: Request) {
       );
     }
 
-    if (tempPassword.length < 6) {
+    if (MD_EMAILS.includes(cleanEmail) && !callerIsTop) {
       return NextResponse.json(
-        { success: false, error: 'Password kam se kam 6 characters ka hona chahiye.' },
+        { success: false, error: 'MD ka email sirf MD khud badal sakte hain.' },
+        { status: 403 }
+      );
+    }
+
+    if (tempPassword.length < 8) {
+      return NextResponse.json(
+        { success: false, error: 'Password kam se kam 8 characters ka hona chahiye.' },
         { status: 400 }
       );
     }

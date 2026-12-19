@@ -1,456 +1,604 @@
-'use client';
+"use client";
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
-import {
-  FileSpreadsheet,
-  Plus,
-  Printer,
-  Search,
-  Trophy,
-  Clock,
-  CheckCircle2,
-  X,
-  Building2,
-} from 'lucide-react';
+import React, { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/lib/supabase/client";
 
 type TenderStatus =
-  | 'IDENTIFIED'
-  | 'ESTIMATION_WIP'
-  | 'SUBMITTED'
-  | 'TECH_QUALIFIED'
-  | 'L1_DECLARED'
-  | 'AWARDED'
-  | 'LOST'
-  | 'CANCELLED';
+  | "IDENTIFIED"
+  | "STUDYING"
+  | "SUBMITTED"
+  | "TECHNICAL_OPEN"
+  | "FINANCIAL_OPEN"
+  | "WON"
+  | "LOST"
+  | "WITHDRAWN";
 
-type EmdMode = 'BG' | 'FDR' | 'DD' | 'ONLINE' | 'EXEMPT';
+type BidType = "ITEM_RATE" | "LUMP_SUM" | "EPC_TURNKEY" | "PERCENTAGE";
 
-interface EpcTender {
-  id: string;
-  division: string;
+interface Tender {
+  id: number;
   tender_no: string;
-  department_name: string;
-  work_title: string;
-  location: string;
-  estimated_cost: number;
-  quoted_amount: number | null;
-  quote_variance_pct: number | null;
+  title: string;
+  client_name: string;
+  division: string;
+  estimated_value: number;
   emd_amount: number;
-  emd_mode: EmdMode;
-  emd_ref_no: string | null;
-  tender_fee: number;
-  submission_deadline: string;
-  tech_bid_open_date: string | null;
-  fin_bid_open_date: string | null;
+  submission_deadline: string | null;
   status: TenderStatus;
+  bid_type: BidType;
+  location: string | null;
   remarks: string | null;
+  linked_project_id: number | null;
+  created_at: string;
 }
 
-const STATUS_META: Record<TenderStatus, { label: string; badge: string }> = {
-  IDENTIFIED: { label: 'Identified / NIT', badge: 'bg-slate-200 text-slate-800' },
-  ESTIMATION_WIP: { label: 'BOQ & Rate Analysis', badge: 'bg-amber-100 text-amber-900' },
-  SUBMITTED: { label: 'Bid Submitted', badge: 'bg-blue-100 text-blue-900' },
-  TECH_QUALIFIED: { label: 'Tech Qualified', badge: 'bg-indigo-100 text-indigo-900' },
-  L1_DECLARED: { label: 'L1 Declared', badge: 'bg-emerald-100 text-emerald-900' },
-  AWARDED: { label: 'LOA / Awarded', badge: 'bg-emerald-700 text-white' },
-  LOST: { label: 'Lost / Not L1', badge: 'bg-red-100 text-red-800' },
-  CANCELLED: { label: 'Cancelled', badge: 'bg-slate-300 text-slate-700' },
-};
+interface ProjectOption {
+  id: number;
+  name?: string;
+  project_name?: string;
+}
+
+const STATUS_OPTIONS: { value: TenderStatus; label: string; badge: string }[] = [
+  { value: "IDENTIFIED", label: "Identified", badge: "bg-slate-100 text-slate-800 border-slate-300" },
+  { value: "STUDYING", label: "Studying", badge: "bg-blue-100 text-blue-800 border-blue-300" },
+  { value: "SUBMITTED", label: "Submitted", badge: "bg-indigo-100 text-indigo-800 border-indigo-300" },
+  { value: "TECHNICAL_OPEN", label: "Tech Open", badge: "bg-amber-100 text-amber-800 border-amber-300" },
+  { value: "FINANCIAL_OPEN", label: "Fin Open", badge: "bg-purple-100 text-purple-800 border-purple-300" },
+  { value: "WON", label: "Won", badge: "bg-emerald-100 text-emerald-800 border-emerald-300" },
+  { value: "LOST", label: "Lost", badge: "bg-rose-100 text-rose-800 border-rose-300" },
+  { value: "WITHDRAWN", label: "Withdrawn", badge: "bg-gray-200 text-gray-700 border-gray-300" },
+];
+
+const BID_TYPES: { value: BidType; label: string }[] = [
+  { value: "ITEM_RATE", label: "Item Rate" },
+  { value: "LUMP_SUM", label: "Lump Sum" },
+  { value: "EPC_TURNKEY", label: "EPC Turnkey" },
+  { value: "PERCENTAGE", label: "Percentage" },
+];
+
+const formatINR = (val: number) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(val || 0);
 
 export default function TendersPage() {
-  const supabase = createClient();
-
-  const [tenders, setTenders] = useState<EpcTender[]>([]);
+  const [tenders, setTenders] = useState<Tender[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [showForm, setShowForm] = useState(false);
 
   const [form, setForm] = useState({
-    tender_no: '',
-    department_name: '',
-    work_title: '',
-    location: '',
-    estimated_cost: '',
-    quoted_amount: '',
-    emd_amount: '',
-    emd_mode: 'BG' as EmdMode,
-    emd_ref_no: '',
-    tender_fee: '',
-    submission_deadline: '',
-    tech_bid_open_date: '',
-    fin_bid_open_date: '',
-    status: 'IDENTIFIED' as TenderStatus,
-    remarks: '',
+    tender_no: "",
+    title: "",
+    client_name: "",
+    division: "EPC_INFRA",
+    estimated_value: "",
+    emd_amount: "",
+    submission_deadline: "",
+    status: "IDENTIFIED" as TenderStatus,
+    bid_type: "ITEM_RATE" as BidType,
+    location: "",
+    linked_project_id: "",
+    remarks: "",
   });
 
-  const loadTenders = async () => {
+  const loadData = async () => {
     setLoading(true);
-    setErrorMsg(null);
+    setError(null);
     try {
-      const { data, error } = await supabase
-        .from('epc_tenders')
-        .select('*')
-        .order('submission_deadline', { ascending: true });
+      const [tendersRes, projectsRes] = await Promise.all([
+        supabase
+          .from("tenders")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase.from("projects").select("id, name"),
+      ]);
 
-      if (error) throw error;
-      setTenders((data as EpcTender[]) || []);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to load EPC tenders');
+      if (tendersRes.error) throw tendersRes.error;
+      setTenders((tendersRes.data as Tender[]) || []);
+
+      if (!projectsRes.error && projectsRes.data) {
+        setProjects(projectsRes.data as ProjectOption[]);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to load tenders.";
+      setError(msg);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadTenders();
+    loadData();
   }, []);
-
-  const kpis = useMemo(() => {
-    const activeBids = tenders.filter((t) =>
-      ['IDENTIFIED', 'ESTIMATION_WIP', 'SUBMITTED', 'TECH_QUALIFIED'].includes(t.status)
-    );
-    const activePipelineValue = activeBids.reduce(
-      (sum, t) => sum + Number(t.quoted_amount || t.estimated_cost || 0),
-      0
-    );
-
-    const wonList = tenders.filter((t) => t.status === 'L1_DECLARED' || t.status === 'AWARDED');
-    const wonValue = wonList.reduce(
-      (sum, t) => sum + Number(t.quoted_amount || t.estimated_cost || 0),
-      0
-    );
-
-    const decidedCount = wonList.length + tenders.filter((t) => t.status === 'LOST').length;
-    const winRate = decidedCount > 0 ? Math.round((wonList.length / decidedCount) * 100) : 0;
-
-    return {
-      activeCount: activeBids.length,
-      activePipelineValue,
-      wonCount: wonList.length,
-      wonValue,
-      winRate,
-    };
-  }, [tenders]);
-
-  const filteredTenders = useMemo(() => {
-    return tenders.filter((t) => {
-      const q = searchTerm.toLowerCase();
-      const matchesSearch =
-        t.tender_no.toLowerCase().includes(q) ||
-        t.department_name.toLowerCase().includes(q) ||
-        t.work_title.toLowerCase().includes(q) ||
-        t.location.toLowerCase().includes(q);
-
-      if (!matchesSearch) return false;
-      if (statusFilter === 'ALL') return true;
-      if (statusFilter === 'WON') {
-        return t.status === 'L1_DECLARED' || t.status === 'AWARDED';
-      }
-      return t.status === statusFilter;
-    });
-  }, [tenders, searchTerm, statusFilter]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setErrorMsg(null);
+    setError(null);
+    setSuccess(null);
 
     try {
       const payload = {
-        division: 'EPC_INFRA',
-        tender_no: form.tender_no.trim().toUpperCase(),
-        department_name: form.department_name.trim(),
-        work_title: form.work_title.trim(),
-        location: form.location.trim(),
-        estimated_cost: Number(form.estimated_cost),
-        quoted_amount: form.quoted_amount ? Number(form.quoted_amount) : null,
-        emd_amount: Number(form.emd_amount || 0),
-        emd_mode: form.emd_mode,
-        emd_ref_no: form.emd_ref_no.trim() || null,
-        tender_fee: Number(form.tender_fee || 0),
-        submission_deadline: form.submission_deadline,
-        tech_bid_open_date: form.tech_bid_open_date || null,
-        fin_bid_open_date: form.fin_bid_open_date || null,
+        tender_no: form.tender_no.trim(),
+        title: form.title.trim(),
+        client_name: form.client_name.trim(),
+        division: form.division,
+        estimated_value: Number(form.estimated_value) || 0,
+        emd_amount: Number(form.emd_amount) || 0,
+        submission_deadline: form.submission_deadline || null,
         status: form.status,
+        bid_type: form.bid_type,
+        location: form.location.trim() || null,
+        linked_project_id: form.linked_project_id
+          ? Number(form.linked_project_id)
+          : null,
         remarks: form.remarks.trim() || null,
       };
 
-      const { error } = await supabase.from('epc_tenders').insert(payload);
-      if (error) throw error;
+      const { error: insertError } = await supabase
+        .from("tenders")
+        .insert([payload]);
 
-      setModalOpen(false);
+      if (insertError) throw insertError;
+
+      setSuccess(`Tender "${payload.tender_no}" saved successfully.`);
       setForm({
-        tender_no: '',
-        department_name: '',
-        work_title: '',
-        location: '',
-        estimated_cost: '',
-        quoted_amount: '',
-        emd_amount: '',
-        emd_mode: 'BG',
-        emd_ref_no: '',
-        tender_fee: '',
-        submission_deadline: '',
-        tech_bid_open_date: '',
-        fin_bid_open_date: '',
-        status: 'IDENTIFIED',
-        remarks: '',
+        tender_no: "",
+        title: "",
+        client_name: "",
+        division: "EPC_INFRA",
+        estimated_value: "",
+        emd_amount: "",
+        submission_deadline: "",
+        status: "IDENTIFIED",
+        bid_type: "ITEM_RATE",
+        location: "",
+        linked_project_id: "",
+        remarks: "",
       });
-      await loadTenders();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Error saving Tender record');
+      setShowForm(false);
+      await loadData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Error saving tender.";
+      setError(msg);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleStatusChange = async (id: string, nextStatus: TenderStatus) => {
-    const { error } = await supabase
-      .from('epc_tenders')
-      .update({ status: nextStatus })
-      .eq('id', id);
-    if (!error) {
-      loadTenders();
+  const handleStatusChange = async (id: number, newStatus: TenderStatus) => {
+    setError(null);
+    try {
+      const { error: updateError } = await supabase
+        .from("tenders")
+        .update({ status: newStatus, updated_at: new Date().toISOString() })
+        .eq("id", id);
+
+      if (updateError) throw updateError;
+      setTenders((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, status: newStatus } : t))
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to update status.";
+      setError(msg);
     }
   };
 
-  const formatINR = (val: number) =>
-    new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(val || 0);
+  const filteredTenders = useMemo(() => {
+    return tenders.filter((t) => {
+      const matchesStatus =
+        statusFilter === "ALL" || t.status === statusFilter;
+      const q = search.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        t.tender_no.toLowerCase().includes(q) ||
+        t.title.toLowerCase().includes(q) ||
+        t.client_name.toLowerCase().includes(q) ||
+        (t.location || "").toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
+    });
+  }, [tenders, search, statusFilter]);
 
-  const previewVariance = useMemo(() => {
-    const est = Number(form.estimated_cost);
-    const quo = Number(form.quoted_amount);
-    if (!est || !quo) return null;
-    return (((quo - est) / est) * 100).toFixed(2);
-  }, [form.estimated_cost, form.quoted_amount]);
+  const stats = useMemo(() => {
+    const active = tenders.filter((t) =>
+      ["IDENTIFIED", "STUDYING", "SUBMITTED", "TECHNICAL_OPEN", "FINANCIAL_OPEN"].includes(
+        t.status
+      )
+    );
+    const won = tenders.filter((t) => t.status === "WON");
+    const totalPipeline = active.reduce(
+      (sum, t) => sum + Number(t.estimated_value || 0),
+      0
+    );
+    const totalEmd = active.reduce(
+      (sum, t) => sum + Number(t.emd_amount || 0),
+      0
+    );
+    return {
+      total: tenders.length,
+      activeCount: active.length,
+      wonCount: won.length,
+      totalPipeline,
+      totalEmd,
+    };
+  }, [tenders]);
+
+  const getStatusBadge = (status: TenderStatus) =>
+    STATUS_OPTIONS.find((s) => s.value === status)?.badge ||
+    "bg-slate-100 text-slate-800 border-slate-300";
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6 text-slate-900">
-      {/* Header */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-900 pb-4">
+    <div className="min-h-screen bg-slate-50 p-4 md:p-6">
+      {/* High-Contrast Header */}
+      <div className="mb-6 rounded-xl bg-slate-900 px-6 py-5 text-white shadow-md flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-700">
-            <FileSpreadsheet className="h-4 w-4" />
-            UNIVERSAL ENGICON PVT LTD • EPC INFRA TENDER & BID CELL
-          </div>
-          <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950">
-            Tender & Bid Management Pipeline
+          <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+            Universal Engicon Pvt. Ltd. • EPC & Infra Division
+          </p>
+          <h1 className="text-2xl font-bold tracking-tight">
+            Tender & Bid Pipeline
           </h1>
         </div>
-
-        <div className="flex items-center gap-2 print:hidden">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-2 rounded-lg border-2 border-slate-900 bg-white px-4 py-2 text-sm font-bold text-slate-900 transition hover:bg-slate-100"
-          >
-            <Printer className="h-4 w-4" />
-            Print Bid Register
-          </button>
-          <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-extrabold text-white shadow-sm transition hover:bg-slate-800"
-          >
-            <Plus className="h-4 w-4" />
-            Add New Tender / NIT
-          </button>
-        </div>
+        <button
+          onClick={() => setShowForm((s) => !s)}
+          className="rounded-lg bg-amber-500 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-md transition hover:-translate-y-0.5 hover:bg-amber-400 active:translate-y-0"
+        >
+          {showForm ? "Close Form" : "+ New Tender"}
+        </button>
       </div>
 
-      {errorMsg && (
-        <div className="mb-4 rounded-lg border-2 border-red-600 bg-red-50 p-3 text-sm font-bold text-red-800">
-          {errorMsg}
+      {/* Alerts */}
+      {error && (
+        <div className="mb-4 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
+          {error}
+        </div>
+      )}
+      {success && (
+        <div className="mb-4 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+          {success}
         </div>
       )}
 
-      {/* KPI Cards */}
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border-2 border-slate-900 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-extrabold uppercase text-slate-500">
-            <span>Active Pipeline Bids</span>
-            <Clock className="h-4 w-4 text-slate-700" />
-          </div>
-          <div className="mt-1 text-2xl font-black text-slate-950">{kpis.activeCount}</div>
-          <div className="mt-0.5 text-xs font-bold text-slate-600">
-            Value: {formatINR(kpis.activePipelineValue)}
-          </div>
+      {/* KPI Summary Cards */}
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-xs font-semibold uppercase text-slate-500">
+            Active Tenders
+          </p>
+          <p className="mt-1 text-2xl font-bold text-slate-900">
+            {stats.activeCount}
+          </p>
+          <p className="text-xs text-slate-500">Total: {stats.total}</p>
         </div>
-
-        <div className="rounded-xl border-2 border-emerald-700 bg-emerald-50 p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-extrabold uppercase text-emerald-800">
-            <span>L1 / Awarded Projects</span>
-            <Trophy className="h-4 w-4 text-emerald-700" />
-          </div>
-          <div className="mt-1 text-2xl font-black text-emerald-950">{kpis.wonCount}</div>
-          <div className="mt-0.5 text-xs font-bold text-emerald-800">
-            Order Book: {formatINR(kpis.wonValue)}
-          </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-xs font-semibold uppercase text-slate-500">
+            Pipeline Value
+          </p>
+          <p className="mt-1 text-2xl font-bold text-indigo-700">
+            {formatINR(stats.totalPipeline)}
+          </p>
+          <p className="text-xs text-slate-500">Active bids</p>
         </div>
-
-        <div className="rounded-xl border-2 border-slate-900 bg-white p-4 shadow-sm">
-          <div className="text-xs font-extrabold uppercase text-slate-500">Bid Strike / Win Rate</div>
-          <div className="mt-1 text-2xl font-black text-blue-900">{kpis.winRate}%</div>
-          <div className="mt-0.5 text-xs font-bold text-slate-500">On Decided Tenders</div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-xs font-semibold uppercase text-slate-500">
+            Active EMD Blocked
+          </p>
+          <p className="mt-1 text-2xl font-bold text-amber-700">
+            {formatINR(stats.totalEmd)}
+          </p>
+          <p className="text-xs text-slate-500">Earnest Money</p>
         </div>
-
-        <div className="rounded-xl border-2 border-slate-900 bg-white p-4 shadow-sm">
-          <div className="text-xs font-extrabold uppercase text-slate-500">Total Tenders Tracked</div>
-          <div className="mt-1 text-2xl font-black text-slate-950">{tenders.length}</div>
-          <div className="mt-0.5 text-xs font-bold text-slate-500">EPC Infrastructure</div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-xs font-semibold uppercase text-slate-500">
+            Tenders Won
+          </p>
+          <p className="mt-1 text-2xl font-bold text-emerald-700">
+            {stats.wonCount}
+          </p>
+          <p className="text-xs text-slate-500">Converted</p>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-slate-300 bg-white p-3 print:hidden">
-        <div className="relative min-w-[260px] flex-1">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search NIT No, Department (RCD, BUIDCo, NHAI), Work, Location..."
-            className="w-full rounded-lg border-2 border-slate-300 py-1.5 pl-9 pr-3 text-sm font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
-          />
-        </div>
+      {/* New Tender Boxed Form */}
+      {showForm && (
+        <form
+          onSubmit={handleSubmit}
+          className="mb-6 rounded-xl border border-slate-300 bg-white p-5 shadow-md"
+        >
+          <h2 className="mb-4 text-lg font-bold text-slate-900">
+            Add New Tender / Bid
+          </h2>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Tender No *
+              </label>
+              <input
+                required
+                value={form.tender_no}
+                onChange={(e) => setForm({ ...form, tender_no: e.target.value })}
+                placeholder="e.g. UEPL/EPC/2026/001"
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              />
+            </div>
 
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: 'ALL', label: 'All Tenders' },
-            { id: 'ESTIMATION_WIP', label: 'Estimation WIP' },
-            { id: 'SUBMITTED', label: 'Submitted' },
-            { id: 'WON', label: 'L1 / Awarded' },
-            { id: 'LOST', label: 'Lost' },
-          ].map((tab) => (
+            <div className="md:col-span-2">
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Work / Tender Title *
+              </label>
+              <input
+                required
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                placeholder="e.g. 2-Lane Road Construction & Culvert Works"
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Client / Department *
+              </label>
+              <input
+                required
+                value={form.client_name}
+                onChange={(e) =>
+                  setForm({ ...form, client_name: e.target.value })
+                }
+                placeholder="e.g. RCD Bihar / NHAI"
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Estimated Value (₹) *
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                required
+                value={form.estimated_value}
+                onChange={(e) =>
+                  setForm({ ...form, estimated_value: e.target.value })
+                }
+                placeholder="0"
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                EMD Amount (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.emd_amount}
+                onChange={(e) =>
+                  setForm({ ...form, emd_amount: e.target.value })
+                }
+                placeholder="0"
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Submission Deadline
+              </label>
+              <input
+                type="date"
+                value={form.submission_deadline}
+                onChange={(e) =>
+                  setForm({ ...form, submission_deadline: e.target.value })
+                }
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Bid Type
+              </label>
+              <select
+                value={form.bid_type}
+                onChange={(e) =>
+                  setForm({ ...form, bid_type: e.target.value as BidType })
+                }
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              >
+                {BID_TYPES.map((b) => (
+                  <option key={b.value} value={b.value}>
+                    {b.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Status
+              </label>
+              <select
+                value={form.status}
+                onChange={(e) =>
+                  setForm({ ...form, status: e.target.value as TenderStatus })
+                }
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              >
+                {STATUS_OPTIONS.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Location / District
+              </label>
+              <input
+                value={form.location}
+                onChange={(e) => setForm({ ...form, location: e.target.value })}
+                placeholder="e.g. Patna, Bihar"
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Link Project (Optional)
+              </label>
+              <select
+                value={form.linked_project_id}
+                onChange={(e) =>
+                  setForm({ ...form, linked_project_id: e.target.value })
+                }
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              >
+                <option value="">-- Not Linked --</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name || p.project_name || `Project #${p.id}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-3">
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Remarks
+              </label>
+              <textarea
+                rows={2}
+                value={form.remarks}
+                onChange={(e) => setForm({ ...form, remarks: e.target.value })}
+                placeholder="Key tender conditions, JV partner, pre-bid notes..."
+                className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="mt-5 flex justify-end gap-3">
             <button
-              key={tab.id}
               type="button"
-              onClick={() => setStatusFilter(tab.id)}
-              className={`rounded-lg border-2 px-3 py-1.5 text-xs font-extrabold transition ${
-                statusFilter === tab.id
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:border-slate-900'
-              }`}
+              onClick={() => setShowForm(false)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
             >
-              {tab.label}
+              Cancel
             </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-slate-900 px-6 py-2 text-sm font-bold text-white shadow-md transition hover:-translate-y-0.5 hover:bg-slate-800 disabled:opacity-60"
+            >
+              {saving ? "Saving..." : "Save Tender"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Search & Filter */}
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search tender no, title, client, location..."
+          className="flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-900 focus:outline-none"
+        />
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 shadow-sm focus:border-slate-900 focus:outline-none"
+        >
+          <option value="ALL">All Statuses</option>
+          {STATUS_OPTIONS.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
           ))}
-        </div>
+        </select>
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto rounded-xl border-2 border-slate-900 bg-white shadow-sm">
-        <table className="w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b-2 border-slate-900 bg-slate-900 text-xs font-extrabold uppercase tracking-wider text-white">
-              <th className="p-3">NIT / Tender No.</th>
-              <th className="p-3">Department & Work Description</th>
-              <th className="p-3 text-right">Est. Cost vs Quoted</th>
-              <th className="p-3">EMD Details</th>
-              <th className="p-3">Key Dates</th>
-              <th className="p-3">Stage / Status</th>
-              <th className="p-3 text-right print:hidden">Update Stage</th>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        <table className="min-w-full divide-y divide-slate-200 text-sm">
+          <thead className="bg-slate-900 text-left text-xs font-semibold uppercase tracking-wider text-white">
+            <tr>
+              <th className="px-4 py-3">Tender No</th>
+              <th className="px-4 py-3">Work & Client</th>
+              <th className="px-4 py-3">Est. Value</th>
+              <th className="px-4 py-3">EMD</th>
+              <th className="px-4 py-3">Deadline</th>
+              <th className="px-4 py-3">Status</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200 font-medium">
+          <tbody className="divide-y divide-slate-200 bg-white">
             {loading ? (
               <tr>
-                <td colSpan={7} className="p-8 text-center font-bold text-slate-500">
-                  Loading EPC Tenders...
+                <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                  Loading tenders...
                 </td>
               </tr>
             ) : filteredTenders.length === 0 ? (
               <tr>
-                <td colSpan={7} className="p-8 text-center font-bold text-slate-500">
-                  No tenders found. Click &ldquo;Add New Tender / NIT&rdquo; to log a bid.
+                <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                  No tenders found. Click &quot;+ New Tender&quot; to add one.
                 </td>
               </tr>
             ) : (
               filteredTenders.map((t) => (
                 <tr key={t.id} className="hover:bg-slate-50">
-                  <td className="p-3 align-top">
-                    <div className="font-mono font-black text-slate-950">{t.tender_no}</div>
-                    <div className="mt-0.5 text-xs font-bold text-slate-500">{t.location}</div>
-                  </td>
-
-                  <td className="max-w-xs p-3 align-top">
-                    <div className="flex items-center gap-1 text-xs font-extrabold uppercase text-blue-900">
-                      <Building2 className="h-3.5 w-3.5" />
-                      {t.department_name}
+                  <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-900">
+                    {t.tender_no}
+                    <div className="text-xs font-normal text-slate-500">
+                      {t.bid_type.replace("_", " ")}
                     </div>
-                    <div className="mt-1 font-bold text-slate-900">{t.work_title}</div>
                   </td>
-
-                  <td className="p-3 text-right align-top">
-                    <div className="text-xs font-semibold text-slate-500">
-                      Est: {formatINR(t.estimated_cost)}
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-900">
+                      {t.title}
                     </div>
-                    <div className="font-black text-slate-950">
-                      {t.quoted_amount ? `Bid: ${formatINR(t.quoted_amount)}` : 'Quote Pending'}
-                    </div>
-                    {t.quote_variance_pct !== null && (
-                      <span
-                        className={`mt-1 inline-block rounded px-1.5 py-0.5 text-xs font-extrabold ${
-                          Number(t.quote_variance_pct) <= 0
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-900'
-                        }`}
-                      >
-                        {Number(t.quote_variance_pct) > 0
-                          ? `+${t.quote_variance_pct}% Above`
-                          : `${t.quote_variance_pct}% Below`}
-                      </span>
-                    )}
-                  </td>
-
-                  <td className="p-3 align-top">
-                    <div className="font-bold text-slate-900">{formatINR(t.emd_amount)}</div>
                     <div className="text-xs text-slate-600">
-                      Mode: <span className="font-extrabold">{t.emd_mode}</span>
-                      {t.emd_ref_no ? ` (${t.emd_ref_no})` : ''}
+                      {t.client_name}
+                      {t.location ? ` • ${t.location}` : ""}
                     </div>
                   </td>
-
-                  <td className="p-3 align-top text-xs">
-                    <div className="font-extrabold text-slate-900">
-                      Due: {t.submission_deadline}
-                    </div>
-                    {t.tech_bid_open_date && (
-                      <div className="text-slate-600">Tech Open: {t.tech_bid_open_date}</div>
-                    )}
-                    {t.fin_bid_open_date && (
-                      <div className="text-slate-600">Fin Open: {t.fin_bid_open_date}</div>
-                    )}
+                  <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-900">
+                    {formatINR(Number(t.estimated_value))}
                   </td>
-
-                  <td className="p-3 align-top">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
-                        STATUS_META[t.status].badge
-                      }`}
-                    >
-                      {t.status === 'AWARDED' && <CheckCircle2 className="h-3 w-3" />}
-                      {STATUS_META[t.status].label}
-                    </span>
+                  <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                    {formatINR(Number(t.emd_amount))}
                   </td>
-
-                  <td className="p-3 text-right align-top print:hidden">
+                  <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                    {t.submission_deadline || "—"}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3">
                     <select
                       value={t.status}
-                      onChange={(e) => handleStatusChange(t.id, e.target.value as TenderStatus)}
-                      className="rounded-lg border-2 border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
+                      onChange={(e) =>
+                        handleStatusChange(t.id, e.target.value as TenderStatus)
+                      }
+                      className={`rounded-md border px-2 py-1 text-xs font-semibold ${getStatusBadge(
+                        t.status
+                      )}`}
                     >
-                      {Object.entries(STATUS_META).map(([key, meta]) => (
-                        <option key={key} value={key}>
-                          {meta.label}
+                      {STATUS_OPTIONS.map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
                         </option>
                       ))}
                     </select>
@@ -461,223 +609,6 @@ export default function TendersPage() {
           </tbody>
         </table>
       </div>
-
-      {/* A4 Print Approval Footer */}
-      <div className="mt-10 hidden grid-cols-3 gap-8 border-t-2 border-slate-900 pt-8 text-center text-xs font-extrabold uppercase print:grid">
-        <div>Prepared By (Estimation & Tender Engineer)</div>
-        <div>Reviewed By (VP / Head - EPC Infra)</div>
-        <div>Approved By (Managing Director)</div>
-      </div>
-
-      {/* Add Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border-2 border-slate-900 bg-white p-6 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between border-b-2 border-slate-200 pb-3">
-              <h2 className="text-lg font-black text-slate-950">Add EPC Tender / NIT Record</h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    NIT / Tender Ref No. *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={form.tender_no}
-                    onChange={(e) => setForm({ ...form, tender_no: e.target.value })}
-                    placeholder="e.g. RCD/PATNA/NIT-14/2026-27"
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 font-mono text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Client / Department *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={form.department_name}
-                    onChange={(e) => setForm({ ...form, department_name: e.target.value })}
-                    placeholder="e.g. Road Construction Dept (RCD) / NHAI"
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Name of Work *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={form.work_title}
-                    onChange={(e) => setForm({ ...form, work_title: e.target.value })}
-                    placeholder="e.g. Widening & Strengthening of SH-78 including RCC Culverts"
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Site Location / District *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={form.location}
-                    onChange={(e) => setForm({ ...form, location: e.target.value })}
-                    placeholder="e.g. Patna / Gaya / Lucknow"
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Current Bid Stage *
-                  </label>
-                  <select
-                    value={form.status}
-                    onChange={(e) => setForm({ ...form, status: e.target.value as TenderStatus })}
-                    className="w-full rounded-lg border-2 border-slate-400 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  >
-                    {Object.entries(STATUS_META).map(([k, meta]) => (
-                      <option key={k} value={k}>
-                        {meta.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Tender Estimated Cost (₹) *
-                  </label>
-                  <input
-                    required
-                    type="number"
-                    step="0.01"
-                    min="1"
-                    value={form.estimated_cost}
-                    onChange={(e) => setForm({ ...form, estimated_cost: e.target.value })}
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Our Quoted Bid Amount (₹){' '}
-                    {previewVariance !== null && (
-                      <span className="ml-1 text-blue-700">
-                        ({Number(previewVariance) > 0 ? `+${previewVariance}%` : `${previewVariance}%`})
-                      </span>
-                    )}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={form.quoted_amount}
-                    onChange={(e) => setForm({ ...form, quoted_amount: e.target.value })}
-                    placeholder="Leave blank if under estimation"
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    EMD Amount (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={form.emd_amount}
-                    onChange={(e) => setForm({ ...form, emd_amount: e.target.value })}
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    EMD Mode & BG/FDR Ref No.
-                  </label>
-                  <div className="flex gap-2">
-                    <select
-                      value={form.emd_mode}
-                      onChange={(e) => setForm({ ...form, emd_mode: e.target.value as EmdMode })}
-                      className="w-28 rounded-lg border-2 border-slate-400 bg-white px-2 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                    >
-                      <option value="BG">BG</option>
-                      <option value="FDR">FDR</option>
-                      <option value="DD">DD</option>
-                      <option value="ONLINE">Online</option>
-                      <option value="EXEMPT">Exempt</option>
-                    </select>
-                    <input
-                      type="text"
-                      value={form.emd_ref_no}
-                      onChange={(e) => setForm({ ...form, emd_ref_no: e.target.value })}
-                      placeholder="BG / FDR No."
-                      className="flex-1 rounded-lg border-2 border-slate-400 px-3 py-2 font-mono text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Bid Submission Deadline *
-                  </label>
-                  <input
-                    required
-                    type="date"
-                    value={form.submission_deadline}
-                    onChange={(e) => setForm({ ...form, submission_deadline: e.target.value })}
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Technical Bid Opening Date
-                  </label>
-                  <input
-                    type="date"
-                    value={form.tech_bid_open_date}
-                    onChange={(e) => setForm({ ...form, tech_bid_open_date: e.target.value })}
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 border-t-2 border-slate-200 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="rounded-lg border-2 border-slate-400 px-4 py-2 text-sm font-extrabold text-slate-700 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-extrabold text-white hover:bg-slate-800 disabled:opacity-50"
-                >
-                  {saving ? 'Saving...' : 'Save Tender Record'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

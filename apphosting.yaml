@@ -1,0 +1,32 @@
+# Firebase App Hosting settings for UEPL ERP (Next.js)
+# https://firebase.google.com/docs/app-hosting/configure
+
+runConfig:
+  minInstances: 0
+  maxInstances: 4
+  concurrency: 80
+  cpu: 1
+  memoryMiB: 512
+
+env:
+  # Public values (already visible in the browser code)
+  - variable: NEXT_PUBLIC_SUPABASE_URL
+    value: https://jvorxidiigvdznnpgxrj.supabase.co
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_SUPABASE_ANON_KEY
+    value: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp2b3J4aWRpaWd2ZHpubnBneHJqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1ODU1MDEsImV4cCI6MjExMDE2MTUwMX0._-FVN6k0-S-xaLsCOGTklHIIa3MRLU901Adn-kBcUsE
+    availability:
+      - BUILD
+      - RUNTIME
+
+  # Private values — stored in Google Cloud Secret Manager, never in this file
+  - variable: SUPABASE_SERVICE_ROLE_KEY
+    secret: supabase-service-role-key
+    availability:
+      - RUNTIME
+  - variable: ERP_SESSION_SECRET
+    secret: erp-session-secret
+    availability:
+      - RUNTIME

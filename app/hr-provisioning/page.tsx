@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useEffect, useState, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -81,13 +81,15 @@ const ERP_ROLES = [
   { value: 'SITE_SUPERVISOR', label: 'Site Supervisor (Daily Labour Muster, Work Execution & DPR)' },
   { value: 'FOREMAN', label: 'General Foreman (Gang Supervision & Daily Measurement Entry)' },
   { value: 'STORE_MANAGER', label: 'Central Store Manager (GRN, Inventory & Site Material Issue)' },
-  { value: 'PURCHASE_OFFICER', label: 'Purchase Officer (Create PO & Approve = ?20,000)' },
-  { value: 'PURCHASE_MANAGER', label: 'Purchase Manager (Create PO & Approve ?20k – ?5L)' },
-  { value: 'VP_PROCUREMENT', label: 'VP Procurement (Approval Only > ?5,00,000)' },
+  { value: 'PURCHASE_OFFICER', label: 'Purchase Officer (Create PO & Approve ≤ ₹20,000)' },
+  { value: 'PURCHASE_MANAGER', label: 'Purchase Manager (Create PO & Approve ₹20k – ₹5L)' },
+  { value: 'VP_PROCUREMENT', label: 'VP Procurement (Approval Only > ₹5,00,000)' },
   { value: 'ACCOUNTANT', label: 'Finance & GST Accountant (RA Bills, RERA 70/30, GST & TDS)' },
   { value: 'SALES_MANAGER', label: 'Real Estate Sales & CRM Manager (Unit Matrix, Bookings & Receipts)' },
   { value: 'LAND_LIAISON_OFFICER', label: 'Land & RERA Liaison Officer (Land Bank, Approvals & Compliance)' },
   { value: 'HR_MANAGER', label: 'HR Manager (Recruitment, Payroll & Login Initiation)' },
+  { value: 'FINANCE_HEAD', label: 'Finance Head (All Finance, Billing, BG & Audit)' },
+  { value: 'RE_SITE_ENGINEER', label: 'Real Estate Site Engineer (DPR, MR, GRN for RE projects)' },
   { value: 'IT_ADMIN', label: 'IT Department Admin (User Login & Password Activation)' },
 ];
 
@@ -336,8 +338,8 @@ function HRITProvisioningDeskPageContent() {
       setErrorMsg('Password reset karne ka adhikar sirf IT Admin ko hai.');
       return;
     }
-    if ((!resetUserId && !resetEmail.trim()) || newPassword.trim().length < 6) {
-      setErrorMsg('Valid email aur kam se kam 6 characters ka password enter karein.');
+    if ((!resetUserId && !resetEmail.trim()) || newPassword.trim().length < 8) {
+      setErrorMsg('Valid email aur kam se kam 8 characters ka password enter karein.');
       return;
     }
 

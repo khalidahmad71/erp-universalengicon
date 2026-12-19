@@ -1,14 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
 import OfficialPrintDocument from '@/components/OfficialPrintDocument';
 import { CheckCircle2, ShieldAlert, Loader2 } from 'lucide-react';
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
-);
 
 interface VerifyPageProps {
   params: {
@@ -29,14 +24,10 @@ export default function VerifyDocumentPage({ params }: VerifyPageProps) {
       }
 
       try {
-        const { data } = await supabase
-          .from('customer_receipts')
-          .select('*')
-          .or(`receipt_no.eq.${hash},id.eq.${hash}`)
-          .maybeSingle();
-
-        if (data) {
-          setRecord(data);
+        const res = await fetch(`/api/public/verify?ref=${encodeURIComponent(hash)}`);
+        const data = await res.json().catch(() => ({}));
+        if (data?.found && data.record) {
+          setRecord(data.record);
         }
       } catch (err) {
         console.error('Verification lookup error:', err);

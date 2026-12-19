@@ -1,13 +1,17 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { MD_EMAILS, requireRole } from "@/lib/session";
 
 export async function POST(req: Request) {
+  const auth = await requireRole(req, ["IT_ADMIN", "IT_HEAD"]);
+  if (auth instanceof Response) return auth;
+
   try {
     const { userId, email, newPassword } = await req.json();
 
-    if ((!userId && !email) || !newPassword || newPassword.length < 6) {
+    if ((!userId && !email) || !newPassword || newPassword.length < 8) {
       return NextResponse.json(
-        { error: "Valid email/userId aur kam se kam 6 characters ka password zaroori hai." },
+        { error: "Valid email/userId aur kam se kam 8 characters ka password zaroori hai." },
         { status: 400 }
       );
     }
@@ -39,6 +43,25 @@ export async function POST(req: Request) {
         );
       }
       targetUserId = found.id;
+    }
+
+    // Nobody except MD / ADMIN may reset the password of an MD / ADMIN account
+    const callerIsTop = auth.role === "MD" || auth.role === "ADMIN";
+    if (!callerIsTop) {
+      const { data: target } = await supabaseAdmin.auth.admin.getUserById(targetUserId);
+      const targetEmail = (target?.user?.email || "").toLowerCase();
+      const { data: targetProfile } = await supabaseAdmin
+        .from("profiles")
+        .select("role")
+        .eq("id", targetUserId)
+        .maybeSingle();
+      const targetRole = String(targetProfile?.role || "").toUpperCase();
+      if (MD_EMAILS.includes(targetEmail) || targetRole === "MD" || targetRole === "ADMIN") {
+        return NextResponse.json(
+          { error: "MD / ADMIN ka password sirf MD reset kar sakte hain." },
+          { status: 403 }
+        );
+      }
     }
 
     const { error } = await supabaseAdmin.auth.admin.updateUserById(targetUserId, {

@@ -1,5 +1,6 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireRole } from "@/lib/session";
 
 export interface PayrollInputItem {
   employeeCode: string;
@@ -41,6 +42,9 @@ function computeProfessionalTax(stateCode: string, gross: number): number {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireRole(req, ["HR_MANAGER", "FINANCE_HEAD", "ACCOUNTANT"]);
+  if (auth instanceof Response) return auth;
+
   try {
     const { payrollMonth, items, postToLedger } = (await req.json()) as {
       payrollMonth: string;

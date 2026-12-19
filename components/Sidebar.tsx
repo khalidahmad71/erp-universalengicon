@@ -1,8 +1,9 @@
-﻿'use client';
+'use client';
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { supabase } from '@/lib/supabase';
 import {
   LayoutDashboard,
   Building2,
@@ -215,9 +216,26 @@ const EPC_INFRA_NAV: NavItem[] = [
     ],
   },
   {
-    label: 'Central Store & GRN',
-    href: '/grn',
+    label: 'Central Store GRN (against PO)',
+    href: '/store',
     icon: Warehouse,
+    roles: [
+      'MD',
+      'ADMIN',
+      'PURCHASE_MANAGER',
+      'MATERIAL_ENGINEER',
+      'EPC_PROJECT_MANAGER',
+      'SITE_ENGINEER',
+      'EPC_SITE_ENGINEER',
+      'RE_SITE_ENGINEER',
+      'STORE_MANAGER',
+      'ACCOUNTANT',
+    ],
+  },
+  {
+    label: 'Delivery Challan (Print)',
+    href: '/grn',
+    icon: Receipt,
     roles: [
       'MD',
       'ADMIN',
@@ -316,10 +334,46 @@ const EPC_INFRA_NAV: NavItem[] = [
       'ACCOUNTANT',
     ],
   },
+  {
+    label: 'Vendor Master',
+    href: '/vendors',
+    icon: Users,
+    roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'PURCHASE_OFFICER'],
+  },
+  {
+    label: 'Measurement Book (MB)',
+    href: '/mb-bills',
+    icon: FileSpreadsheet,
+    roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER'],
+  },
+  {
+    label: 'Plant, Machinery & Diesel',
+    href: '/machinery',
+    icon: HardHat,
+    roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER'],
+  },
+  {
+    label: 'Safety & HSE Register',
+    href: '/safety',
+    icon: ShieldCheck,
+    roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER'],
+  },
+  {
+    label: 'QC & Site Compliance',
+    href: '/compliance',
+    icon: ClipboardCheck,
+    roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER'],
+  },
 ];
 
 // DIVISION 2: REAL ESTATE & RERA
 const REAL_ESTATE_NAV: NavItem[] = [
+  {
+    label: 'Leads & CRM',
+    href: '/leads',
+    icon: Users,
+    roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER'],
+  },
   {
     label: 'Unit Matrix & CLP Sales',
     href: '/sales',
@@ -332,6 +386,30 @@ const REAL_ESTATE_NAV: NavItem[] = [
     icon: BadgeIndianRupee,
     roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'],
   },
+  {
+    label: 'Customer Receipts (70/30)',
+    href: '/customer-payments',
+    icon: Receipt,
+    roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'],
+  },
+  {
+    label: 'Customer Ledger',
+    href: '/customer-ledger',
+    icon: FileSearch,
+    roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'],
+  },
+  {
+    label: 'Land Bank & PBG / EMD',
+    href: '/contracts-epc',
+    icon: Scale,
+    roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'],
+  },
+  {
+    label: 'Ind AS 115 & RERA Gate',
+    href: '/revenue-recognition',
+    icon: BadgeIndianRupee,
+    roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'],
+  },
 ];
 
 // CORPORATE FINANCE
@@ -341,6 +419,36 @@ const CORPORATE_FINANCE_NAV: NavItem[] = [
     href: '/finance',
     icon: Landmark,
     roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'],
+  },
+  {
+    label: 'Accounting Approval Hub',
+    href: '/finance/approvals',
+    icon: ShieldCheck,
+    roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'],
+  },
+  {
+    label: 'Bank & Treasury',
+    href: '/bank',
+    icon: Banknote,
+    roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'],
+  },
+  {
+    label: 'Project Cost & Budget Matrix',
+    href: '/analytics',
+    icon: FileSpreadsheet,
+    roles: ['MD', 'ADMIN', 'FINANCE_HEAD'],
+  },
+  {
+    label: 'MIS Reports',
+    href: '/reports',
+    icon: FileSearch,
+    roles: ['MD', 'ADMIN', 'FINANCE_HEAD'],
+  },
+  {
+    label: 'Accounting Rules Master',
+    href: '/accounting-rules',
+    icon: Scale,
+    roles: ['MD', 'ADMIN', 'FINANCE_HEAD'],
   },
 ];
 
@@ -393,6 +501,7 @@ const IT_AND_AUDIT_ITEMS: NavItem[] = [
     icon: KeyRound,
     roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'],
   },
+
   {
     label: 'System Audit Logs',
     href: '/audit-logs',
@@ -410,7 +519,7 @@ function getCookie(name: string): string | null {
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const [role, setRole] = useState<RoleKey>('MD');
+  const [role, setRole] = useState<RoleKey | null>(null);
   const [epcOpen, setEpcOpen] = useState<boolean>(true);
   const [reOpen, setReOpen] = useState<boolean>(true);
   const [hrOpen, setHrOpen] = useState<boolean>(false);
@@ -419,14 +528,15 @@ export default function Sidebar() {
     const cookieRole = getCookie('erp_role');
     const storedRole =
       typeof window !== 'undefined' ? localStorage.getItem('erp_role') : null;
-    const raw = (cookieRole || storedRole || 'MD')
+    const raw = (cookieRole || storedRole || '')
       .trim()
       .toUpperCase()
       .replace(/[\s-]+/g, '_');
 
-    const resolvedRole: RoleKey = VALID_ROLES.includes(raw as RoleKey)
+    // Menu only — real access is checked on the server. Unknown role = empty menu.
+    const resolvedRole: RoleKey | null = VALID_ROLES.includes(raw as RoleKey)
       ? (raw as RoleKey)
-      : 'MD';
+      : null;
 
     setRole(resolvedRole);
 
@@ -437,31 +547,34 @@ export default function Sidebar() {
 
   const isItRole = role === 'IT_ADMIN' || role === 'IT_HEAD';
 
-  const visibleExecNav = EXECUTIVE_NAV.filter((item) => item.roles.includes(role));
-  const visibleEpcNav = EPC_INFRA_NAV.filter((item) => item.roles.includes(role));
-  const visibleReNav = REAL_ESTATE_NAV.filter((item) => item.roles.includes(role));
-  const visibleFinanceNav = CORPORATE_FINANCE_NAV.filter((item) =>
-    item.roles.includes(role)
-  );
+  const has = (item: NavItem) => (role ? item.roles.includes(role) : false);
+  const visibleExecNav = EXECUTIVE_NAV.filter(has);
+  const visibleEpcNav = EPC_INFRA_NAV.filter(has);
+  const visibleReNav = REAL_ESTATE_NAV.filter(has);
+  const visibleFinanceNav = CORPORATE_FINANCE_NAV.filter(has);
 
   const visibleHrItems = isItRole
     ? []
-    : HR_SUB_ITEMS.filter((item) => item.roles.includes(role));
+    : HR_SUB_ITEMS.filter((item) => (role ? item.roles.includes(role) : false));
 
-  const visibleItAuditItems = IT_AND_AUDIT_ITEMS.filter((item) =>
-    item.roles.includes(role)
-  );
+  const visibleItAuditItems = IT_AND_AUDIT_ITEMS.filter(has);
 
-  const handleSignOut = () => {
-    if (typeof document !== 'undefined') {
-      document.cookie =
-        'erp_role=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+  const handleSignOut = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      /* ignore */
+    }
+    try {
+      await fetch('/api/auth/session', { method: 'DELETE' });
+    } catch {
+      /* ignore */
     }
     if (typeof window !== 'undefined') {
       localStorage.removeItem('erp_role');
       localStorage.removeItem('erp_user_email');
     }
-    router.push('/login');
+    window.location.href = '/login';
   };
 
   const renderNavLink = (item: NavItem, accent: 'amber' | 'emerald' = 'amber') => {
@@ -513,12 +626,12 @@ export default function Sidebar() {
         <div className="mt-3 flex items-center justify-between rounded-md border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
           <span className="flex items-center gap-1.5">
             <Users className="h-3.5 w-3.5 text-amber-600" />
-            <span>Role: {role}</span>
+            <span>Role: {role || '—'}</span>
           </span>
           <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
-            {role.startsWith('RE_')
+            {role?.startsWith('RE_')
               ? 'REAL ESTATE'
-              : role.startsWith('EPC_')
+              : role?.startsWith('EPC_')
               ? 'EPC INFRA'
               : 'CORPORATE'}
           </span>
