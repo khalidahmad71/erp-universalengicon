@@ -1,8 +1,8 @@
-'use client';
+﻿'use client';
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import {
   LayoutDashboard,
@@ -501,7 +501,6 @@ const IT_AND_AUDIT_ITEMS: NavItem[] = [
     icon: KeyRound,
     roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'],
   },
-
   {
     label: 'System Audit Logs',
     href: '/audit-logs',
@@ -518,7 +517,6 @@ function getCookie(name: string): string | null {
 
 export default function Sidebar() {
   const pathname = usePathname();
-  const router = useRouter();
   const [role, setRole] = useState<RoleKey | null>(null);
   const [epcOpen, setEpcOpen] = useState<boolean>(true);
   const [reOpen, setReOpen] = useState<boolean>(true);
@@ -533,7 +531,6 @@ export default function Sidebar() {
       .toUpperCase()
       .replace(/[\s-]+/g, '_');
 
-    // Menu only — real access is checked on the server. Unknown role = empty menu.
     const resolvedRole: RoleKey | null = VALID_ROLES.includes(raw as RoleKey)
       ? (raw as RoleKey)
       : null;
@@ -577,31 +574,39 @@ export default function Sidebar() {
     window.location.href = '/login';
   };
 
-  const renderNavLink = (item: NavItem, accent: 'amber' | 'emerald' = 'amber') => {
+  const renderNavLink = (
+    item: NavItem,
+    accent: 'blue' | 'emerald' = 'blue'
+  ) => {
     const Icon = item.icon;
     const isActive =
       item.href === '/'
         ? pathname === '/'
         : pathname === item.href || pathname.startsWith(item.href + '/');
 
-    const activeAccentText =
-      accent === 'emerald' ? 'text-emerald-400' : 'text-amber-400';
+    const activeClasses =
+      accent === 'emerald'
+        ? 'bg-emerald-500/15 text-emerald-300 border-l-[3px] border-emerald-400'
+        : 'bg-[#0a6ed1]/20 text-white border-l-[3px] border-[#0a6ed1]';
+
+    const iconActiveClasses =
+      accent === 'emerald' ? 'text-emerald-400' : 'text-[#4ea1f3]';
 
     return (
       <Link
         key={`${item.label}-${item.href}`}
         href={item.href}
-        className={`group flex items-center gap-3 rounded-lg border px-3 py-2 text-xs font-semibold transition-all duration-150 ${
+        className={`group flex items-center gap-2.5 rounded-r-md px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 ${
           isActive
-            ? `border-slate-900 bg-slate-900 ${activeAccentText} shadow-sm`
-            : 'border-slate-300 bg-white text-slate-800 hover:-translate-y-0.5 hover:border-amber-500 hover:bg-slate-900 hover:text-amber-300 hover:shadow'
+            ? activeClasses
+            : 'border-l-[3px] border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-white'
         }`}
       >
         <Icon
-          className={`h-4 w-4 shrink-0 ${
+          className={`h-3.5 w-3.5 shrink-0 transition-colors ${
             isActive
-              ? activeAccentText
-              : 'text-slate-600 group-hover:text-amber-400'
+              ? iconActiveClasses
+              : 'text-slate-400 group-hover:text-slate-200'
           }`}
         />
         <span className="truncate">{item.label}</span>
@@ -612,50 +617,61 @@ export default function Sidebar() {
   const isHrSectionActive =
     pathname === '/hr' || pathname.startsWith('/hr?');
 
-  return (
-    <aside className="flex h-screen w-72 flex-col border-r border-slate-300 bg-slate-100 text-slate-900 select-none">
-      {/* Corporate Brand Header */}
-      <div className="border-b border-slate-300 bg-white px-4 py-4">
-        <p className="text-[11px] font-bold tracking-wider text-amber-700 uppercase">
-          Enterprise ERP Portal
-        </p>
-        <h1 className="mt-0.5 text-sm font-extrabold tracking-tight text-slate-950">
-          UNIVERSAL ENGICON PVT. LTD.
-        </h1>
+  const divisionBadge = role?.startsWith('RE_')
+    ? 'REAL ESTATE'
+    : role?.startsWith('EPC_')
+    ? 'EPC INFRA'
+    : 'CORPORATE';
 
-        <div className="mt-3 flex items-center justify-between rounded-md border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
-          <span className="flex items-center gap-1.5">
-            <Users className="h-3.5 w-3.5 text-amber-600" />
-            <span>Role: {role || '—'}</span>
+  return (
+    <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-slate-800/80 bg-[#0b192c] text-slate-200 select-none">
+      {/* SAP Shell Brand Header */}
+      <div className="border-b border-white/10 bg-[#081322] px-4 py-3.5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#0a6ed1] to-[#0854a0] text-sm font-black tracking-tight text-white shadow-inner ring-1 ring-white/15">
+            UE
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-[10px] font-semibold tracking-[0.14em] text-[#4ea1f3] uppercase">
+              Enterprise ERP • S/4
+            </p>
+            <h1 className="truncate text-[13px] font-bold tracking-tight text-white">
+              Universal Engicon Pvt. Ltd.
+            </h1>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center justify-between rounded-md bg-white/[0.06] px-2.5 py-1.5 text-[11px] ring-1 ring-white/10">
+          <span className="flex items-center gap-1.5 font-medium text-slate-200">
+            <Users className="h-3 w-3 text-[#4ea1f3]" />
+            <span className="truncate">{role || '—'}</span>
           </span>
-          <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
-            {role?.startsWith('RE_')
-              ? 'REAL ESTATE'
-              : role?.startsWith('EPC_')
-              ? 'EPC INFRA'
-              : 'CORPORATE'}
+          <span className="rounded bg-[#0a6ed1]/25 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[#7ec0ff]">
+            {divisionBadge}
           </span>
         </div>
       </div>
 
-      {/* Navigation List */}
-      <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-3">
+      {/* Scrollable Navigation Rail */}
+      <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-3">
         {/* Executive Top Links */}
-        <div className="space-y-1.5">
-          {visibleExecNav.map((item) => renderNavLink(item, 'amber'))}
-        </div>
+        {visibleExecNav.length > 0 && (
+          <div className="space-y-0.5">
+            {visibleExecNav.map((item) => renderNavLink(item, 'blue'))}
+          </div>
+        )}
 
         {/* DIVISION 1: EPC & INFRASTRUCTURE */}
         {visibleEpcNav.length > 0 && (
-          <div className="rounded-xl border border-slate-300 bg-slate-200/60 p-2">
+          <div className="border-t border-white/10 pt-3">
             <button
               type="button"
               onClick={() => setEpcOpen((prev) => !prev)}
-              className="flex w-full items-center justify-between rounded-lg bg-slate-900 px-3 py-2 text-[11px] font-extrabold tracking-wider text-amber-400 uppercase shadow-sm"
+              className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-[10px] font-bold tracking-[0.12em] text-slate-400 uppercase transition hover:bg-white/[0.04] hover:text-slate-200"
             >
               <span className="flex items-center gap-2">
-                <HardHat className="h-3.5 w-3.5 text-amber-400" />
-                <span>1. EPC &amp; Infra Division</span>
+                <HardHat className="h-3.5 w-3.5 text-[#4ea1f3]" />
+                <span>EPC &amp; Infra Division</span>
               </span>
               {epcOpen ? (
                 <ChevronDown className="h-3.5 w-3.5" />
@@ -665,8 +681,8 @@ export default function Sidebar() {
             </button>
 
             {epcOpen && (
-              <div className="mt-2 space-y-1.5">
-                {visibleEpcNav.map((item) => renderNavLink(item, 'amber'))}
+              <div className="mt-1 space-y-0.5">
+                {visibleEpcNav.map((item) => renderNavLink(item, 'blue'))}
               </div>
             )}
           </div>
@@ -674,15 +690,15 @@ export default function Sidebar() {
 
         {/* DIVISION 2: REAL ESTATE & RERA */}
         {visibleReNav.length > 0 && (
-          <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-2">
+          <div className="border-t border-white/10 pt-3">
             <button
               type="button"
               onClick={() => setReOpen((prev) => !prev)}
-              className="flex w-full items-center justify-between rounded-lg bg-emerald-900 px-3 py-2 text-[11px] font-extrabold tracking-wider text-emerald-300 uppercase shadow-sm"
+              className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-[10px] font-bold tracking-[0.12em] text-emerald-400/90 uppercase transition hover:bg-white/[0.04] hover:text-emerald-300"
             >
               <span className="flex items-center gap-2">
-                <Home className="h-3.5 w-3.5 text-emerald-300" />
-                <span>2. Real Estate &amp; RERA</span>
+                <Home className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Real Estate &amp; RERA</span>
               </span>
               {reOpen ? (
                 <ChevronDown className="h-3.5 w-3.5" />
@@ -692,7 +708,7 @@ export default function Sidebar() {
             </button>
 
             {reOpen && (
-              <div className="mt-2 space-y-1.5">
+              <div className="mt-1 space-y-0.5">
                 {visibleReNav.map((item) => renderNavLink(item, 'emerald'))}
               </div>
             )}
@@ -701,52 +717,50 @@ export default function Sidebar() {
 
         {/* CORPORATE FINANCE */}
         {visibleFinanceNav.length > 0 && (
-          <div className="space-y-1.5">
-            <div className="px-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+          <div className="border-t border-white/10 pt-3">
+            <div className="px-2.5 pb-1.5 text-[10px] font-bold tracking-[0.12em] text-slate-400 uppercase">
               Corporate Accounts
             </div>
-            {visibleFinanceNav.map((item) => renderNavLink(item, 'amber'))}
+            <div className="space-y-0.5">
+              {visibleFinanceNav.map((item) => renderNavLink(item, 'blue'))}
+            </div>
           </div>
         )}
 
         {/* HR & Payroll Dropdown */}
         {visibleHrItems.length > 0 && (
-          <div>
+          <div className="border-t border-white/10 pt-3">
             <button
               type="button"
               onClick={() => setHrOpen((prev) => !prev)}
-              className={`flex w-full items-center justify-between rounded-lg border px-3.5 py-2.5 text-xs font-bold transition ${
+              className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-[10px] font-bold tracking-[0.12em] uppercase transition ${
                 isHrSectionActive
-                  ? 'border-slate-900 bg-slate-900 text-amber-400 shadow-sm'
-                  : 'border-slate-300 bg-white text-slate-800 hover:border-amber-500'
+                  ? 'bg-[#0a6ed1]/20 text-white'
+                  : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
               }`}
             >
-              <span className="flex items-center gap-2.5">
-                <Users
-                  className={`h-4 w-4 ${
-                    isHrSectionActive ? 'text-amber-400' : 'text-slate-600'
-                  }`}
-                />
+              <span className="flex items-center gap-2">
+                <Users className="h-3.5 w-3.5 text-[#4ea1f3]" />
                 <span>HR &amp; Payroll</span>
               </span>
               {hrOpen ? (
-                <ChevronDown className="h-4 w-4" />
+                <ChevronDown className="h-3.5 w-3.5" />
               ) : (
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-3.5 w-3.5" />
               )}
             </button>
 
             {hrOpen && (
-              <div className="mt-1.5 space-y-1.5 pl-2">
+              <div className="mt-1 space-y-0.5 pl-2">
                 {visibleHrItems.map((sub) => {
                   const SubIcon = sub.icon;
                   return (
                     <Link
                       key={sub.href}
                       href={sub.href}
-                      className="group flex items-center gap-2.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition-all duration-150 hover:border-amber-500 hover:bg-slate-900 hover:text-amber-300"
+                      className="group flex items-center gap-2.5 rounded-r-md border-l-[3px] border-transparent px-3 py-1.5 text-[12px] font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white"
                     >
-                      <SubIcon className="h-3.5 w-3.5 shrink-0 text-slate-600 group-hover:text-amber-400" />
+                      <SubIcon className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-slate-200" />
                       <span className="truncate">{sub.label}</span>
                     </Link>
                   );
@@ -758,23 +772,25 @@ export default function Sidebar() {
 
         {/* IT Governance & Audit Logs */}
         {visibleItAuditItems.length > 0 && (
-          <div className="space-y-1.5 pt-1">
-            <div className="px-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+          <div className="border-t border-white/10 pt-3">
+            <div className="px-2.5 pb-1.5 text-[10px] font-bold tracking-[0.12em] text-slate-400 uppercase">
               IT &amp; Audit Governance
             </div>
-            {visibleItAuditItems.map((item) => renderNavLink(item, 'amber'))}
+            <div className="space-y-0.5">
+              {visibleItAuditItems.map((item) => renderNavLink(item, 'blue'))}
+            </div>
           </div>
         )}
       </nav>
 
-      {/* Bottom Role Switch / Sign Out */}
-      <div className="border-t border-slate-300 bg-white p-3">
+      {/* Bottom Executive Sign Out */}
+      <div className="border-t border-white/10 bg-[#081322] p-3">
         <button
           type="button"
           onClick={handleSignOut}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 text-xs font-extrabold tracking-wide text-red-700 uppercase transition hover:border-red-600 hover:bg-red-600 hover:text-white"
+          className="flex w-full items-center justify-center gap-2 rounded-md bg-red-500/10 px-3 py-2 text-[11px] font-semibold tracking-wider text-red-300 uppercase ring-1 ring-red-500/30 transition hover:bg-red-600 hover:text-white"
         >
-          <LogOut className="h-4 w-4" />
+          <LogOut className="h-3.5 w-3.5" />
           <span>Switch Role / Sign Out</span>
         </button>
       </div>

@@ -1,36 +1,49 @@
 @import "tailwindcss";
 
-@layer base {
-  body {
-    background-color: #f8fafc;
-    color: #0f172a;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  }
+:root {
+  --sap-bg: #f5f6f8;          /* Fiori Horizon canvas */
+  --sap-surface: #ffffff;
+  --sap-shell: #0f172a;       /* Deep executive navy shell */
+  --sap-blue: #0a6ed1;        /* Classic SAP Action Blue */
+  --sap-blue-hover: #0854a0;
+  --sap-border: #e2e8f0;
+  --sap-text: #1d2d3e;
+  --sap-muted: #556b82;
 }
 
-@media print {
-  @page {
-    size: A4 portrait;
-    margin: 12mm;
-  }
+html,
+body {
+  background-color: var(--sap-bg);
+  color: var(--sap-text);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
 
-  body {
-    background: #ffffff !important;
-    color: #000000 !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
+/* Crisp enterprise scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
 
-  aside,
-  nav,
-  .no-print {
-    display: none !important;
-  }
-
-  main {
-    margin: 0 !important;
-    padding: 0 !important;
-    width: 100% !important;
-    max-width: 100% !important;
-  }
+/* SAP-style subtle utility classes */
+.sap-card {
+  background: var(--sap-surface);
+  border: 1px solid var(--sap-border);
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.sap-card:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
 }
