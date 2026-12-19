@@ -21,8 +21,8 @@ import {
 import { supabase } from '@/lib/supabase';
 import { getClientErpRole } from '@/lib/erp-session';
 import type { ErpRole } from '@/lib/rbac';
-import MdAlertsRadar from '@/components/MdAlertsRadar';
-
+import MdAlertsRadar from '@/components/MdAlertsRadar';import ProjectCashFlowRadar from '@/components/ProjectCashFlowRadar';
+<ProjectCashFlowRadar />
 interface DashboardStats {
   projectsCount: number;
   mrCount: number;
