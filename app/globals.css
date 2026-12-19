@@ -1,25 +1,25 @@
 @import "tailwindcss";
 
 :root {
-  --sap-bg: #f5f6f8;          /* Fiori Horizon canvas */
-  --sap-surface: #ffffff;
-  --sap-shell: #0f172a;       /* Deep executive navy shell */
-  --sap-blue: #0a6ed1;        /* Classic SAP Action Blue */
-  --sap-blue-hover: #0854a0;
-  --sap-border: #e2e8f0;
-  --sap-text: #1d2d3e;
-  --sap-muted: #556b82;
+  --ue-bg: #f8f6f2;
+  --ue-surface: #ffffff;
+  --ue-sidebar: #f4f2ed;
+  --ue-slate: #0f172a;
+  --ue-amber: #d97706;
+  --ue-emerald: #065f46;
+  --ue-border: #e2e8f0;
+  --ue-text: #0f172a;
+  --ue-muted: #475569;
 }
 
 html,
 body {
-  background-color: var(--sap-bg);
-  color: var(--sap-text);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  background-color: var(--ue-bg);
+  color: var(--ue-text);
   -webkit-font-smoothing: antialiased;
 }
 
-/* Crisp enterprise scrollbar */
+/* Crisp subtle scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -33,17 +33,4 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
-}
-
-/* SAP-style subtle utility classes */
-.sap-card {
-  background: var(--sap-surface);
-  border: 1px solid var(--sap-border);
-  border-radius: 0.75rem;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  transition: box-shadow 0.15s ease, border-color 0.15s ease;
-}
-.sap-card:hover {
-  border-color: #cbd5e1;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
 }
