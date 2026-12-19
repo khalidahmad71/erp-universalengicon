@@ -21,6 +21,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import { getClientErpRole } from '@/lib/erp-session';
 import type { ErpRole } from '@/lib/rbac';
+import MdAlertsRadar from '@/components/MdAlertsRadar';
 
 interface DashboardStats {
   projectsCount: number;
@@ -313,6 +314,9 @@ export default function CommandCenterPage() {
             </div>
           </div>
         </div>
+
+        {/* Executive Alerts & Exception Radar */}
+        <MdAlertsRadar />
 
         {/* Modern Module Launcher Cards */}
         <div>
