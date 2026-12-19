@@ -1,15 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --ue-bg: #f8f6f2;
+  --ue-bg: #f4f7fb;
   --ue-surface: #ffffff;
-  --ue-sidebar: #f4f2ed;
-  --ue-slate: #0f172a;
-  --ue-amber: #d97706;
-  --ue-emerald: #065f46;
+  --ue-sidebar: #f8fafc;
+  --ue-navy: #0f172a;
+  --ue-indigo: #4338ca;
+  --ue-indigo-soft: #eef2ff;
+  --ue-teal: #0f766e;
   --ue-border: #e2e8f0;
   --ue-text: #0f172a;
-  --ue-muted: #475569;
+  --ue-muted: #64748b;
 }
 
 html,
@@ -19,7 +20,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Crisp subtle scrollbar */
+/* Clean modern scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

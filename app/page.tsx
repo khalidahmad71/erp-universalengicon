@@ -109,6 +109,11 @@ export default function CommandCenterPage() {
       maximumFractionDigits: 0,
     }).format(val);
 
+  const bookedPct =
+    stats.unitsTotal > 0
+      ? Math.round((stats.unitsBooked / stats.unitsTotal) * 100)
+      : 0;
+
   const quickModules = [
     {
       title: 'Projects & Sites Master',
@@ -116,6 +121,7 @@ export default function CommandCenterPage() {
       href: '/projects',
       badge: `${stats.projectsCount} Active`,
       icon: FolderKanban,
+      tone: 'indigo',
     },
     {
       title: 'Material Requests (MR)',
@@ -123,6 +129,7 @@ export default function CommandCenterPage() {
       href: '/mr',
       badge: `${stats.mrCount} Indents`,
       icon: ClipboardList,
+      tone: 'indigo',
     },
     {
       title: 'Purchase Orders (PO)',
@@ -130,6 +137,7 @@ export default function CommandCenterPage() {
       href: '/po',
       badge: `${stats.poCount} Orders`,
       icon: ShoppingCart,
+      tone: 'indigo',
     },
     {
       title: 'Real Estate Unit Matrix',
@@ -137,6 +145,7 @@ export default function CommandCenterPage() {
       href: '/sales?view=inventory',
       badge: `${stats.unitsBooked}/${stats.unitsTotal} Booked`,
       icon: Building2,
+      tone: 'teal',
     },
     {
       title: 'Site Daily Payments',
@@ -144,6 +153,7 @@ export default function CommandCenterPage() {
       href: '/site-payments',
       badge: formatINR(stats.sitePaymentsTotal),
       icon: Wallet,
+      tone: 'indigo',
     },
     {
       title: 'MD Approval Center',
@@ -151,6 +161,7 @@ export default function CommandCenterPage() {
       href: '/md-approvals',
       badge: 'MD Queue',
       icon: ShieldCheck,
+      tone: 'slate',
     },
     {
       title: 'BOQ & Estimates',
@@ -158,6 +169,7 @@ export default function CommandCenterPage() {
       href: '/boq',
       badge: 'Engineering',
       icon: FileSpreadsheet,
+      tone: 'indigo',
     },
     {
       title: 'Daily Progress (DPR)',
@@ -165,6 +177,7 @@ export default function CommandCenterPage() {
       href: '/dpr',
       badge: 'Site Logs',
       icon: ClipboardCheck,
+      tone: 'indigo',
     },
     {
       title: 'Inventory & Store',
@@ -172,6 +185,7 @@ export default function CommandCenterPage() {
       href: '/inventory',
       badge: 'Warehouse',
       icon: Warehouse,
+      tone: 'slate',
     },
     {
       title: 'Contractor RA Billing',
@@ -179,6 +193,7 @@ export default function CommandCenterPage() {
       href: '/mb-bills',
       badge: 'Billing',
       icon: HardHat,
+      tone: 'indigo',
     },
     {
       title: 'Finance & GST Ledger',
@@ -186,25 +201,36 @@ export default function CommandCenterPage() {
       href: '/finance',
       badge: 'Accounts',
       icon: Landmark,
+      tone: 'teal',
     },
   ];
 
+  const toneIconClass = (tone: string) => {
+    if (tone === 'teal') {
+      return 'bg-teal-50 border-teal-200/80 text-teal-700 group-hover:bg-teal-700 group-hover:text-white group-hover:border-teal-700';
+    }
+    if (tone === 'slate') {
+      return 'bg-slate-100 border-slate-200 text-slate-700 group-hover:bg-slate-900 group-hover:text-white group-hover:border-slate-900';
+    }
+    return 'bg-indigo-50 border-indigo-200/80 text-indigo-700 group-hover:bg-indigo-700 group-hover:text-white group-hover:border-indigo-700';
+  };
+
   return (
-    <div className="min-h-screen bg-[#f8f6f2] p-6 text-slate-900 lg:p-8">
+    <div className="min-h-screen bg-[#f4f7fb] p-6 text-slate-900 lg:p-8">
       <div className="mx-auto max-w-7xl space-y-6">
-        {/* Top Command Header */}
-        <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_2px_0_#e2ddd3,0_8px_20px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between">
+        {/* Executive Header Card */}
+        <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white px-6 py-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 text-[11px] font-bold tracking-[0.14em] text-amber-600 uppercase">
-              <LayoutDashboard className="h-4 w-4" />
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.14em] text-indigo-600 uppercase">
+              <LayoutDashboard className="h-3.5 w-3.5" />
               Executive Command Center
             </div>
             <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">
               UNIVERSAL ENGICON PVT LTD — Enterprise ERP
             </h1>
-            <p className="mt-1 text-xs text-slate-600">
+            <p className="mt-1 text-xs text-slate-500">
               Civil Construction, Infrastructure &amp; Real Estate Operations • Signed in as{' '}
-              <span className="rounded bg-amber-50 px-1.5 py-0.5 font-bold text-amber-800 ring-1 ring-amber-200/80">
+              <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-bold text-indigo-700 ring-1 ring-indigo-200/80">
                 {role ?? 'MD'}
               </span>
             </p>
@@ -213,32 +239,34 @@ export default function CommandCenterPage() {
           <button
             type="button"
             onClick={loadCommandCenterData}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold tracking-wide text-amber-300 uppercase shadow-[0_3px_0_#334155] transition-all hover:bg-slate-800 active:translate-y-0.5 cursor-pointer"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-700 px-4 py-2.5 text-xs font-bold tracking-wide text-white uppercase shadow-sm transition-all hover:from-indigo-700 hover:to-slate-900 active:scale-[0.98] cursor-pointer"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh Live Metrics
           </button>
         </div>
 
-        {/* Live KPI Strip */}
+        {/* Modern KPI Strip */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_3px_0_#e2ddd3]">
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition hover:shadow-md">
+            <div className="absolute inset-x-0 top-0 h-1 bg-indigo-600" />
             <div className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
               Active Projects
             </div>
-            <div className="mt-1.5 text-3xl font-extrabold text-slate-900">
+            <div className="mt-2 text-3xl font-extrabold text-slate-900">
               {stats.projectsCount}
             </div>
-            <div className="mt-1 text-xs font-semibold text-amber-600">
+            <div className="mt-1 text-xs font-semibold text-indigo-600">
               Registered in Project Master
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_3px_0_#e2ddd3]">
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition hover:shadow-md">
+            <div className="absolute inset-x-0 top-0 h-1 bg-slate-800" />
             <div className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
               Material Indents (MR)
             </div>
-            <div className="mt-1.5 text-3xl font-extrabold text-slate-900">
+            <div className="mt-2 text-3xl font-extrabold text-slate-900">
               {stats.mrCount}
             </div>
             <div className="mt-1 text-xs font-semibold text-slate-500">
@@ -246,22 +274,34 @@ export default function CommandCenterPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_3px_0_#e2ddd3]">
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition hover:shadow-md">
+            <div className="absolute inset-x-0 top-0 h-1 bg-teal-600" />
             <div className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
               Real Estate Inventory
             </div>
-            <div className="mt-1.5 text-3xl font-extrabold text-slate-900">
-              {stats.unitsBooked}{' '}
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="text-3xl font-extrabold text-slate-900">
+                {stats.unitsBooked}
+              </span>
               <span className="text-base font-semibold text-slate-400">
                 / {stats.unitsTotal}
               </span>
             </div>
-            <div className="mt-1 text-xs font-semibold text-emerald-700">
-              Units Booked Across Projects
+            <div className="mt-2 flex items-center gap-2">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-teal-600 transition-all duration-300"
+                  style={{ width: `${bookedPct}%` }}
+                />
+              </div>
+              <span className="text-[11px] font-bold text-teal-700">
+                {bookedPct}%
+              </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_3px_0_#e2ddd3]">
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition hover:shadow-md">
+            <div className="absolute inset-x-0 top-0 h-1 bg-sky-600" />
             <div className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
               Site Daily Payments
             </div>
@@ -274,11 +314,17 @@ export default function CommandCenterPage() {
           </div>
         </div>
 
-        {/* Polished Embossed Module Launcher Cards */}
+        {/* Modern Module Launcher Cards */}
         <div>
-          <h2 className="mb-3 text-xs font-extrabold tracking-[0.14em] text-slate-500 uppercase">
-            ERP Modules &amp; Quick Navigation
-          </h2>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-xs font-extrabold tracking-[0.14em] text-slate-500 uppercase">
+              ERP Modules &amp; Quick Navigation
+            </h2>
+            <span className="text-[11px] font-semibold text-slate-400">
+              {quickModules.length} Modules
+            </span>
+          </div>
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {quickModules.map((mod) => {
               const Icon = mod.icon;
@@ -286,20 +332,24 @@ export default function CommandCenterPage() {
                 <Link
                   key={mod.href}
                   href={mod.href}
-                  className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_3px_0_#e2ddd3] transition-all duration-150 hover:-translate-y-0.5 hover:border-amber-500 hover:shadow-[0_5px_0_#d97706,0_10px_20px_rgba(15,23,42,0.06)]"
+                  className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-0.5 hover:border-indigo-400 hover:shadow-[0_10px_24px_rgba(67,56,202,0.08)]"
                 >
                   <div>
-                    <div className="flex items-center justify-between">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 transition-colors group-hover:bg-amber-100">
-                        <Icon className="h-5 w-5 text-amber-600" />
+                    <div className="flex items-center justify-between gap-2">
+                      <div
+                        className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-colors ${toneIconClass(
+                          mod.tone
+                        )}`}
+                      >
+                        <Icon className="h-5 w-5" />
                       </div>
-                      <span className="rounded-lg bg-[#f4f2ed] px-2.5 py-1 text-[11px] font-bold text-slate-700 transition-colors group-hover:bg-slate-900 group-hover:text-amber-300">
+                      <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 transition-colors group-hover:bg-indigo-50 group-hover:text-indigo-700">
                         {mod.badge}
                       </span>
                     </div>
-                    <h3 className="mt-4 flex items-center justify-between text-base font-bold text-slate-900 group-hover:text-amber-700">
+                    <h3 className="mt-4 flex items-center justify-between text-base font-bold text-slate-900 group-hover:text-indigo-700">
                       <span>{mod.title}</span>
-                      <ArrowUpRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-amber-600" />
+                      <ArrowUpRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-indigo-600" />
                     </h3>
                     <p className="mt-1 text-xs leading-relaxed text-slate-500">
                       {mod.desc}
