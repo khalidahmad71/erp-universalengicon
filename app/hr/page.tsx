@@ -24,6 +24,10 @@ import {
   KeyRound,
   ShieldCheck,
   Clock,
+  CalendarDays,
+  Wallet,
+  ArrowRightLeft,
+  FileX2,
 } from 'lucide-react';
 
 const HR_APPROVER_ROLES: ErpRole[] = ['HR_MANAGER', 'MD', 'ADMIN'];
@@ -82,6 +86,9 @@ interface EmployeeRecord {
   mobile: string;
   email: string;
   pan_no: string;
+  aadhaar_no?: string;
+  residential_address?: string;
+  emergency_contact?: string;
   uan_pf_no: string;
   bank_account: string;
   ifsc_code: string;
@@ -92,6 +99,9 @@ interface EmployeeRecord {
   pf_applicable: boolean;
   esic_applicable: boolean;
   state_code: 'BR' | 'WB' | 'JH' | 'UP' | 'DL';
+  cl_balance?: number;
+  sl_balance?: number;
+  el_balance?: number;
   status: string;
 }
 
@@ -109,7 +119,34 @@ interface MusterRecord {
   remarks?: string;
 }
 
-type HrTabType = 'MASTER' | 'ADD_STAFF' | 'MUSTER' | 'LETTERS' | 'PAYROLL';
+interface LeaveRequestRecord {
+  id?: string;
+  employee_code: string;
+  employee_name: string;
+  leave_type: 'CL' | 'SL' | 'EL';
+  from_date: string;
+  to_date: string;
+  total_days: number;
+  reason?: string;
+  status: 'PENDING_HR_APPROVAL' | 'APPROVED' | 'REJECTED';
+  created_at?: string;
+}
+
+interface SalaryAdvanceRecord {
+  id?: string;
+  employee_code: string;
+  employee_name: string;
+  advance_date: string;
+  amount: number;
+  recovered_amount: number;
+  balance_amount?: number;
+  reason?: string;
+  status: 'PENDING_HR_APPROVAL' | 'APPROVED' | 'REJECTED' | 'CLOSED';
+  created_at?: string;
+}
+
+type HrTabType = 'MASTER' | 'ADD_STAFF' | 'MUSTER' | 'LEAVES' | 'ADVANCES' | 'LETTERS' | 'PAYROLL';
+type LetterType = 'OFFER' | 'APPOINTMENT' | 'TRANSFER' | 'RESIGNATION';
 
 function UnifiedHRModulePageContent() {
   const searchParams = useSearchParams();
@@ -127,13 +164,16 @@ function UnifiedHRModulePageContent() {
     setRole(getClientErpRole());
   }, []);
 
-  // Sync URL ?tab=... with activeTab
   useEffect(() => {
     const tabParam = searchParams.get('tab')?.toLowerCase();
     if (tabParam === 'onboarding' || tabParam === 'add_staff') {
       setActiveTab('ADD_STAFF');
     } else if (tabParam === 'muster') {
       setActiveTab('MUSTER');
+    } else if (tabParam === 'leaves') {
+      setActiveTab('LEAVES');
+    } else if (tabParam === 'advances') {
+      setActiveTab('ADVANCES');
     } else if (tabParam === 'letters') {
       setActiveTab('LETTERS');
     } else if (tabParam === 'payroll') {
@@ -143,7 +183,6 @@ function UnifiedHRModulePageContent() {
     }
   }, [searchParams]);
 
-  // Auto Employee Code Generator
   const generateNextEmpCode = (list: EmployeeRecord[]) => {
     const nextNum = list.length + 1;
     return `UEPL-EMP-${String(nextNum).padStart(3, '0')}`;
@@ -159,6 +198,9 @@ function UnifiedHRModulePageContent() {
     mobile: '',
     email: '',
     pan_no: '',
+    aadhaar_no: '',
+    residential_address: '',
+    emergency_contact: '',
     uan_pf_no: '',
     bank_account: '',
     ifsc_code: '',
@@ -169,6 +211,9 @@ function UnifiedHRModulePageContent() {
     pf_applicable: true,
     esic_applicable: false,
     state_code: 'BR',
+    cl_balance: 12,
+    sl_balance: 12,
+    el_balance: 15,
     status: 'PENDING_HR_APPROVAL',
   });
 
@@ -188,13 +233,35 @@ function UnifiedHRModulePageContent() {
     remarks: '',
   });
 
-  // Offer / Appointment Letter Modal State
+  // Leave Requests State
+  const [leaveList, setLeaveList] = useState<LeaveRequestRecord[]>([]);
+  const [newLeave, setNewLeave] = useState({
+    employee_code: '',
+    leave_type: 'CL' as 'CL' | 'SL' | 'EL',
+    from_date: new Date().toISOString().slice(0, 10),
+    to_date: new Date().toISOString().slice(0, 10),
+    total_days: 1,
+    reason: '',
+  });
+
+  // Salary Advance State
+  const [advanceList, setAdvanceList] = useState<SalaryAdvanceRecord[]>([]);
+  const [newAdvance, setNewAdvance] = useState({
+    employee_code: '',
+    advance_date: new Date().toISOString().slice(0, 10),
+    amount: 5000,
+    reason: '',
+  });
+
+  // Printable Letter Modal State
   const [letterModal, setLetterModal] = useState<{
-    type: 'OFFER' | 'APPOINTMENT';
+    type: LetterType;
     emp: EmployeeRecord;
   } | null>(null);
+  const [transferToSite, setTransferToSite] = useState('KOL-SITE-01');
+  const [lastWorkingDate, setLastWorkingDate] = useState(new Date().toISOString().slice(0, 10));
 
-  // Payroll State + HR Manager Approval Gate
+  // Payroll State
   const [payrollMonth, setPayrollMonth] = useState('2026-12');
   const [daysWorkedMap, setDaysWorkedMap] = useState<Record<string, number>>({});
   const [tdsMap, setTdsMap] = useState<Record<string, number>>({});
@@ -217,6 +284,12 @@ function UnifiedHRModulePageContent() {
         ...prev,
         employee_code: generateNextEmpCode(list),
       }));
+      if (list.length > 0 && !newLeave.employee_code) {
+        setNewLeave((p) => ({ ...p, employee_code: list[0].employee_code }));
+      }
+      if (list.length > 0 && !newAdvance.employee_code) {
+        setNewAdvance((p) => ({ ...p, employee_code: list[0].employee_code }));
+      }
     }
     setLoading(false);
   };
@@ -229,14 +302,30 @@ function UnifiedHRModulePageContent() {
       .eq('attendance_date', dateStr)
       .order('created_at', { ascending: false });
 
-    if (!error && data) {
-      setMusterList(data as MusterRecord[]);
-    }
+    if (!error && data) setMusterList(data as MusterRecord[]);
     setMusterLoading(false);
+  };
+
+  const loadLeaves = async () => {
+    const { data } = await supabase
+      .from('hr_leave_requests')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (data) setLeaveList(data as LeaveRequestRecord[]);
+  };
+
+  const loadAdvances = async () => {
+    const { data } = await supabase
+      .from('hr_salary_advances')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (data) setAdvanceList(data as SalaryAdvanceRecord[]);
   };
 
   useEffect(() => {
     loadEmployees();
+    loadLeaves();
+    loadAdvances();
   }, []);
 
   useEffect(() => {
@@ -265,6 +354,9 @@ function UnifiedHRModulePageContent() {
         monthly_basic: Number(newEmp.monthly_basic || 0),
         monthly_hra: Number(newEmp.monthly_hra || 0),
         monthly_site_allowance: Number(newEmp.monthly_site_allowance || 0),
+        cl_balance: Number(newEmp.cl_balance ?? 12),
+        sl_balance: Number(newEmp.sl_balance ?? 12),
+        el_balance: Number(newEmp.el_balance ?? 15),
       },
     ]);
 
@@ -280,6 +372,9 @@ function UnifiedHRModulePageContent() {
         mobile: '',
         email: '',
         pan_no: '',
+        aadhaar_no: '',
+        residential_address: '',
+        emergency_contact: '',
         uan_pf_no: '',
         bank_account: '',
         ifsc_code: '',
@@ -315,6 +410,132 @@ function UnifiedHRModulePageContent() {
           : `${emp.full_name} (${emp.employee_code}) reject kar diya gaya hai.`
       );
       await loadEmployees();
+    }
+  };
+
+  const handleSaveLeaveRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    const emp = employees.find((x) => x.employee_code === newLeave.employee_code);
+    if (!emp) {
+      setErrorMsg('Kripya employee select karein.');
+      return;
+    }
+
+    const { error } = await supabase.from('hr_leave_requests').insert([
+      {
+        employee_code: emp.employee_code,
+        employee_name: emp.full_name,
+        leave_type: newLeave.leave_type,
+        from_date: newLeave.from_date,
+        to_date: newLeave.to_date,
+        total_days: Number(newLeave.total_days || 1),
+        reason: newLeave.reason,
+        status: 'PENDING_HR_APPROVAL',
+      },
+    ]);
+
+    if (error) {
+      setErrorMsg(`Leave Save Error: ${error.message}`);
+    } else {
+      setSuccessMsg(`Leave request submitted for ${emp.full_name} (Pending HR Approval).`);
+      setNewLeave((p) => ({ ...p, total_days: 1, reason: '' }));
+      await loadLeaves();
+    }
+  };
+
+  const handleLeaveDecision = async (
+    req: LeaveRequestRecord,
+    decision: 'APPROVED' | 'REJECTED'
+  ) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    if (!canHrApprove) {
+      setErrorMsg('Sirf HR Manager, MD, ya Admin leave approve/reject kar sakte hain.');
+      return;
+    }
+
+    const { error } = await supabase
+      .from('hr_leave_requests')
+      .update({ status: decision, approved_by: role || 'HR_MANAGER' })
+      .eq('id', req.id);
+
+    if (error) {
+      setErrorMsg(`Leave Update Error: ${error.message}`);
+      return;
+    }
+
+    if (decision === 'APPROVED') {
+      const emp = employees.find((x) => x.employee_code === req.employee_code);
+      if (emp) {
+        const field =
+          req.leave_type === 'CL'
+            ? 'cl_balance'
+            : req.leave_type === 'SL'
+            ? 'sl_balance'
+            : 'el_balance';
+        const currentBal = Number(emp[field] ?? 12);
+        const nextBal = Math.max(0, currentBal - Number(req.total_days));
+        await supabase
+          .from('corporate_hr_employees')
+          .update({ [field]: nextBal })
+          .eq('employee_code', emp.employee_code);
+      }
+    }
+
+    setSuccessMsg(`Leave request ${decision} for ${req.employee_name}.`);
+    await Promise.all([loadLeaves(), loadEmployees()]);
+  };
+
+  const handleSaveAdvance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    const emp = employees.find((x) => x.employee_code === newAdvance.employee_code);
+    if (!emp) {
+      setErrorMsg('Kripya employee select karein.');
+      return;
+    }
+
+    const { error } = await supabase.from('hr_salary_advances').insert([
+      {
+        employee_code: emp.employee_code,
+        employee_name: emp.full_name,
+        advance_date: newAdvance.advance_date,
+        amount: Number(newAdvance.amount || 0),
+        recovered_amount: 0,
+        reason: newAdvance.reason,
+        status: 'PENDING_HR_APPROVAL',
+      },
+    ]);
+
+    if (error) {
+      setErrorMsg(`Advance Save Error: ${error.message}`);
+    } else {
+      setSuccessMsg(`Salary advance request recorded for ${emp.full_name}.`);
+      setNewAdvance((p) => ({ ...p, amount: 5000, reason: '' }));
+      await loadAdvances();
+    }
+  };
+
+  const handleAdvanceDecision = async (
+    adv: SalaryAdvanceRecord,
+    decision: 'APPROVED' | 'REJECTED'
+  ) => {
+    if (!canHrApprove) {
+      setErrorMsg('Sirf HR Manager, MD, ya Admin salary advance approve/reject kar sakte hain.');
+      return;
+    }
+    const { error } = await supabase
+      .from('hr_salary_advances')
+      .update({ status: decision })
+      .eq('id', adv.id);
+    if (!error) {
+      setSuccessMsg(`Salary advance ${decision} for ${adv.employee_name}.`);
+      await loadAdvances();
     }
   };
 
@@ -443,10 +664,10 @@ function UnifiedHRModulePageContent() {
           </div>
           <div>
             <h1 className="text-xl md:text-2xl font-extrabold text-slate-900">
-              HR Master, Labor Muster Roll &amp; Statutory Payroll
+              HR Master, Leaves, Advances, Muster Roll &amp; Payroll
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • HR Manager Approval Gate • Auto Employee Code • Site Muster Roll • EPF/ESIC/PT/Sec 392 Payroll
+              UNIVERSAL ENGICON PVT LTD • HR Manager Approval • CL/SL/EL • Salary Advance • Transfer &amp; Resignation Letters
             </p>
           </div>
         </div>
@@ -472,14 +693,14 @@ function UnifiedHRModulePageContent() {
       <div className="flex flex-wrap gap-2 mb-6">
         <button
           onClick={() => setActiveTab('MASTER')}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold border transition-all ${
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
             activeTab === 'MASTER'
               ? 'bg-sky-700 text-white border-sky-800 shadow-sm'
               : 'bg-white text-slate-700 border-slate-300 hover:bg-sky-50'
           }`}
         >
           <Briefcase className="w-4 h-4" />
-          Employee Master ({employees.length})
+          Master ({employees.length})
         </button>
 
         <button
@@ -490,50 +711,74 @@ function UnifiedHRModulePageContent() {
             }));
             setActiveTab('ADD_STAFF');
           }}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold border transition-all ${
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
             activeTab === 'ADD_STAFF'
               ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm'
               : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'
           }`}
         >
           <Plus className="w-4 h-4" />
-          + Add New Staff (Auto Emp Code)
+          + Add Staff
         </button>
 
         <button
           onClick={() => setActiveTab('MUSTER')}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold border transition-all ${
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
             activeTab === 'MUSTER'
               ? 'bg-amber-600 text-white border-amber-700 shadow-sm'
               : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-50'
           }`}
         >
           <HardHat className="w-4 h-4" />
-          Labor Muster Roll ({musterList.length})
+          Muster Roll ({musterList.length})
+        </button>
+
+        <button
+          onClick={() => setActiveTab('LEAVES')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+            activeTab === 'LEAVES'
+              ? 'bg-indigo-700 text-white border-indigo-800 shadow-sm'
+              : 'bg-white text-indigo-900 border-indigo-300 hover:bg-indigo-50'
+          }`}
+        >
+          <CalendarDays className="w-4 h-4" />
+          Leaves ({leaveList.length})
+        </button>
+
+        <button
+          onClick={() => setActiveTab('ADVANCES')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+            activeTab === 'ADVANCES'
+              ? 'bg-teal-700 text-white border-teal-800 shadow-sm'
+              : 'bg-white text-teal-900 border-teal-300 hover:bg-teal-50'
+          }`}
+        >
+          <Wallet className="w-4 h-4" />
+          Advances ({advanceList.length})
         </button>
 
         <button
           onClick={() => setActiveTab('LETTERS')}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold border transition-all ${
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
             activeTab === 'LETTERS'
               ? 'bg-sky-700 text-white border-sky-800 shadow-sm'
               : 'bg-white text-slate-700 border-slate-300 hover:bg-sky-50'
           }`}
         >
           <Award className="w-4 h-4" />
-          Offer &amp; Appointment Letters
+          Letters
         </button>
 
         <button
           onClick={() => setActiveTab('PAYROLL')}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold border transition-all ${
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
             activeTab === 'PAYROLL'
               ? 'bg-sky-700 text-white border-sky-800 shadow-sm'
               : 'bg-white text-slate-700 border-slate-300 hover:bg-sky-50'
           }`}
         >
           <Calculator className="w-4 h-4" />
-          Monthly Statutory Payroll &amp; GL
+          Payroll &amp; GL
         </button>
       </div>
 
@@ -551,7 +796,7 @@ function UnifiedHRModulePageContent() {
         </div>
       )}
 
-      {/* TAB 1: EMPLOYEE MASTER DATABASE */}
+      {/* TAB 1: EMPLOYEE MASTER */}
       {activeTab === 'MASTER' && (
         <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
           <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
@@ -585,12 +830,12 @@ function UnifiedHRModulePageContent() {
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-200 font-bold uppercase text-slate-600">
                     <th className="py-3 px-4">Emp Code</th>
-                    <th className="py-3 px-4">Name &amp; Contact</th>
-                    <th className="py-3 px-4">Designation &amp; Dept</th>
-                    <th className="py-3 px-4">Site &amp; DOJ</th>
+                    <th className="py-3 px-4">Name, Docs &amp; Address</th>
+                    <th className="py-3 px-4">Designation &amp; Site</th>
+                    <th className="py-3 px-4">Leave Bal (CL/SL/EL)</th>
                     <th className="py-3 px-4">Monthly Gross</th>
                     <th className="py-3 px-4">HR Status</th>
-                    <th className="py-3 px-4 text-right">Approval / Actions</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -609,16 +854,27 @@ function UnifiedHRModulePageContent() {
                         <td className="py-3 px-4">
                           <div className="font-bold text-slate-900">{emp.full_name}</div>
                           <div className="text-[11px] text-slate-500">
-                            {emp.mobile} • {emp.email}
+                            {emp.mobile} • {emp.email || '-'}
                           </div>
+                          {(emp.aadhaar_no || emp.pan_no) && (
+                            <div className="text-[10px] font-mono text-slate-500">
+                              Aadhaar: {emp.aadhaar_no || '-'} | PAN: {emp.pan_no || '-'}
+                            </div>
+                          )}
+                          {emp.residential_address && (
+                            <div className="text-[10px] text-slate-400 truncate max-w-[200px]">
+                              {emp.residential_address}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-bold text-slate-800">{emp.designation}</div>
-                          <div className="text-[11px] text-slate-500">{emp.department}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {emp.project_site} • DOJ: {emp.joining_date}
+                          </div>
                         </td>
-                        <td className="py-3 px-4">
-                          <div className="font-mono font-semibold">{emp.project_site}</div>
-                          <div className="text-[11px] text-slate-500">DOJ: {emp.joining_date}</div>
+                        <td className="py-3 px-4 font-mono font-semibold text-indigo-800">
+                          {emp.cl_balance ?? 12} / {emp.sl_balance ?? 12} / {emp.el_balance ?? 15}
                         </td>
                         <td className="py-3 px-4 font-mono font-bold text-slate-900">
                           ₹{gross.toLocaleString('en-IN')} / mo
@@ -662,29 +918,24 @@ function UnifiedHRModulePageContent() {
                               <>
                                 <button
                                   onClick={() => setLetterModal({ type: 'OFFER', emp })}
-                                  className="px-2.5 py-1 bg-amber-100 text-amber-900 border border-amber-300 rounded font-bold hover:bg-amber-200 cursor-pointer"
+                                  className="px-2 py-1 bg-amber-100 text-amber-900 border border-amber-300 rounded font-bold hover:bg-amber-200 cursor-pointer"
                                 >
-                                  Offer Letter
+                                  Offer
                                 </button>
                                 <button
                                   onClick={() => setLetterModal({ type: 'APPOINTMENT', emp })}
-                                  className="px-2.5 py-1 bg-sky-700 text-white rounded font-bold hover:bg-sky-800 cursor-pointer"
+                                  className="px-2 py-1 bg-sky-700 text-white rounded font-bold hover:bg-sky-800 cursor-pointer"
                                 >
-                                  Appointment
+                                  Appt.
                                 </button>
                                 <Link
                                   href={`/hr-provisioning?empCode=${encodeURIComponent(emp.employee_code)}`}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-700 text-white rounded font-bold hover:bg-indigo-800"
+                                  className="inline-flex items-center gap-1 px-2 py-1 bg-indigo-700 text-white rounded font-bold hover:bg-indigo-800"
                                 >
                                   <KeyRound className="w-3 h-3" />
-                                  IT Login
+                                  IT
                                 </Link>
                               </>
-                            )}
-                            {isPending && !canHrApprove && (
-                              <span className="text-[11px] font-semibold text-slate-400">
-                                Awaiting HR Manager
-                              </span>
                             )}
                           </div>
                         </td>
@@ -698,7 +949,7 @@ function UnifiedHRModulePageContent() {
         </div>
       )}
 
-      {/* TAB 2: ADD NEW STAFF (AUTO EMPLOYEE CODE) */}
+      {/* TAB 2: ADD NEW STAFF (WITH DOCS: AADHAAR, ADDRESS, EMERGENCY CONTACT) */}
       {activeTab === 'ADD_STAFF' && (
         <form
           onSubmit={handleSaveNewStaff}
@@ -707,10 +958,10 @@ function UnifiedHRModulePageContent() {
           <div className="flex items-center justify-between border-b border-slate-200 pb-3">
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
-                Add New Staff Member (Automatic Employee Code Generation)
+                Add New Staff Member (With Docs &amp; Auto Employee Code)
               </h2>
               <p className="text-slate-500">
-                Save karte hi record HR Manager approval ke liye Pending jayega. Approval ke baad Letters aur IT Login unlock honge.
+                Save karte hi record HR Manager approval ke liye Pending jayega.
               </p>
             </div>
             <span className="px-3 py-1.5 bg-sky-50 border border-sky-300 text-sky-900 font-mono font-extrabold rounded-lg text-sm">
@@ -720,61 +971,26 @@ function UnifiedHRModulePageContent() {
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">
-                Auto Employee Code
-              </label>
-              <input
-                readOnly
-                type="text"
-                value={newEmp.employee_code}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-slate-100 font-mono font-bold text-sky-900"
-              />
+              <label className="block font-bold uppercase text-slate-700 mb-1">Auto Employee Code</label>
+              <input readOnly type="text" value={newEmp.employee_code} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-slate-100 font-mono font-bold text-sky-900" />
             </div>
-
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">
-                Employee Full Name *
-              </label>
-              <input
-                required
-                type="text"
-                placeholder="e.g. Er. Amitabh Sinha"
-                value={newEmp.full_name}
-                onChange={(e) => setNewEmp({ ...newEmp, full_name: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold"
-              />
+              <label className="block font-bold uppercase text-slate-700 mb-1">Employee Full Name *</label>
+              <input required type="text" placeholder="e.g. Er. Amitabh Sinha" value={newEmp.full_name} onChange={(e) => setNewEmp({ ...newEmp, full_name: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold" />
             </div>
-
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">
-                Designation (Construction / RE / EPC) *
-              </label>
-              <select
-                value={newEmp.designation}
-                onChange={(e) => setNewEmp({ ...newEmp, designation: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold"
-              >
+              <label className="block font-bold uppercase text-slate-700 mb-1">Designation *</label>
+              <select value={newEmp.designation} onChange={(e) => setNewEmp({ ...newEmp, designation: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold">
                 {CONSTRUCTION_DESIGNATIONS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
+                  <option key={d} value={d}>{d}</option>
                 ))}
               </select>
             </div>
-
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">
-                Department *
-              </label>
-              <select
-                value={newEmp.department}
-                onChange={(e) => setNewEmp({ ...newEmp, department: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-              >
+              <label className="block font-bold uppercase text-slate-700 mb-1">Department *</label>
+              <select value={newEmp.department} onChange={(e) => setNewEmp({ ...newEmp, department: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
                 {DEPARTMENTS.map((dept) => (
-                  <option key={dept} value={dept}>
-                    {dept}
-                  </option>
+                  <option key={dept} value={dept}>{dept}</option>
                 ))}
               </select>
             </div>
@@ -782,417 +998,153 @@ function UnifiedHRModulePageContent() {
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">
-                Assigned Project / Site *
-              </label>
-              <input
-                required
-                type="text"
-                value={newEmp.project_site}
-                onChange={(e) => setNewEmp({ ...newEmp, project_site: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-              />
+              <label className="block font-bold uppercase text-slate-700 mb-1">Assigned Site *</label>
+              <input required type="text" value={newEmp.project_site} onChange={(e) => setNewEmp({ ...newEmp, project_site: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono" />
             </div>
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">
-                Date of Joining *
-              </label>
-              <input
-                required
-                type="date"
-                value={newEmp.joining_date}
-                onChange={(e) => setNewEmp({ ...newEmp, joining_date: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
+              <label className="block font-bold uppercase text-slate-700 mb-1">Date of Joining *</label>
+              <input required type="date" value={newEmp.joining_date} onChange={(e) => setNewEmp({ ...newEmp, joining_date: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
             </div>
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">
-                Mobile Number *
-              </label>
-              <input
-                required
-                type="text"
-                placeholder="+91 98350..."
-                value={newEmp.mobile}
-                onChange={(e) => setNewEmp({ ...newEmp, mobile: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
+              <label className="block font-bold uppercase text-slate-700 mb-1">Mobile Number *</label>
+              <input required type="text" placeholder="+91 98350..." value={newEmp.mobile} onChange={(e) => setNewEmp({ ...newEmp, mobile: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
             </div>
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">
-                Email Address
-              </label>
-              <input
-                type="email"
-                placeholder="name@universalengicon.com"
-                value={newEmp.email}
-                onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
+              <label className="block font-bold uppercase text-slate-700 mb-1">Email Address</label>
+              <input type="email" placeholder="name@universalengicon.com" value={newEmp.email} onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
             </div>
           </div>
 
+          {/* Employee Docs: PAN, Aadhaar, Address, Emergency Contact */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
               <label className="block font-bold uppercase text-slate-700 mb-1">PAN Number</label>
-              <input
-                type="text"
-                value={newEmp.pan_no}
-                onChange={(e) => setNewEmp({ ...newEmp, pan_no: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-              />
+              <input type="text" value={newEmp.pan_no} onChange={(e) => setNewEmp({ ...newEmp, pan_no: e.target.value.toUpperCase() })} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono" />
             </div>
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">UAN / PF No.</label>
-              <input
-                type="text"
-                value={newEmp.uan_pf_no}
-                onChange={(e) => setNewEmp({ ...newEmp, uan_pf_no: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-              />
+              <label className="block font-bold uppercase text-slate-700 mb-1">Aadhaar Number</label>
+              <input type="text" maxLength={12} placeholder="12-digit Aadhaar" value={newEmp.aadhaar_no || ''} onChange={(e) => setNewEmp({ ...newEmp, aadhaar_no: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono" />
             </div>
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">
-                Bank Account No.
-              </label>
-              <input
-                type="text"
-                value={newEmp.bank_account}
-                onChange={(e) => setNewEmp({ ...newEmp, bank_account: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-              />
+              <label className="block font-bold uppercase text-slate-700 mb-1">Emergency Contact</label>
+              <input type="text" placeholder="Family Name / Mobile" value={newEmp.emergency_contact || ''} onChange={(e) => setNewEmp({ ...newEmp, emergency_contact: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
             </div>
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">IFSC Code</label>
-              <input
-                type="text"
-                value={newEmp.ifsc_code}
-                onChange={(e) => setNewEmp({ ...newEmp, ifsc_code: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-              />
+              <label className="block font-bold uppercase text-slate-700 mb-1">Residential Address</label>
+              <input type="text" placeholder="Full Address & City" value={newEmp.residential_address || ''} onChange={(e) => setNewEmp({ ...newEmp, residential_address: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
             </div>
           </div>
 
-          {/* Salary Structure */}
-          <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-            <div className="font-extrabold uppercase text-slate-800">
-              Monthly Compensation &amp; Statutory Applicability
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block font-bold uppercase text-slate-700 mb-1">UAN / PF No.</label>
+              <input type="text" value={newEmp.uan_pf_no} onChange={(e) => setNewEmp({ ...newEmp, uan_pf_no: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono" />
             </div>
+            <div>
+              <label className="block font-bold uppercase text-slate-700 mb-1">Bank Account No.</label>
+              <input type="text" value={newEmp.bank_account} onChange={(e) => setNewEmp({ ...newEmp, bank_account: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono" />
+            </div>
+            <div>
+              <label className="block font-bold uppercase text-slate-700 mb-1">IFSC Code</label>
+              <input type="text" value={newEmp.ifsc_code} onChange={(e) => setNewEmp({ ...newEmp, ifsc_code: e.target.value.toUpperCase() })} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono" />
+            </div>
+          </div>
+
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+            <div className="font-extrabold uppercase text-slate-800">Monthly Compensation &amp; Statutory Applicability</div>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Monthly Basic (₹) *</label>
-                <input
-                  required
-                  type="number"
-                  value={newEmp.monthly_basic}
-                  onChange={(e) =>
-                    setNewEmp({ ...newEmp, monthly_basic: Number(e.target.value) })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
-                />
+                <input required type="number" value={newEmp.monthly_basic} onChange={(e) => setNewEmp({ ...newEmp, monthly_basic: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono" />
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Monthly HRA (₹)</label>
-                <input
-                  type="number"
-                  value={newEmp.monthly_hra}
-                  onChange={(e) =>
-                    setNewEmp({ ...newEmp, monthly_hra: Number(e.target.value) })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
-                />
+                <input type="number" value={newEmp.monthly_hra} onChange={(e) => setNewEmp({ ...newEmp, monthly_hra: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono" />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Site / Project Allowance (₹)
-                </label>
-                <input
-                  type="number"
-                  value={newEmp.monthly_site_allowance}
-                  onChange={(e) =>
-                    setNewEmp({ ...newEmp, monthly_site_allowance: Number(e.target.value) })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono"
-                />
+                <label className="block font-bold text-slate-700 mb-1">Site Allowance (₹)</label>
+                <input type="number" value={newEmp.monthly_site_allowance} onChange={(e) => setNewEmp({ ...newEmp, monthly_site_allowance: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono" />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Accounting Cost Allocation
-                </label>
-                <select
-                  value={newEmp.cost_allocation}
-                  onChange={(e) =>
-                    setNewEmp({ ...newEmp, cost_allocation: e.target.value as any })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                >
+                <label className="block font-bold text-slate-700 mb-1">Cost Allocation</label>
+                <select value={newEmp.cost_allocation} onChange={(e) => setNewEmp({ ...newEmp, cost_allocation: e.target.value as any })} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
                   <option value="PROJECT_WIP">Direct Project WIP (Site Staff)</option>
                   <option value="HO_OVERHEAD">Head Office Overhead (HO Staff)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-6 pt-1">
-              <label className="flex items-center gap-2 font-bold text-slate-800">
-                <input
-                  type="checkbox"
-                  checked={newEmp.pf_applicable}
-                  onChange={(e) => setNewEmp({ ...newEmp, pf_applicable: e.target.checked })}
-                />
-                EPF Applicable (12% EE + 13% ER)
-              </label>
-              <label className="flex items-center gap-2 font-bold text-slate-800">
-                <input
-                  type="checkbox"
-                  checked={newEmp.esic_applicable}
-                  onChange={(e) => setNewEmp({ ...newEmp, esic_applicable: e.target.checked })}
-                />
-                ESIC Applicable (if Gross ≤ ₹21,000)
-              </label>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-700">PT State:</span>
-                <select
-                  value={newEmp.state_code}
-                  onChange={(e) => setNewEmp({ ...newEmp, state_code: e.target.value as any })}
-                  className="px-2.5 py-1 border border-slate-300 rounded bg-white"
-                >
-                  <option value="BR">Bihar</option>
-                  <option value="WB">West Bengal</option>
-                  <option value="JH">Jharkhand</option>
-                  <option value="UP">Uttar Pradesh</option>
-                  <option value="DL">Delhi</option>
                 </select>
               </div>
             </div>
           </div>
 
           <div className="flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setActiveTab('MASTER')}
-              className="px-4 py-2.5 border border-slate-300 rounded-lg font-bold text-slate-700"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg shadow-sm"
-            >
-              Submit for HR Manager Approval
-            </button>
+            <button type="button" onClick={() => setActiveTab('MASTER')} className="px-4 py-2.5 border border-slate-300 rounded-lg font-bold text-slate-700">Cancel</button>
+            <button type="submit" className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg shadow-sm">Submit for HR Manager Approval</button>
           </div>
         </form>
       )}
 
-      {/* TAB 3: LABOR MUSTER ROLL & SITE ATTENDANCE */}
+      {/* TAB 3: LABOR MUSTER ROLL */}
       {activeTab === 'MUSTER' && (
         <div className="space-y-6">
-          <form
-            onSubmit={handleSaveMusterEntry}
-            className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4 text-xs"
-          >
+          <form onSubmit={handleSaveMusterEntry} className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
               <div>
-                <h2 className="text-base font-extrabold text-slate-900">
-                  Daily Site Labor Muster Roll &amp; Wage Register
-                </h2>
-                <p className="text-slate-500">
-                  Site Mistri, Bar Bender, Carpenter aur Helper ki daily hajiri, overtime aur net wage record karein.
-                </p>
+                <h2 className="text-base font-extrabold text-slate-900">Daily Site Labor Muster Roll &amp; Wage Register</h2>
+                <p className="text-slate-500">Site Mistri, Bar Bender, Carpenter aur Helper ki daily hajiri aur OT record karein.</p>
               </div>
               <div className="flex items-center gap-2">
                 <label className="font-bold uppercase text-slate-700">Muster Date:</label>
-                <input
-                  type="date"
-                  value={musterDate}
-                  onChange={(e) => setMusterDate(e.target.value)}
-                  className="px-3 py-1.5 border border-slate-300 rounded-lg font-bold bg-amber-50"
-                />
+                <input type="date" value={musterDate} onChange={(e) => setMusterDate(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg font-bold bg-amber-50" />
               </div>
             </div>
-
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div>
-                <label className="block font-bold uppercase text-slate-700 mb-1">
-                  Project Site *
-                </label>
-                <input
-                  required
-                  type="text"
-                  value={newMuster.project_site}
-                  onChange={(e) => setNewMuster({ ...newMuster, project_site: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold uppercase text-slate-700 mb-1">
-                  Contractor / Labor Gang *
-                </label>
-                <input
-                  required
-                  type="text"
-                  placeholder="e.g. Direct Site Labor / Ramesh Contractor"
-                  value={newMuster.contractor_or_gang}
-                  onChange={(e) =>
-                    setNewMuster({ ...newMuster, contractor_or_gang: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold uppercase text-slate-700 mb-1">
-                  Worker / Mistri Name *
-                </label>
-                <input
-                  required
-                  type="text"
-                  placeholder="e.g. Suresh Yadav"
-                  value={newMuster.worker_name}
-                  onChange={(e) => setNewMuster({ ...newMuster, worker_name: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold uppercase text-slate-700 mb-1">
-                  Trade / Skill Category *
-                </label>
-                <select
-                  value={newMuster.skill_category}
-                  onChange={(e) => setNewMuster({ ...newMuster, skill_category: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                >
-                  {LABOR_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <input required type="text" placeholder="Project Site" value={newMuster.project_site} onChange={(e) => setNewMuster({ ...newMuster, project_site: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg font-mono" />
+              <input required type="text" placeholder="Contractor / Gang" value={newMuster.contractor_or_gang} onChange={(e) => setNewMuster({ ...newMuster, contractor_or_gang: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg" />
+              <input required type="text" placeholder="Worker / Mistri Name" value={newMuster.worker_name} onChange={(e) => setNewMuster({ ...newMuster, worker_name: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg font-semibold" />
+              <select value={newMuster.skill_category} onChange={(e) => setNewMuster({ ...newMuster, skill_category: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                {LABOR_CATEGORIES.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
+              </select>
             </div>
-
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div>
-                <label className="block font-bold uppercase text-slate-700 mb-1">
-                  Attendance Shift *
-                </label>
-                <select
-                  value={newMuster.shift_status}
-                  onChange={(e) =>
-                    setNewMuster({
-                      ...newMuster,
-                      shift_status: e.target.value as 'Present' | 'Half-Day' | 'Absent',
-                    })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-bold"
-                >
-                  <option value="Present">Present (Full Day - 1.0)</option>
-                  <option value="Half-Day">Half-Day (0.5)</option>
-                  <option value="Absent">Absent (0.0)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-bold uppercase text-slate-700 mb-1">
-                  Daily Wage Rate (₹) *
-                </label>
-                <input
-                  required
-                  type="number"
-                  value={newMuster.daily_wage_rate}
-                  onChange={(e) =>
-                    setNewMuster({ ...newMuster, daily_wage_rate: Number(e.target.value) })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold uppercase text-slate-700 mb-1">
-                  Overtime (Hours)
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  value={newMuster.overtime_hours}
-                  onChange={(e) =>
-                    setNewMuster({ ...newMuster, overtime_hours: Number(e.target.value) })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                />
-              </div>
-
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg shadow-sm"
-                >
-                  + Save Muster Attendance
-                </button>
-              </div>
+              <select value={newMuster.shift_status} onChange={(e) => setNewMuster({ ...newMuster, shift_status: e.target.value as any })} className="px-3 py-2 border border-slate-300 rounded-lg bg-white font-bold">
+                <option value="Present">Present (Full Day - 1.0)</option>
+                <option value="Half-Day">Half-Day (0.5)</option>
+                <option value="Absent">Absent (0.0)</option>
+              </select>
+              <input required type="number" placeholder="Daily Wage Rate (₹)" value={newMuster.daily_wage_rate} onChange={(e) => setNewMuster({ ...newMuster, daily_wage_rate: Number(e.target.value) })} className="px-3 py-2 border border-slate-300 rounded-lg font-mono" />
+              <input type="number" step="0.5" min="0" placeholder="OT Hours" value={newMuster.overtime_hours} onChange={(e) => setNewMuster({ ...newMuster, overtime_hours: Number(e.target.value) })} className="px-3 py-2 border border-slate-300 rounded-lg font-mono" />
+              <button type="submit" className="py-2.5 px-4 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg">+ Save Attendance</button>
             </div>
           </form>
 
-          {/* Muster Roll Table */}
           <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <span className="text-xs font-extrabold uppercase text-slate-800">
-                Muster Sheet for {musterDate} ({musterList.length} Workers)
-              </span>
-              <span className="font-mono text-sm font-extrabold text-emerald-800">
-                Total Daily Wage: ₹{totalDailyMusterWage.toLocaleString('en-IN')}
-              </span>
+            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+              <span className="font-extrabold uppercase text-slate-800">Muster Sheet for {musterDate} ({musterList.length})</span>
+              <span className="font-mono text-sm font-extrabold text-emerald-800">Total Wage: ₹{totalDailyMusterWage.toLocaleString('en-IN')}</span>
             </div>
             <div className="overflow-x-auto">
               {musterLoading ? (
-                <div className="p-6 text-center text-xs text-slate-500">Loading muster sheet...</div>
+                <div className="p-6 text-center text-xs text-slate-500">Loading...</div>
               ) : musterList.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500">
-                  Is date ({musterDate}) ke liye abhi koi labor entry nahi hai. Upar form se attendance add karein.
-                </div>
+                <div className="p-8 text-center text-xs text-slate-500">No entries for {musterDate}.</div>
               ) : (
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-100 border-b border-slate-200 font-bold uppercase text-slate-600">
-                      <th className="py-3 px-4">Worker Name</th>
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-100 border-b border-slate-200 font-bold uppercase text-slate-600">
+                    <tr>
+                      <th className="py-3 px-4">Worker</th>
                       <th className="py-3 px-4">Category</th>
                       <th className="py-3 px-4">Site / Gang</th>
                       <th className="py-3 px-4">Shift</th>
-                      <th className="py-3 px-4">Rate &amp; OT</th>
                       <th className="py-3 px-4 text-right">Net Wage (₹)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {musterList.map((row) => (
-                      <tr key={row.id} className="hover:bg-slate-50">
-                        <td className="py-2.5 px-4 font-bold text-slate-900">{row.worker_name}</td>
+                      <tr key={row.id}>
+                        <td className="py-2.5 px-4 font-bold">{row.worker_name}</td>
                         <td className="py-2.5 px-4">{row.skill_category}</td>
-                        <td className="py-2.5 px-4">
-                          <span className="font-mono font-semibold">{row.project_site}</span> •{' '}
-                          {row.contractor_or_gang}
-                        </td>
-                        <td className="py-2.5 px-4">
-                          <span
-                            className={`px-2 py-0.5 rounded font-bold ${
-                              row.shift_status === 'Present'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : row.shift_status === 'Half-Day'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-rose-100 text-rose-800'
-                            }`}
-                          >
-                            {row.shift_status}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-4 font-mono">
-                          ₹{Number(row.daily_wage_rate).toLocaleString('en-IN')} (+{row.overtime_hours}h OT)
-                        </td>
-                        <td className="py-2.5 px-4 text-right font-mono font-extrabold text-slate-900">
-                          ₹{Number(row.net_wage_payable || 0).toLocaleString('en-IN')}
-                        </td>
+                        <td className="py-2.5 px-4">{row.project_site} • {row.contractor_or_gang}</td>
+                        <td className="py-2.5 px-4 font-bold">{row.shift_status}</td>
+                        <td className="py-2.5 px-4 text-right font-mono font-bold">₹{Number(row.net_wage_payable || 0).toLocaleString('en-IN')}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1203,126 +1155,228 @@ function UnifiedHRModulePageContent() {
         </div>
       )}
 
-      {/* TAB 4: OFFER & APPOINTMENT LETTER GENERATOR */}
-      {activeTab === 'LETTERS' && (
-        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-          <div className="p-4 bg-slate-50 border-b border-slate-200">
-            <h2 className="text-sm font-extrabold uppercase text-slate-800">
-              Corporate Offer Letter &amp; Appointment Letter Desk
-            </h2>
-            <p className="text-xs text-slate-500">
-              Sirf HR Manager dwara approved (ACTIVE) employees ke liye letters aur IT Login request generate kiye ja sakte hain.
-            </p>
-          </div>
-          <div className="divide-y divide-slate-200">
-            {employees.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500">
-                Pehle Add New Staff tab se employee add karein.
-              </div>
-            ) : (
-              employees.map((emp) => {
-                const isApproved = emp.status === 'ACTIVE';
-                return (
-                  <div
-                    key={emp.employee_code}
-                    className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:bg-slate-50"
-                  >
-                    <div>
-                      <div className="font-bold text-sm text-slate-900">
-                        {emp.full_name}{' '}
-                        <span className="font-mono text-xs text-sky-800">({emp.employee_code})</span>
-                      </div>
-                      <div className="text-xs text-slate-600">
-                        {emp.designation} • {emp.department} • Posting: {emp.project_site} • DOJ:{' '}
-                        {emp.joining_date}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {isApproved ? (
-                        <>
-                          <button
-                            onClick={() => setLetterModal({ type: 'OFFER', emp })}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-amber-100 text-amber-950 border border-amber-300 rounded-lg hover:bg-amber-200 cursor-pointer"
-                          >
-                            <FileText className="w-4 h-4" />
-                            Generate Offer Letter
-                          </button>
-                          <button
-                            onClick={() => setLetterModal({ type: 'APPOINTMENT', emp })}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-sky-700 text-white rounded-lg hover:bg-sky-800 cursor-pointer"
-                          >
-                            <Award className="w-4 h-4" />
-                            Generate Appointment Letter
-                          </button>
-                          <Link
-                            href={`/hr-provisioning?empCode=${encodeURIComponent(emp.employee_code)}`}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-indigo-700 text-white rounded-lg hover:bg-indigo-800"
-                          >
-                            <KeyRound className="w-4 h-4" />
-                            IT Login Request
-                          </Link>
-                        </>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-lg">
-                          <Clock className="w-3.5 h-3.5" />
-                          Pending HR Manager Approval
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
+      {/* TAB 4: LEAVES (CL / SL / EL) */}
+      {activeTab === 'LEAVES' && (
+        <div className="space-y-6">
+          <form onSubmit={handleSaveLeaveRequest} className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4 text-xs">
+            <h2 className="text-base font-extrabold text-slate-900 border-b pb-2">Apply Leave Request (CL / SL / EL)</h2>
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+              <select required value={newLeave.employee_code} onChange={(e) => setNewLeave({ ...newLeave, employee_code: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold">
+                <option value="">Select Employee</option>
+                {employees.map((emp) => (
+                  <option key={emp.employee_code} value={emp.employee_code}>
+                    {emp.full_name} ({emp.employee_code})
+                  </option>
+                ))}
+              </select>
+              <select value={newLeave.leave_type} onChange={(e) => setNewLeave({ ...newLeave, leave_type: e.target.value as any })} className="px-3 py-2 border border-slate-300 rounded-lg bg-white font-bold">
+                <option value="CL">Casual Leave (CL)</option>
+                <option value="SL">Sick Leave (SL)</option>
+                <option value="EL">Earned Leave (EL)</option>
+              </select>
+              <input type="date" required value={newLeave.from_date} onChange={(e) => setNewLeave({ ...newLeave, from_date: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg" />
+              <input type="date" required value={newLeave.to_date} onChange={(e) => setNewLeave({ ...newLeave, to_date: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg" />
+              <input type="number" step="0.5" min="0.5" required value={newLeave.total_days} onChange={(e) => setNewLeave({ ...newLeave, total_days: Number(e.target.value) })} placeholder="Days" className="px-3 py-2 border border-slate-300 rounded-lg font-mono" />
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <input type="text" placeholder="Reason for leave..." value={newLeave.reason} onChange={(e) => setNewLeave({ ...newLeave, reason: e.target.value })} className="flex-1 px-3 py-2 border border-slate-300 rounded-lg" />
+              <button type="submit" className="px-5 py-2 bg-indigo-700 hover:bg-indigo-800 text-white font-bold rounded-lg">Submit Leave Request</button>
+            </div>
+          </form>
+
+          <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-100 border-b border-slate-200 font-bold uppercase text-slate-600">
+                <tr>
+                  <th className="py-3 px-4">Employee</th>
+                  <th className="py-3 px-4">Type</th>
+                  <th className="py-3 px-4">Dates</th>
+                  <th className="py-3 px-4">Days</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">HR Approval</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {leaveList.length === 0 ? (
+                  <tr><td colSpan={6} className="p-8 text-center text-slate-500">No leave requests yet.</td></tr>
+                ) : leaveList.map((lr) => (
+                  <tr key={lr.id}>
+                    <td className="py-3 px-4 font-bold">{lr.employee_name} <span className="font-mono text-slate-500">({lr.employee_code})</span></td>
+                    <td className="py-3 px-4 font-bold text-indigo-800">{lr.leave_type}</td>
+                    <td className="py-3 px-4">{lr.from_date} to {lr.to_date}</td>
+                    <td className="py-3 px-4 font-mono font-bold">{lr.total_days}</td>
+                    <td className="py-3 px-4">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${lr.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : lr.status === 'REJECTED' ? 'bg-rose-50 text-rose-800 border-rose-300' : 'bg-amber-50 text-amber-800 border-amber-300'}`}>
+                        {lr.status}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      {lr.status === 'PENDING_HR_APPROVAL' && canHrApprove ? (
+                        <div className="inline-flex gap-1.5">
+                          <button onClick={() => handleLeaveDecision(lr, 'APPROVED')} className="px-2.5 py-1 bg-emerald-700 text-white rounded font-bold">Approve</button>
+                          <button onClick={() => handleLeaveDecision(lr, 'REJECTED')} className="px-2.5 py-1 bg-rose-600 text-white rounded font-bold">Reject</button>
+                        </div>
+                      ) : <span className="text-slate-400">-</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* TAB 5: MONTHLY STATUTORY PAYROLL & FINANCE LEDGER POSTING */}
+      {/* TAB 5: SALARY ADVANCE LEDGER */}
+      {activeTab === 'ADVANCES' && (
+        <div className="space-y-6">
+          <form onSubmit={handleSaveAdvance} className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4 text-xs">
+            <h2 className="text-base font-extrabold text-slate-900 border-b pb-2">Issue Employee Salary Advance</h2>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <select required value={newAdvance.employee_code} onChange={(e) => setNewAdvance({ ...newAdvance, employee_code: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold">
+                <option value="">Select Employee</option>
+                {employees.map((emp) => (
+                  <option key={emp.employee_code} value={emp.employee_code}>
+                    {emp.full_name} ({emp.employee_code})
+                  </option>
+                ))}
+              </select>
+              <input type="date" required value={newAdvance.advance_date} onChange={(e) => setNewAdvance({ ...newAdvance, advance_date: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg" />
+              <input type="number" min="100" required value={newAdvance.amount} onChange={(e) => setNewAdvance({ ...newAdvance, amount: Number(e.target.value) })} placeholder="Amount (₹)" className="px-3 py-2 border border-slate-300 rounded-lg font-mono font-bold" />
+              <input type="text" placeholder="Reason / Remark" value={newAdvance.reason} onChange={(e) => setNewAdvance({ ...newAdvance, reason: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg" />
+            </div>
+            <div className="flex justify-end">
+              <button type="submit" className="px-5 py-2 bg-teal-700 hover:bg-teal-800 text-white font-bold rounded-lg">Submit Advance Request</button>
+            </div>
+          </form>
+
+          <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-100 border-b border-slate-200 font-bold uppercase text-slate-600">
+                <tr>
+                  <th className="py-3 px-4">Employee</th>
+                  <th className="py-3 px-4">Date</th>
+                  <th className="py-3 px-4 text-right">Amount (₹)</th>
+                  <th className="py-3 px-4 text-right">Recovered (₹)</th>
+                  <th className="py-3 px-4 text-right">Balance (₹)</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">HR Approval</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {advanceList.length === 0 ? (
+                  <tr><td colSpan={7} className="p-8 text-center text-slate-500">No salary advances recorded yet.</td></tr>
+                ) : advanceList.map((adv) => (
+                  <tr key={adv.id}>
+                    <td className="py-3 px-4 font-bold">{adv.employee_name} <span className="font-mono text-slate-500">({adv.employee_code})</span></td>
+                    <td className="py-3 px-4">{adv.advance_date}</td>
+                    <td className="py-3 px-4 text-right font-mono font-bold">₹{Number(adv.amount).toLocaleString('en-IN')}</td>
+                    <td className="py-3 px-4 text-right font-mono text-emerald-700">₹{Number(adv.recovered_amount).toLocaleString('en-IN')}</td>
+                    <td className="py-3 px-4 text-right font-mono font-extrabold text-amber-800">₹{Number(adv.balance_amount ?? (adv.amount - adv.recovered_amount)).toLocaleString('en-IN')}</td>
+                    <td className="py-3 px-4">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${adv.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : adv.status === 'REJECTED' ? 'bg-rose-50 text-rose-800 border-rose-300' : 'bg-amber-50 text-amber-800 border-amber-300'}`}>
+                        {adv.status}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      {adv.status === 'PENDING_HR_APPROVAL' && canHrApprove ? (
+                        <div className="inline-flex gap-1.5">
+                          <button onClick={() => handleAdvanceDecision(adv, 'APPROVED')} className="px-2.5 py-1 bg-emerald-700 text-white rounded font-bold">Approve</button>
+                          <button onClick={() => handleAdvanceDecision(adv, 'REJECTED')} className="px-2.5 py-1 bg-rose-600 text-white rounded font-bold">Reject</button>
+                        </div>
+                      ) : <span className="text-slate-400">-</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: OFFER, APPOINTMENT, TRANSFER & RESIGNATION LETTERS */}
+      {activeTab === 'LETTERS' && (
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-extrabold uppercase text-slate-800">
+                Corporate HR Letters Desk (Offer, Appointment, Site Transfer &amp; Resignation)
+              </h2>
+              <p className="text-xs text-slate-500">Sirf HR Manager dwara approved (ACTIVE) employees ke liye printable A4 letters generate honge.</p>
+            </div>
+            <div className="flex flex-wrap gap-3 text-xs">
+              <label className="flex items-center gap-1.5 font-bold">
+                Transfer To:
+                <input type="text" value={transferToSite} onChange={(e) => setTransferToSite(e.target.value)} className="w-28 px-2 py-1 border rounded font-mono" />
+              </label>
+              <label className="flex items-center gap-1.5 font-bold">
+                Last Working Day:
+                <input type="date" value={lastWorkingDate} onChange={(e) => setLastWorkingDate(e.target.value)} className="px-2 py-1 border rounded" />
+              </label>
+            </div>
+          </div>
+          <div className="divide-y divide-slate-200">
+            {employees.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">Pehle Add Staff tab se employee add karein.</div>
+            ) : employees.map((emp) => {
+              const isApproved = emp.status === 'ACTIVE';
+              return (
+                <div key={emp.employee_code} className="p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 hover:bg-slate-50">
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">
+                      {emp.full_name} <span className="font-mono text-xs text-sky-800">({emp.employee_code})</span>
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      {emp.designation} • {emp.department} • Site: {emp.project_site} • DOJ: {emp.joining_date}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {isApproved ? (
+                      <>
+                        <button onClick={() => setLetterModal({ type: 'OFFER', emp })} className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold bg-amber-100 text-amber-950 border border-amber-300 rounded-lg hover:bg-amber-200 cursor-pointer">
+                          <FileText className="w-3.5 h-3.5" /> Offer
+                        </button>
+                        <button onClick={() => setLetterModal({ type: 'APPOINTMENT', emp })} className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold bg-sky-700 text-white rounded-lg hover:bg-sky-800 cursor-pointer">
+                          <Award className="w-3.5 h-3.5" /> Appointment
+                        </button>
+                        <button onClick={() => setLetterModal({ type: 'TRANSFER', emp })} className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold bg-indigo-700 text-white rounded-lg hover:bg-indigo-800 cursor-pointer">
+                          <ArrowRightLeft className="w-3.5 h-3.5" /> Site Transfer
+                        </button>
+                        <button onClick={() => setLetterModal({ type: 'RESIGNATION', emp })} className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold bg-rose-700 text-white rounded-lg hover:bg-rose-800 cursor-pointer">
+                          <FileX2 className="w-3.5 h-3.5" /> Resignation
+                        </button>
+                      </>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-lg">
+                        <Clock className="w-3.5 h-3.5" /> Pending HR Approval
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 7: PAYROLL & GL */}
       {activeTab === 'PAYROLL' && (
         <div className="space-y-6">
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <label className="text-xs font-bold uppercase text-slate-700">Payroll Month:</label>
-              <input
-                type="month"
-                value={payrollMonth}
-                onChange={(e) => setPayrollMonth(e.target.value)}
-                className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-bold"
-              />
+              <input type="month" value={payrollMonth} onChange={(e) => setPayrollMonth(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-bold" />
             </div>
-
             <div className="flex flex-wrap gap-2">
-              <button
-                disabled={payrollLoading}
-                onClick={() => handleRunPayroll(false)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-amber-400 hover:bg-amber-500 text-slate-900 rounded-lg cursor-pointer"
-              >
-                <Calculator className="w-4 h-4" />
-                1. Calculate Statutory Payroll
+              <button disabled={payrollLoading} onClick={() => handleRunPayroll(false)} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-amber-400 hover:bg-amber-500 text-slate-900 rounded-lg cursor-pointer">
+                <Calculator className="w-4 h-4" /> 1. Calculate Payroll
               </button>
-
               {payrollResult && !payrollHrApproved && (
-                <button
-                  disabled={!canHrApprove}
-                  onClick={() => {
-                    if (!canHrApprove) return;
-                    setPayrollHrApproved(true);
-                    setSuccessMsg(`Payroll for ${payrollMonth} HR Manager dwara Approve ho gaya hai! Ab Finance Ledger mein post kiya ja sakta hai.`);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-indigo-700 hover:bg-indigo-800 disabled:bg-slate-300 text-white rounded-lg cursor-pointer"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  2. Approve Payroll (HR Manager)
+                <button disabled={!canHrApprove} onClick={() => { if (!canHrApprove) return; setPayrollHrApproved(true); setSuccessMsg(`Payroll for ${payrollMonth} HR Manager dwara Approve ho gaya hai!`); }} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-indigo-700 hover:bg-indigo-800 disabled:bg-slate-300 text-white rounded-lg cursor-pointer">
+                  <ShieldCheck className="w-4 h-4" /> 2. Approve Payroll (HR)
                 </button>
               )}
-
-              <button
-                disabled={payrollLoading || !payrollHrApproved || !canPostPayrollGl}
-                onClick={() => handleRunPayroll(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-500 text-white rounded-lg cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-                3. Post JV to Finance Ledger
+              <button disabled={payrollLoading || !payrollHrApproved || !canPostPayrollGl} onClick={() => handleRunPayroll(true)} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-500 text-white rounded-lg cursor-pointer">
+                <Send className="w-4 h-4" /> 3. Post JV to Finance Ledger
               </button>
             </div>
           </div>
@@ -1333,267 +1387,99 @@ function UnifiedHRModulePageContent() {
                 <tr className="bg-slate-100 border-b border-slate-200 font-bold uppercase text-slate-600">
                   <th className="py-3 px-4">Employee</th>
                   <th className="py-3 px-4">Monthly Gross</th>
-                  <th className="py-3 px-4">Paid Days (of 30)</th>
+                  <th className="py-3 px-4">Paid Days</th>
                   <th className="py-3 px-4">Sec 392 TDS (₹)</th>
                   <th className="py-3 px-4">Advance Recovery (₹)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {employees
-                  .filter((emp) => emp.status === 'ACTIVE')
-                  .map((emp) => {
-                    const gross =
-                      Number(emp.monthly_basic) +
-                      Number(emp.monthly_hra) +
-                      Number(emp.monthly_site_allowance);
-                    return (
-                      <tr key={emp.employee_code}>
-                        <td className="py-2.5 px-4">
-                          <div className="font-bold">{emp.full_name}</div>
-                          <div className="text-[11px] text-slate-500">
-                            {emp.employee_code} • {emp.designation}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-4 font-mono font-bold">
-                          ₹{gross.toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-2.5 px-4">
-                          <input
-                            type="number"
-                            max={31}
-                            value={daysWorkedMap[emp.employee_code] ?? 30}
-                            onChange={(e) =>
-                              setDaysWorkedMap({
-                                ...daysWorkedMap,
-                                [emp.employee_code]: Number(e.target.value),
-                              })
-                            }
-                            className="w-16 px-2 py-1 border border-slate-300 rounded font-mono"
-                          />
-                        </td>
-                        <td className="py-2.5 px-4">
-                          <input
-                            type="number"
-                            value={tdsMap[emp.employee_code] ?? 0}
-                            onChange={(e) =>
-                              setTdsMap({
-                                ...tdsMap,
-                                [emp.employee_code]: Number(e.target.value),
-                              })
-                            }
-                            className="w-24 px-2 py-1 border border-slate-300 rounded font-mono"
-                          />
-                        </td>
-                        <td className="py-2.5 px-4">
-                          <input
-                            type="number"
-                            value={advMap[emp.employee_code] ?? 0}
-                            onChange={(e) =>
-                              setAdvMap({
-                                ...advMap,
-                                [emp.employee_code]: Number(e.target.value),
-                              })
-                            }
-                            className="w-24 px-2 py-1 border border-slate-300 rounded font-mono"
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
+                {employees.filter((emp) => emp.status === 'ACTIVE').map((emp) => {
+                  const gross = Number(emp.monthly_basic) + Number(emp.monthly_hra) + Number(emp.monthly_site_allowance);
+                  return (
+                    <tr key={emp.employee_code}>
+                      <td className="py-2.5 px-4"><div className="font-bold">{emp.full_name}</div><div className="text-[11px] text-slate-500">{emp.employee_code}</div></td>
+                      <td className="py-2.5 px-4 font-mono font-bold">₹{gross.toLocaleString('en-IN')}</td>
+                      <td className="py-2.5 px-4"><input type="number" max={31} value={daysWorkedMap[emp.employee_code] ?? 30} onChange={(e) => setDaysWorkedMap({ ...daysWorkedMap, [emp.employee_code]: Number(e.target.value) })} className="w-16 px-2 py-1 border border-slate-300 rounded font-mono" /></td>
+                      <td className="py-2.5 px-4"><input type="number" value={tdsMap[emp.employee_code] ?? 0} onChange={(e) => setTdsMap({ ...tdsMap, [emp.employee_code]: Number(e.target.value) })} className="w-24 px-2 py-1 border border-slate-300 rounded font-mono" /></td>
+                      <td className="py-2.5 px-4"><input type="number" value={advMap[emp.employee_code] ?? 0} onChange={(e) => setAdvMap({ ...advMap, [emp.employee_code]: Number(e.target.value) })} className="w-24 px-2 py-1 border border-slate-300 rounded font-mono" /></td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-
-          {payrollResult && (
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-                <div className="flex items-center gap-2">
-                  <span className="font-extrabold uppercase text-slate-900">
-                    Statutory Summary ({payrollResult.voucherNo})
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                      payrollHrApproved
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                        : 'bg-amber-50 text-amber-800 border-amber-300'
-                    }`}
-                  >
-                    {payrollHrApproved ? 'HR Manager Approved' : 'Pending HR Approval'}
-                  </span>
-                </div>
-                <span className="font-mono font-extrabold text-emerald-800 text-sm">
-                  Net Bank Payout: ₹{payrollResult.summary.totalNetSalaryPayable.toLocaleString('en-IN')}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div className="p-3 bg-slate-50 rounded border">
-                  Gross: <strong>₹{payrollResult.summary.totalGross.toLocaleString('en-IN')}</strong>
-                </div>
-                <div className="p-3 bg-slate-50 rounded border">
-                  Total EPF: <strong>₹{payrollResult.summary.totalEpfPayable.toLocaleString('en-IN')}</strong>
-                </div>
-                <div className="p-3 bg-slate-50 rounded border">
-                  ESIC + PT:{' '}
-                  <strong>
-                    ₹
-                    {(
-                      payrollResult.summary.totalEsicPayable +
-                      payrollResult.summary.totalPtPayable
-                    ).toLocaleString('en-IN')}
-                  </strong>
-                </div>
-                <div className="p-3 bg-slate-50 rounded border">
-                  TDS + Adv:{' '}
-                  <strong>
-                    ₹
-                    {(
-                      payrollResult.summary.totalTdsPayable +
-                      payrollResult.summary.totalAdvanceRecovered
-                    ).toLocaleString('en-IN')}
-                  </strong>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
-      {/* PRINTABLE OFFER / APPOINTMENT LETTER MODAL */}
+      {/* PRINTABLE LETTER MODAL (OFFER / APPOINTMENT / SITE TRANSFER / RESIGNATION) */}
       {letterModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-xl border border-slate-300 shadow-2xl w-full max-w-3xl overflow-hidden my-8">
             <div className="p-4 bg-slate-900 text-white flex items-center justify-between print:hidden">
-              <span className="text-sm font-bold">
-                {letterModal.type === 'OFFER'
-                  ? 'Corporate Offer Letter Preview'
-                  : 'Official Appointment Letter Preview'}
-              </span>
+              <span className="text-sm font-bold">{letterModal.type} Letter Preview</span>
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-400 text-slate-950 font-bold text-xs rounded-lg"
-                >
-                  <Printer className="w-4 h-4" />
-                  Print / Save PDF
+                <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-400 text-slate-950 font-bold text-xs rounded-lg">
+                  <Printer className="w-4 h-4" /> Print / Save PDF
                 </button>
-                <button onClick={() => setLetterModal(null)}>
-                  <X className="w-5 h-5 text-slate-300" />
-                </button>
+                <button onClick={() => setLetterModal(null)}><X className="w-5 h-5 text-slate-300" /></button>
               </div>
             </div>
 
             <div className="p-8 space-y-5 text-sm leading-relaxed text-slate-900">
-              {/* Corporate Letterhead */}
               <div className="border-b-2 border-slate-900 pb-4 flex items-center justify-between">
                 <div>
-                  <h2 className="text-xl font-black tracking-tight text-slate-950">
-                    UNIVERSAL ENGICON PVT. LTD.
-                  </h2>
-                  <p className="text-xs font-semibold text-slate-600">
-                    Civil Construction • Infrastructure / EPC • Real Estate Development
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Corporate Head Office: Patna, Bihar • Email: hr@universalengicon.com
-                  </p>
+                  <h2 className="text-xl font-black tracking-tight text-slate-950">UNIVERSAL ENGICON PVT. LTD.</h2>
+                  <p className="text-xs font-semibold text-slate-600">Civil Construction • Infrastructure / EPC • Real Estate Development</p>
+                  <p className="text-xs text-slate-500">Corporate Head Office: Patna, Bihar • Email: hr@universalengicon.com</p>
                 </div>
                 <Building2 className="w-10 h-10 text-sky-800" />
               </div>
 
               <div className="flex justify-between text-xs font-semibold">
-                <div>
-                  Ref No:{' '}
-                  <span className="font-mono">
-                    UEPL/HR/{letterModal.type}/2026/{letterModal.emp.employee_code}
-                  </span>
-                </div>
+                <div>Ref: <span className="font-mono">UEPL/HR/{letterModal.type}/2026/{letterModal.emp.employee_code}</span></div>
                 <div>Date: {new Date().toLocaleDateString('en-IN')}</div>
               </div>
 
               <div className="text-center font-extrabold uppercase underline text-base tracking-wide pt-2">
-                {letterModal.type === 'OFFER'
-                  ? 'LETTER OF OFFER OF EMPLOYMENT'
-                  : 'LETTER OF APPOINTMENT'}
+                {letterModal.type === 'OFFER' && 'LETTER OF OFFER OF EMPLOYMENT'}
+                {letterModal.type === 'APPOINTMENT' && 'LETTER OF APPOINTMENT'}
+                {letterModal.type === 'TRANSFER' && 'SITE TRANSFER ORDER'}
+                {letterModal.type === 'RESIGNATION' && 'RESIGNATION ACCEPTANCE & RELIEVING LETTER'}
               </div>
 
               <div>
                 <p className="font-bold">To,</p>
                 <p className="font-bold text-base">{letterModal.emp.full_name}</p>
-                <p className="text-xs text-slate-600">
-                  Employee ID: {letterModal.emp.employee_code} | Mobile: {letterModal.emp.mobile}
+                <p className="text-xs text-slate-600">Employee ID: {letterModal.emp.employee_code} | Mobile: {letterModal.emp.mobile}</p>
+              </div>
+
+              <p>Dear <strong>{letterModal.emp.full_name}</strong>,</p>
+
+              {letterModal.type === 'TRANSFER' ? (
+                <p>
+                  In the interest of project execution and operational requirements, the management of <strong>UNIVERSAL ENGICON PVT. LTD.</strong> hereby transfers you from your current posting at <strong>{letterModal.emp.project_site}</strong> to <strong>{transferToSite}</strong> with immediate effect. You are requested to hand over site charges to the Project Manager and report to the new site office.
                 </p>
-              </div>
-
-              <p>
-                Dear <strong>{letterModal.emp.full_name}</strong>,
-              </p>
-
-              <p>
-                {letterModal.type === 'OFFER'
-                  ? `With reference to your application and subsequent interview, the management of UNIVERSAL ENGICON PVT. LTD. is pleased to offer you the position of `
-                  : `Consequent to your acceptance of our offer, the management of UNIVERSAL ENGICON PVT. LTD. is pleased to formally appoint you to the post of `}
-                <strong>{letterModal.emp.designation}</strong> in the{' '}
-                <strong>{letterModal.emp.department}</strong> department, initially posted at{' '}
-                <strong>{letterModal.emp.project_site}</strong> with effect from{' '}
-                <strong>{letterModal.emp.joining_date}</strong>.
-              </p>
-
-              <div className="border border-slate-300 rounded-lg overflow-hidden text-xs">
-                <div className="bg-slate-100 px-4 py-2 font-extrabold uppercase">
-                  Monthly Compensation Structure
-                </div>
-                <div className="p-4 space-y-1.5">
-                  <div className="flex justify-between">
-                    <span>Basic Salary</span>
-                    <span className="font-mono font-bold">
-                      ₹{Number(letterModal.emp.monthly_basic).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>House Rent Allowance (HRA)</span>
-                    <span className="font-mono font-bold">
-                      ₹{Number(letterModal.emp.monthly_hra).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Site / Project Execution Allowance</span>
-                    <span className="font-mono font-bold">
-                      ₹{Number(letterModal.emp.monthly_site_allowance).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  <div className="flex justify-between border-t border-slate-300 pt-2 font-extrabold text-sm">
-                    <span>Total Monthly Gross Emoluments</span>
-                    <span className="font-mono">
-                      ₹
-                      {(
-                        Number(letterModal.emp.monthly_basic) +
-                        Number(letterModal.emp.monthly_hra) +
-                        Number(letterModal.emp.monthly_site_allowance)
-                      ).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <p className="text-xs text-slate-700">
-                1. Your services are transferable to any project site, branch, or subsidiary of
-                UNIVERSAL ENGICON PVT. LTD. across India as per operational requirements.
-                <br />
-                2. Statutory deductions including EPF, ESIC, Professional Tax, and Income Tax (TDS)
-                shall be governed by prevailing Indian labour and tax laws.
-              </p>
+              ) : letterModal.type === 'RESIGNATION' ? (
+                <p>
+                  With reference to your resignation letter, we hereby confirm that your resignation from the post of <strong>{letterModal.emp.designation}</strong> ({letterModal.emp.department}) has been accepted. You shall stand relieved from your duties at <strong>{letterModal.emp.project_site}</strong> effective close of business hours on <strong>{lastWorkingDate}</strong>, subject to full and final settlement clearance.
+                </p>
+              ) : (
+                <p>
+                  {letterModal.type === 'OFFER'
+                    ? 'The management of UNIVERSAL ENGICON PVT. LTD. is pleased to offer you the position of '
+                    : 'Consequent to your acceptance of our offer, the management of UNIVERSAL ENGICON PVT. LTD. is pleased to appoint you as '}
+                  <strong>{letterModal.emp.designation}</strong> in the <strong>{letterModal.emp.department}</strong> department, posted at <strong>{letterModal.emp.project_site}</strong> w.e.f. <strong>{letterModal.emp.joining_date}</strong>.
+                </p>
+              )}
 
               <div className="pt-8 flex justify-between items-end text-xs font-bold">
                 <div>
                   <p>Accepted &amp; Signed By:</p>
-                  <p className="mt-8 border-t border-slate-400 pt-1">
-                    {letterModal.emp.full_name}
-                  </p>
+                  <p className="mt-8 border-t border-slate-400 pt-1">{letterModal.emp.full_name}</p>
                 </div>
                 <div className="text-right">
                   <p>For UNIVERSAL ENGICON PVT. LTD.</p>
-                  <p className="mt-8 border-t border-slate-400 pt-1">
-                    Authorized Signatory / HR &amp; Managing Director
-                  </p>
+                  <p className="mt-8 border-t border-slate-400 pt-1">Authorized Signatory / HR &amp; Managing Director</p>
                 </div>
               </div>
             </div>
