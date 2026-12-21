@@ -4,6 +4,8 @@ import React, { useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { getClientErpRole } from '@/lib/erp-session';
+import type { ErpRole } from '@/lib/rbac';
 import {
   Users,
   UserPlus,
@@ -20,7 +22,12 @@ import {
   Briefcase,
   HardHat,
   KeyRound,
+  ShieldCheck,
+  Clock,
 } from 'lucide-react';
+
+const HR_APPROVER_ROLES: ErpRole[] = ['HR_MANAGER', 'MD', 'ADMIN'];
+const FINANCE_POST_ROLES: ErpRole[] = ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'];
 
 const CONSTRUCTION_DESIGNATIONS = [
   'Project Director',
@@ -106,11 +113,19 @@ type HrTabType = 'MASTER' | 'ADD_STAFF' | 'MUSTER' | 'LETTERS' | 'PAYROLL';
 
 function UnifiedHRModulePageContent() {
   const searchParams = useSearchParams();
+  const [role, setRole] = useState<ErpRole | null>(null);
   const [activeTab, setActiveTab] = useState<HrTabType>('MASTER');
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const canHrApprove = role ? HR_APPROVER_ROLES.includes(role) : false;
+  const canPostPayrollGl = role ? FINANCE_POST_ROLES.includes(role) : false;
+
+  useEffect(() => {
+    setRole(getClientErpRole());
+  }, []);
 
   // Sync URL ?tab=... with activeTab
   useEffect(() => {
@@ -154,7 +169,7 @@ function UnifiedHRModulePageContent() {
     pf_applicable: true,
     esic_applicable: false,
     state_code: 'BR',
-    status: 'ACTIVE',
+    status: 'PENDING_HR_APPROVAL',
   });
 
   // Labor Muster Roll State
@@ -179,12 +194,13 @@ function UnifiedHRModulePageContent() {
     emp: EmployeeRecord;
   } | null>(null);
 
-  // Payroll State
+  // Payroll State + HR Manager Approval Gate
   const [payrollMonth, setPayrollMonth] = useState('2026-12');
   const [daysWorkedMap, setDaysWorkedMap] = useState<Record<string, number>>({});
   const [tdsMap, setTdsMap] = useState<Record<string, number>>({});
   const [advMap, setAdvMap] = useState<Record<string, number>>({});
   const [payrollResult, setPayrollResult] = useState<any>(null);
+  const [payrollHrApproved, setPayrollHrApproved] = useState(false);
   const [payrollLoading, setPayrollLoading] = useState(false);
 
   const loadEmployees = async () => {
@@ -228,6 +244,10 @@ function UnifiedHRModulePageContent() {
     setNewMuster((prev) => ({ ...prev, attendance_date: musterDate }));
   }, [musterDate]);
 
+  useEffect(() => {
+    setPayrollHrApproved(false);
+  }, [payrollMonth]);
+
   const handleSaveNewStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -241,6 +261,7 @@ function UnifiedHRModulePageContent() {
     const { error } = await supabase.from('corporate_hr_employees').insert([
       {
         ...newEmp,
+        status: 'PENDING_HR_APPROVAL',
         monthly_basic: Number(newEmp.monthly_basic || 0),
         monthly_hra: Number(newEmp.monthly_hra || 0),
         monthly_site_allowance: Number(newEmp.monthly_site_allowance || 0),
@@ -251,7 +272,7 @@ function UnifiedHRModulePageContent() {
       setErrorMsg(`Staff Save Error: ${error.message}`);
     } else {
       setSuccessMsg(
-        `Staff ${newEmp.full_name} (${newEmp.employee_code}) successfully onboard ho gaya hai! Ab aap Offer/Appointment Letter ya IT Login Request generate kar sakte hain.`
+        `Staff ${newEmp.full_name} (${newEmp.employee_code}) save ho gaya hai aur ab HR Manager approval ke liye PENDING hai.`
       );
       setNewEmp({
         ...newEmp,
@@ -262,9 +283,38 @@ function UnifiedHRModulePageContent() {
         uan_pf_no: '',
         bank_account: '',
         ifsc_code: '',
+        status: 'PENDING_HR_APPROVAL',
       });
       await loadEmployees();
       setActiveTab('MASTER');
+    }
+  };
+
+  const handleHrEmployeeDecision = async (
+    emp: EmployeeRecord,
+    nextStatus: 'ACTIVE' | 'REJECTED'
+  ) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    if (!canHrApprove) {
+      setErrorMsg('Sirf HR Manager, MD, ya Admin employee onboarding approve/reject kar sakte hain.');
+      return;
+    }
+
+    const { error } = await supabase
+      .from('corporate_hr_employees')
+      .update({ status: nextStatus })
+      .eq('employee_code', emp.employee_code);
+
+    if (error) {
+      setErrorMsg(`Approval Update Error: ${error.message}`);
+    } else {
+      setSuccessMsg(
+        nextStatus === 'ACTIVE'
+          ? `${emp.full_name} (${emp.employee_code}) HR Manager dwara Approve & Activate ho gaya hai!`
+          : `${emp.full_name} (${emp.employee_code}) reject kar diya gaya hai.`
+      );
+      await loadEmployees();
     }
   };
 
@@ -310,14 +360,26 @@ function UnifiedHRModulePageContent() {
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    if (employees.length === 0) {
-      setErrorMsg('Payroll run karne ke liye pehle Add New Staff se kam se kam 1 employee add karein.');
+    const activeEmployees = employees.filter((e) => e.status === 'ACTIVE');
+    if (activeEmployees.length === 0) {
+      setErrorMsg('Payroll run karne ke liye kam se kam 1 HR-Approved (ACTIVE) employee hona zaroori hai.');
       return;
+    }
+
+    if (postToLedger) {
+      if (!payrollHrApproved) {
+        setErrorMsg('Finance Ledger mein post karne se pehle HR Manager ka payroll approval zaroori hai.');
+        return;
+      }
+      if (!canPostPayrollGl) {
+        setErrorMsg('Sirf MD, Admin, Finance Head, ya Accountant payroll JV post kar sakte hain.');
+        return;
+      }
     }
 
     setPayrollLoading(true);
     try {
-      const items = employees.map((emp) => ({
+      const items = activeEmployees.map((emp) => ({
         employeeCode: emp.employee_code,
         employeeName: emp.full_name,
         designation: emp.designation,
@@ -346,7 +408,12 @@ function UnifiedHRModulePageContent() {
         setErrorMsg(data.error || 'Payroll processing failed');
       } else {
         setPayrollResult(data);
-        if (postToLedger) {
+        if (!postToLedger) {
+          setPayrollHrApproved(false);
+          setSuccessMsg(
+            `Payroll calculated for ${activeEmployees.length} active staff. Ab HR Manager se approve karwayein, phir Finance Ledger mein post hoga.`
+          );
+        } else {
           setSuccessMsg(
             `Payroll Posted! Journal Voucher ${data.voucherNo} finance_ledger mein post ho gaya hai.`
           );
@@ -356,6 +423,10 @@ function UnifiedHRModulePageContent() {
       setPayrollLoading(false);
     }
   };
+
+  const pendingHrCount = employees.filter(
+    (e) => e.status === 'PENDING_HR_APPROVAL'
+  ).length;
 
   const totalDailyMusterWage = musterList.reduce(
     (sum, item) => sum + Number(item.net_wage_payable || 0),
@@ -375,18 +446,24 @@ function UnifiedHRModulePageContent() {
               HR Master, Labor Muster Roll &amp; Statutory Payroll
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Auto Employee Code • Site Muster Roll • Offer &amp; Appointment Letters • EPF/ESIC/PT/Sec 392 Payroll
+              UNIVERSAL ENGICON PVT LTD • HR Manager Approval Gate • Auto Employee Code • Site Muster Roll • EPF/ESIC/PT/Sec 392 Payroll
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {pendingHrCount > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300 rounded-lg">
+              <Clock className="w-3.5 h-3.5" />
+              {pendingHrCount} Pending HR Approval
+            </span>
+          )}
           <Link
             href="/hr-provisioning"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100"
           >
             <UserPlus className="w-4 h-4" />
-            HR ? IT Login Provisioning
+            HR → IT Login Provisioning
           </Link>
         </div>
       </div>
@@ -511,8 +588,9 @@ function UnifiedHRModulePageContent() {
                     <th className="py-3 px-4">Name &amp; Contact</th>
                     <th className="py-3 px-4">Designation &amp; Dept</th>
                     <th className="py-3 px-4">Site &amp; DOJ</th>
-                    <th className="py-3 px-4">Monthly CTC / Gross</th>
-                    <th className="py-3 px-4 text-right">Letters &amp; IT Access</th>
+                    <th className="py-3 px-4">Monthly Gross</th>
+                    <th className="py-3 px-4">HR Status</th>
+                    <th className="py-3 px-4 text-right">Approval / Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -521,6 +599,8 @@ function UnifiedHRModulePageContent() {
                       Number(emp.monthly_basic) +
                       Number(emp.monthly_hra) +
                       Number(emp.monthly_site_allowance);
+                    const isPending = emp.status === 'PENDING_HR_APPROVAL';
+                    const isRejected = emp.status === 'REJECTED';
                     return (
                       <tr key={emp.employee_code} className="hover:bg-slate-50">
                         <td className="py-3 px-4 font-mono font-extrabold text-sky-800">
@@ -541,29 +621,71 @@ function UnifiedHRModulePageContent() {
                           <div className="text-[11px] text-slate-500">DOJ: {emp.joining_date}</div>
                         </td>
                         <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                          ?{gross.toLocaleString('en-IN')} / mo
+                          ₹{gross.toLocaleString('en-IN')} / mo
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              isPending
+                                ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                : isRejected
+                                ? 'bg-rose-50 text-rose-800 border-rose-300'
+                                : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                            }`}
+                          >
+                            {isPending
+                              ? 'Pending HR'
+                              : isRejected
+                              ? 'Rejected'
+                              : 'HR Approved'}
+                          </span>
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex flex-wrap justify-end gap-1.5">
-                            <button
-                              onClick={() => setLetterModal({ type: 'OFFER', emp })}
-                              className="px-2.5 py-1 bg-amber-100 text-amber-900 border border-amber-300 rounded font-bold hover:bg-amber-200"
-                            >
-                              Offer Letter
-                            </button>
-                            <button
-                              onClick={() => setLetterModal({ type: 'APPOINTMENT', emp })}
-                              className="px-2.5 py-1 bg-sky-700 text-white rounded font-bold hover:bg-sky-800"
-                            >
-                              Appointment
-                            </button>
-                            <Link
-                              href={`/hr-provisioning?empCode=${encodeURIComponent(emp.employee_code)}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-700 text-white rounded font-bold hover:bg-indigo-800"
-                            >
-                              <KeyRound className="w-3 h-3" />
-                              IT Login
-                            </Link>
+                            {isPending && canHrApprove && (
+                              <>
+                                <button
+                                  onClick={() => handleHrEmployeeDecision(emp, 'ACTIVE')}
+                                  className="px-2.5 py-1 bg-emerald-700 text-white rounded font-bold hover:bg-emerald-800 cursor-pointer"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  onClick={() => handleHrEmployeeDecision(emp, 'REJECTED')}
+                                  className="px-2.5 py-1 bg-rose-600 text-white rounded font-bold hover:bg-rose-700 cursor-pointer"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                            {emp.status === 'ACTIVE' && (
+                              <>
+                                <button
+                                  onClick={() => setLetterModal({ type: 'OFFER', emp })}
+                                  className="px-2.5 py-1 bg-amber-100 text-amber-900 border border-amber-300 rounded font-bold hover:bg-amber-200 cursor-pointer"
+                                >
+                                  Offer Letter
+                                </button>
+                                <button
+                                  onClick={() => setLetterModal({ type: 'APPOINTMENT', emp })}
+                                  className="px-2.5 py-1 bg-sky-700 text-white rounded font-bold hover:bg-sky-800 cursor-pointer"
+                                >
+                                  Appointment
+                                </button>
+                                <Link
+                                  href={`/hr-provisioning?empCode=${encodeURIComponent(emp.employee_code)}`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-700 text-white rounded font-bold hover:bg-indigo-800"
+                                >
+                                  <KeyRound className="w-3 h-3" />
+                                  IT Login
+                                </Link>
+                              </>
+                            )}
+                            {isPending && !canHrApprove && (
+                              <span className="text-[11px] font-semibold text-slate-400">
+                                Awaiting HR Manager
+                              </span>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -588,7 +710,7 @@ function UnifiedHRModulePageContent() {
                 Add New Staff Member (Automatic Employee Code Generation)
               </h2>
               <p className="text-slate-500">
-                Save karte hi Employee Master update hoga aur Offer / Appointment Letter ya IT Login Request generate karne ke liye ready ho jayega.
+                Save karte hi record HR Manager approval ke liye Pending jayega. Approval ke baad Letters aur IT Login unlock honge.
               </p>
             </div>
             <span className="px-3 py-1.5 bg-sky-50 border border-sky-300 text-sky-900 font-mono font-extrabold rounded-lg text-sm">
@@ -758,7 +880,7 @@ function UnifiedHRModulePageContent() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Monthly Basic (?) *</label>
+                <label className="block font-bold text-slate-700 mb-1">Monthly Basic (₹) *</label>
                 <input
                   required
                   type="number"
@@ -770,7 +892,7 @@ function UnifiedHRModulePageContent() {
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Monthly HRA (?)</label>
+                <label className="block font-bold text-slate-700 mb-1">Monthly HRA (₹)</label>
                 <input
                   type="number"
                   value={newEmp.monthly_hra}
@@ -782,7 +904,7 @@ function UnifiedHRModulePageContent() {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  Site / Project Allowance (?)
+                  Site / Project Allowance (₹)
                 </label>
                 <input
                   type="number"
@@ -825,7 +947,7 @@ function UnifiedHRModulePageContent() {
                   checked={newEmp.esic_applicable}
                   onChange={(e) => setNewEmp({ ...newEmp, esic_applicable: e.target.checked })}
                 />
-                ESIC Applicable (if Gross = ?21,000)
+                ESIC Applicable (if Gross ≤ ₹21,000)
               </label>
               <div className="flex items-center gap-2">
                 <span className="font-bold text-slate-700">PT State:</span>
@@ -856,7 +978,7 @@ function UnifiedHRModulePageContent() {
               type="submit"
               className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg shadow-sm"
             >
-              Save Staff &amp; Generate Employee Code
+              Submit for HR Manager Approval
             </button>
           </div>
         </form>
@@ -974,7 +1096,7 @@ function UnifiedHRModulePageContent() {
 
               <div>
                 <label className="block font-bold uppercase text-slate-700 mb-1">
-                  Daily Wage Rate (?) *
+                  Daily Wage Rate (₹) *
                 </label>
                 <input
                   required
@@ -1021,7 +1143,7 @@ function UnifiedHRModulePageContent() {
                 Muster Sheet for {musterDate} ({musterList.length} Workers)
               </span>
               <span className="font-mono text-sm font-extrabold text-emerald-800">
-                Total Daily Wage: ?{totalDailyMusterWage.toLocaleString('en-IN')}
+                Total Daily Wage: ₹{totalDailyMusterWage.toLocaleString('en-IN')}
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -1040,7 +1162,7 @@ function UnifiedHRModulePageContent() {
                       <th className="py-3 px-4">Site / Gang</th>
                       <th className="py-3 px-4">Shift</th>
                       <th className="py-3 px-4">Rate &amp; OT</th>
-                      <th className="py-3 px-4 text-right">Net Wage (?)</th>
+                      <th className="py-3 px-4 text-right">Net Wage (₹)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -1066,10 +1188,10 @@ function UnifiedHRModulePageContent() {
                           </span>
                         </td>
                         <td className="py-2.5 px-4 font-mono">
-                          ?{Number(row.daily_wage_rate).toLocaleString('en-IN')} (+{row.overtime_hours}h OT)
+                          ₹{Number(row.daily_wage_rate).toLocaleString('en-IN')} (+{row.overtime_hours}h OT)
                         </td>
                         <td className="py-2.5 px-4 text-right font-mono font-extrabold text-slate-900">
-                          ?{Number(row.net_wage_payable || 0).toLocaleString('en-IN')}
+                          ₹{Number(row.net_wage_payable || 0).toLocaleString('en-IN')}
                         </td>
                       </tr>
                     ))}
@@ -1089,7 +1211,7 @@ function UnifiedHRModulePageContent() {
               Corporate Offer Letter &amp; Appointment Letter Desk
             </h2>
             <p className="text-xs text-slate-500">
-              Kisi bhi employee ke liye instant printable Offer Letter ya Appointment Letter generate karein.
+              Sirf HR Manager dwara approved (ACTIVE) employees ke liye letters aur IT Login request generate kiye ja sakte hain.
             </p>
           </div>
           <div className="divide-y divide-slate-200">
@@ -1098,46 +1220,58 @@ function UnifiedHRModulePageContent() {
                 Pehle Add New Staff tab se employee add karein.
               </div>
             ) : (
-              employees.map((emp) => (
-                <div
-                  key={emp.employee_code}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:bg-slate-50"
-                >
-                  <div>
-                    <div className="font-bold text-sm text-slate-900">
-                      {emp.full_name}{' '}
-                      <span className="font-mono text-xs text-sky-800">({emp.employee_code})</span>
+              employees.map((emp) => {
+                const isApproved = emp.status === 'ACTIVE';
+                return (
+                  <div
+                    key={emp.employee_code}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:bg-slate-50"
+                  >
+                    <div>
+                      <div className="font-bold text-sm text-slate-900">
+                        {emp.full_name}{' '}
+                        <span className="font-mono text-xs text-sky-800">({emp.employee_code})</span>
+                      </div>
+                      <div className="text-xs text-slate-600">
+                        {emp.designation} • {emp.department} • Posting: {emp.project_site} • DOJ:{' '}
+                        {emp.joining_date}
+                      </div>
                     </div>
-                    <div className="text-xs text-slate-600">
-                      {emp.designation} • {emp.department} • Posting: {emp.project_site} • DOJ:{' '}
-                      {emp.joining_date}
+                    <div className="flex flex-wrap gap-2">
+                      {isApproved ? (
+                        <>
+                          <button
+                            onClick={() => setLetterModal({ type: 'OFFER', emp })}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-amber-100 text-amber-950 border border-amber-300 rounded-lg hover:bg-amber-200 cursor-pointer"
+                          >
+                            <FileText className="w-4 h-4" />
+                            Generate Offer Letter
+                          </button>
+                          <button
+                            onClick={() => setLetterModal({ type: 'APPOINTMENT', emp })}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-sky-700 text-white rounded-lg hover:bg-sky-800 cursor-pointer"
+                          >
+                            <Award className="w-4 h-4" />
+                            Generate Appointment Letter
+                          </button>
+                          <Link
+                            href={`/hr-provisioning?empCode=${encodeURIComponent(emp.employee_code)}`}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-indigo-700 text-white rounded-lg hover:bg-indigo-800"
+                          >
+                            <KeyRound className="w-4 h-4" />
+                            IT Login Request
+                          </Link>
+                        </>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-lg">
+                          <Clock className="w-3.5 h-3.5" />
+                          Pending HR Manager Approval
+                        </span>
+                      )}
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      onClick={() => setLetterModal({ type: 'OFFER', emp })}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-amber-100 text-amber-950 border border-amber-300 rounded-lg hover:bg-amber-200"
-                    >
-                      <FileText className="w-4 h-4" />
-                      Generate Offer Letter
-                    </button>
-                    <button
-                      onClick={() => setLetterModal({ type: 'APPOINTMENT', emp })}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-sky-700 text-white rounded-lg hover:bg-sky-800"
-                    >
-                      <Award className="w-4 h-4" />
-                      Generate Appointment Letter
-                    </button>
-                    <Link
-                      href={`/hr-provisioning?empCode=${encodeURIComponent(emp.employee_code)}`}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-indigo-700 text-white rounded-lg hover:bg-indigo-800"
-                    >
-                      <KeyRound className="w-4 h-4" />
-                      IT Login Request
-                    </Link>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -1157,22 +1291,38 @@ function UnifiedHRModulePageContent() {
               />
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 disabled={payrollLoading}
                 onClick={() => handleRunPayroll(false)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-amber-400 hover:bg-amber-500 text-slate-900 rounded-lg"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-amber-400 hover:bg-amber-500 text-slate-900 rounded-lg cursor-pointer"
               >
                 <Calculator className="w-4 h-4" />
-                Calculate Statutory Payroll
+                1. Calculate Statutory Payroll
               </button>
+
+              {payrollResult && !payrollHrApproved && (
+                <button
+                  disabled={!canHrApprove}
+                  onClick={() => {
+                    if (!canHrApprove) return;
+                    setPayrollHrApproved(true);
+                    setSuccessMsg(`Payroll for ${payrollMonth} HR Manager dwara Approve ho gaya hai! Ab Finance Ledger mein post kiya ja sakta hai.`);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-indigo-700 hover:bg-indigo-800 disabled:bg-slate-300 text-white rounded-lg cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  2. Approve Payroll (HR Manager)
+                </button>
+              )}
+
               <button
-                disabled={payrollLoading}
+                disabled={payrollLoading || !payrollHrApproved || !canPostPayrollGl}
                 onClick={() => handleRunPayroll(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-500 text-white rounded-lg cursor-pointer"
               >
                 <Send className="w-4 h-4" />
-                Post JV to Finance Ledger
+                3. Post JV to Finance Ledger
               </button>
             </div>
           </div>
@@ -1184,95 +1334,108 @@ function UnifiedHRModulePageContent() {
                   <th className="py-3 px-4">Employee</th>
                   <th className="py-3 px-4">Monthly Gross</th>
                   <th className="py-3 px-4">Paid Days (of 30)</th>
-                  <th className="py-3 px-4">Sec 392 TDS (?)</th>
-                  <th className="py-3 px-4">Advance Recovery (?)</th>
+                  <th className="py-3 px-4">Sec 392 TDS (₹)</th>
+                  <th className="py-3 px-4">Advance Recovery (₹)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {employees.map((emp) => {
-                  const gross =
-                    Number(emp.monthly_basic) +
-                    Number(emp.monthly_hra) +
-                    Number(emp.monthly_site_allowance);
-                  return (
-                    <tr key={emp.employee_code}>
-                      <td className="py-2.5 px-4">
-                        <div className="font-bold">{emp.full_name}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {emp.employee_code} • {emp.designation}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-4 font-mono font-bold">
-                        ?{gross.toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <input
-                          type="number"
-                          max={31}
-                          value={daysWorkedMap[emp.employee_code] ?? 30}
-                          onChange={(e) =>
-                            setDaysWorkedMap({
-                              ...daysWorkedMap,
-                              [emp.employee_code]: Number(e.target.value),
-                            })
-                          }
-                          className="w-16 px-2 py-1 border border-slate-300 rounded font-mono"
-                        />
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <input
-                          type="number"
-                          value={tdsMap[emp.employee_code] ?? 0}
-                          onChange={(e) =>
-                            setTdsMap({
-                              ...tdsMap,
-                              [emp.employee_code]: Number(e.target.value),
-                            })
-                          }
-                          className="w-24 px-2 py-1 border border-slate-300 rounded font-mono"
-                        />
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <input
-                          type="number"
-                          value={advMap[emp.employee_code] ?? 0}
-                          onChange={(e) =>
-                            setAdvMap({
-                              ...advMap,
-                              [emp.employee_code]: Number(e.target.value),
-                            })
-                          }
-                          className="w-24 px-2 py-1 border border-slate-300 rounded font-mono"
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
+                {employees
+                  .filter((emp) => emp.status === 'ACTIVE')
+                  .map((emp) => {
+                    const gross =
+                      Number(emp.monthly_basic) +
+                      Number(emp.monthly_hra) +
+                      Number(emp.monthly_site_allowance);
+                    return (
+                      <tr key={emp.employee_code}>
+                        <td className="py-2.5 px-4">
+                          <div className="font-bold">{emp.full_name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {emp.employee_code} • {emp.designation}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 font-mono font-bold">
+                          ₹{gross.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <input
+                            type="number"
+                            max={31}
+                            value={daysWorkedMap[emp.employee_code] ?? 30}
+                            onChange={(e) =>
+                              setDaysWorkedMap({
+                                ...daysWorkedMap,
+                                [emp.employee_code]: Number(e.target.value),
+                              })
+                            }
+                            className="w-16 px-2 py-1 border border-slate-300 rounded font-mono"
+                          />
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <input
+                            type="number"
+                            value={tdsMap[emp.employee_code] ?? 0}
+                            onChange={(e) =>
+                              setTdsMap({
+                                ...tdsMap,
+                                [emp.employee_code]: Number(e.target.value),
+                              })
+                            }
+                            className="w-24 px-2 py-1 border border-slate-300 rounded font-mono"
+                          />
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <input
+                            type="number"
+                            value={advMap[emp.employee_code] ?? 0}
+                            onChange={(e) =>
+                              setAdvMap({
+                                ...advMap,
+                                [emp.employee_code]: Number(e.target.value),
+                              })
+                            }
+                            className="w-24 px-2 py-1 border border-slate-300 rounded font-mono"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
               </tbody>
             </table>
           </div>
 
           {payrollResult && (
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3 text-xs">
-              <div className="flex items-center justify-between border-b pb-2">
-                <span className="font-extrabold uppercase text-slate-900">
-                  Statutory Summary ({payrollResult.voucherNo})
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-extrabold uppercase text-slate-900">
+                    Statutory Summary ({payrollResult.voucherNo})
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      payrollHrApproved
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                        : 'bg-amber-50 text-amber-800 border-amber-300'
+                    }`}
+                  >
+                    {payrollHrApproved ? 'HR Manager Approved' : 'Pending HR Approval'}
+                  </span>
+                </div>
                 <span className="font-mono font-extrabold text-emerald-800 text-sm">
-                  Net Bank Payout: ?{payrollResult.summary.totalNetSalaryPayable.toLocaleString('en-IN')}
+                  Net Bank Payout: ₹{payrollResult.summary.totalNetSalaryPayable.toLocaleString('en-IN')}
                 </span>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div className="p-3 bg-slate-50 rounded border">
-                  Gross: <strong>?{payrollResult.summary.totalGross.toLocaleString('en-IN')}</strong>
+                  Gross: <strong>₹{payrollResult.summary.totalGross.toLocaleString('en-IN')}</strong>
                 </div>
                 <div className="p-3 bg-slate-50 rounded border">
-                  Total EPF: <strong>?{payrollResult.summary.totalEpfPayable.toLocaleString('en-IN')}</strong>
+                  Total EPF: <strong>₹{payrollResult.summary.totalEpfPayable.toLocaleString('en-IN')}</strong>
                 </div>
                 <div className="p-3 bg-slate-50 rounded border">
                   ESIC + PT:{' '}
                   <strong>
-                    ?
+                    ₹
                     {(
                       payrollResult.summary.totalEsicPayable +
                       payrollResult.summary.totalPtPayable
@@ -1282,7 +1445,7 @@ function UnifiedHRModulePageContent() {
                 <div className="p-3 bg-slate-50 rounded border">
                   TDS + Adv:{' '}
                   <strong>
-                    ?
+                    ₹
                     {(
                       payrollResult.summary.totalTdsPayable +
                       payrollResult.summary.totalAdvanceRecovered
@@ -1382,25 +1545,25 @@ function UnifiedHRModulePageContent() {
                   <div className="flex justify-between">
                     <span>Basic Salary</span>
                     <span className="font-mono font-bold">
-                      ?{Number(letterModal.emp.monthly_basic).toLocaleString('en-IN')}
+                      ₹{Number(letterModal.emp.monthly_basic).toLocaleString('en-IN')}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span>House Rent Allowance (HRA)</span>
                     <span className="font-mono font-bold">
-                      ?{Number(letterModal.emp.monthly_hra).toLocaleString('en-IN')}
+                      ₹{Number(letterModal.emp.monthly_hra).toLocaleString('en-IN')}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span>Site / Project Execution Allowance</span>
                     <span className="font-mono font-bold">
-                      ?{Number(letterModal.emp.monthly_site_allowance).toLocaleString('en-IN')}
+                      ₹{Number(letterModal.emp.monthly_site_allowance).toLocaleString('en-IN')}
                     </span>
                   </div>
                   <div className="flex justify-between border-t border-slate-300 pt-2 font-extrabold text-sm">
                     <span>Total Monthly Gross Emoluments</span>
                     <span className="font-mono">
-                      ?
+                      ₹
                       {(
                         Number(letterModal.emp.monthly_basic) +
                         Number(letterModal.emp.monthly_hra) +
@@ -1441,7 +1604,6 @@ function UnifiedHRModulePageContent() {
   );
 }
 
-
 export default function UnifiedHRModulePage() {
   return (
     <Suspense fallback={<div className="p-6 text-sm text-slate-600">Loading HR Module...</div>}>
@@ -1449,5 +1611,3 @@ export default function UnifiedHRModulePage() {
     </Suspense>
   );
 }
-
-
