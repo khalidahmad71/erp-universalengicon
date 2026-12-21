@@ -1,4 +1,4 @@
-'use client';
+ï»¿'use client';
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -89,6 +89,22 @@ const ALL_ROLES: RoleKey[] = [...VALID_ROLES];
 const EXECUTIVE_NAV: NavItem[] = [
   { label: 'Command Center', href: '/', icon: LayoutDashboard, roles: ALL_ROLES },
   { label: 'MD Approval Center', href: '/md-approvals', icon: ShieldCheck, roles: ['MD', 'ADMIN'] },
+  {
+    label: 'Material Estimator',
+    href: '/estimation',
+    icon: Calculator,
+    roles: [
+      'MD',
+      'ADMIN',
+      'VP_PROCUREMENT',
+      'PURCHASE_MANAGER',
+      'MATERIAL_ENGINEER',
+      'EPC_PROJECT_MANAGER',
+      'SITE_ENGINEER',
+      'EPC_SITE_ENGINEER',
+      'RE_SITE_ENGINEER',
+    ],
+  },
 ];
 
 const EPC_INFRA_NAV: NavItem[] = [
@@ -253,7 +269,7 @@ export default function Sidebar() {
         <div className="mt-3.5 flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-sm">
           <span className="flex items-center gap-1.5 truncate">
             <Users className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
-            <span className="truncate">{role || '—'}</span>
+            <span className="truncate">{role || '-'}</span>
           </span>
           <span className="rounded-md bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-indigo-200 ring-1 ring-indigo-400/20">
             {role?.startsWith('RE_')
