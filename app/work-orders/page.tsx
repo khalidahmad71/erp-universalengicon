@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import OfficialPrintDocument from '../../components/OfficialPrintDocument';
 import { logAuditEvent } from '@/lib/auditLogger';
+import { getClientErpRole } from '@/lib/erp-session';
+import type { ErpRole } from '@/lib/rbac';
 import {
   Briefcase,
   Plus,
@@ -20,7 +22,35 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 );
 
+const ALLOWED_WO_ROLES: ErpRole[] = [
+  'MD',
+  'ADMIN',
+  'VP_PROCUREMENT',
+  'PURCHASE_MANAGER',
+  'EPC_PROJECT_MANAGER',
+  'FINANCE_HEAD',
+  'ACCOUNTANT',
+];
+
+const ISSUE_WO_ROLES: ErpRole[] = [
+  'MD',
+  'ADMIN',
+  'VP_PROCUREMENT',
+  'PURCHASE_MANAGER',
+  'EPC_PROJECT_MANAGER',
+];
+
+const RELEASE_RETENTION_ROLES: ErpRole[] = [
+  'MD',
+  'ADMIN',
+  'FINANCE_HEAD',
+  'ACCOUNTANT',
+];
+
 export default function SubContractorWorkOrdersPage() {
+  const [role, setRole] = useState<ErpRole | null>(null);
+  const [roleChecked, setRoleChecked] = useState(false);
+
   const [activeTab, setActiveTab] = useState<'WORK_ORDERS' | 'RETENTION'>('WORK_ORDERS');
   const [workOrders, setWorkOrders] = useState<any[]>([]);
   const [retentions, setRetentions] = useState<any[]>([]);
@@ -44,6 +74,10 @@ export default function SubContractorWorkOrdersPage() {
     completion_date: '',
   });
 
+  const canView = role ? ALLOWED_WO_ROLES.includes(role) : false;
+  const canIssueWO = role ? ISSUE_WO_ROLES.includes(role) : false;
+  const canReleaseRetention = role ? RELEASE_RETENTION_ROLES.includes(role) : false;
+
   const fetchAllData = async () => {
     setLoading(true);
     const [{ data: woData }, { data: retData }, { data: projData }] = await Promise.all([
@@ -59,7 +93,14 @@ export default function SubContractorWorkOrdersPage() {
   };
 
   useEffect(() => {
-    fetchAllData();
+    const currentRole = getClientErpRole();
+    setRole(currentRole);
+    setRoleChecked(true);
+    if (currentRole && ALLOWED_WO_ROLES.includes(currentRole)) {
+      fetchAllData();
+    } else {
+      setLoading(false);
+    }
   }, []);
 
   const totalContractVal = Number(form.estimated_qty) * Number(form.contract_rate);
@@ -73,6 +114,10 @@ export default function SubContractorWorkOrdersPage() {
 
   const handleCreateWO = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canIssueWO) {
+      alert('You do not have permission to issue Work Orders.');
+      return;
+    }
     const dlpDate = calculateDlpReleaseDate(form.completion_date, form.dlp_months);
 
     const { error } = await supabase.from('subcontractor_work_orders').insert([
@@ -114,6 +159,10 @@ export default function SubContractorWorkOrdersPage() {
   };
 
   const handleReleaseRetention = async (id: number) => {
+    if (!canReleaseRetention) {
+      alert('Only MD, Admin, Finance Head, or Accountant can release Retention Money.');
+      return;
+    }
     const confirmRelease = window.confirm('Confirm release of Retention Money / Security Deposit to sub-contractor?');
     if (!confirmRelease) return;
 
@@ -151,6 +200,25 @@ export default function SubContractorWorkOrdersPage() {
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
+  if (roleChecked && !canView) {
+    return (
+      <div className="min-h-screen bg-slate-50 p-6 flex items-center justify-center">
+        <div className="max-w-md w-full bg-white border border-rose-200 rounded-2xl p-6 text-center shadow-sm space-y-3">
+          <div className="mx-auto w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-extrabold text-slate-900">
+            Access Restricted
+          </h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Your current role (<strong>{role || 'Unassigned'}</strong>) does not
+            have permission to access Sub-Contractor Work Orders.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 p-6 text-slate-900">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-sm mb-6">
@@ -168,16 +236,18 @@ export default function SubContractorWorkOrdersPage() {
           </div>
         </div>
 
-        <button
-          onClick={() => {
-            setActiveTab('WORK_ORDERS');
-            setShowForm(!showForm);
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-800 text-white text-sm font-bold rounded-lg shadow hover:bg-slate-900 transition-all"
-        >
-          <Plus className="w-4 h-4" />
-          Issue Work Order
-        </button>
+        {canIssueWO && (
+          <button
+            onClick={() => {
+              setActiveTab('WORK_ORDERS');
+              setShowForm(!showForm);
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-800 text-white text-sm font-bold rounded-lg shadow hover:bg-slate-900 transition-all"
+          >
+            <Plus className="w-4 h-4" />
+            Issue Work Order
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
@@ -229,7 +299,7 @@ export default function SubContractorWorkOrdersPage() {
         </button>
       </div>
 
-      {showForm && activeTab === 'WORK_ORDERS' && (
+      {showForm && canIssueWO && activeTab === 'WORK_ORDERS' && (
         <form onSubmit={handleCreateWO} className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm mb-6 space-y-4">
           <div className="flex justify-between items-center border-b pb-3">
             <h2 className="font-bold text-slate-800">Issue Sub-Contractor Rate Contract Work Order</h2>
@@ -490,7 +560,7 @@ export default function SubContractorWorkOrdersPage() {
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             Released ({ret.released_at})
                           </span>
-                        ) : (
+                        ) : canReleaseRetention ? (
                           <button
                             onClick={() => handleReleaseRetention(ret.id)}
                             className={`px-3 py-1.5 text-xs font-bold rounded-lg shadow-sm text-white transition-all ${
@@ -499,6 +569,10 @@ export default function SubContractorWorkOrdersPage() {
                           >
                             Release Deposit
                           </button>
+                        ) : (
+                          <span className="text-[11px] font-semibold text-slate-400">
+                            Finance Approval Req.
+                          </span>
                         )}
                       </td>
                     </tr>

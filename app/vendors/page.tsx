@@ -8,11 +8,22 @@ import {
   Search,
   CheckCircle2,
   XCircle,
+  ShieldAlert,
 } from 'lucide-react';
+import { getClientErpRole } from '@/lib/erp-session';
+import type { ErpRole } from '@/lib/rbac';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+const ALLOWED_VENDOR_ROLES: ErpRole[] = [
+  'MD',
+  'ADMIN',
+  'VP_PROCUREMENT',
+  'PURCHASE_MANAGER',
+  'PURCHASE_OFFICER',
+];
 
 interface VendorRow {
   id: string;
@@ -32,6 +43,9 @@ interface VendorRow {
 }
 
 export default function VendorMasterPage() {
+  const [role, setRole] = useState<ErpRole | null>(null);
+  const [roleChecked, setRoleChecked] = useState(false);
+
   const [vendors, setVendors] = useState<VendorRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -51,12 +65,12 @@ export default function VendorMasterPage() {
   const [bankAccount, setBankAccount] = useState('');
   const [ifscCode, setIfscCode] = useState('');
 
+  const canManageVendors = role ? ALLOWED_VENDOR_ROLES.includes(role) : false;
+
   const fetchVendors = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('vendors')
-        .select('*');
+      const { data, error } = await supabase.from('vendors').select('*');
 
       if (!error && Array.isArray(data)) {
         setVendors(
@@ -88,11 +102,22 @@ export default function VendorMasterPage() {
   };
 
   useEffect(() => {
-    fetchVendors();
+    const currentRole = getClientErpRole();
+    setRole(currentRole);
+    setRoleChecked(true);
+    if (currentRole && ALLOWED_VENDOR_ROLES.includes(currentRole)) {
+      fetchVendors();
+    } else {
+      setLoading(false);
+    }
   }, []);
 
   const handleAddVendor = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageVendors) {
+      alert('You do not have permission to add vendors.');
+      return;
+    }
     if (!vendorName.trim()) {
       alert('Please enter Vendor Name.');
       return;
@@ -136,6 +161,10 @@ export default function VendorMasterPage() {
   };
 
   const handleToggleStatus = async (vendor: VendorRow) => {
+    if (!canManageVendors) {
+      alert('You do not have permission to modify vendor status.');
+      return;
+    }
     const nextStatus = vendor.status === 'Active' ? 'Inactive' : 'Active';
     const { error } = await supabase
       .from('vendors')
@@ -157,6 +186,26 @@ export default function VendorMasterPage() {
       String(v.category || '').toLowerCase().indexOf(q) !== -1
     );
   });
+
+  if (roleChecked && !canManageVendors) {
+    return (
+      <div className="min-h-screen bg-slate-50/70 p-6 lg:p-8 flex items-center justify-center">
+        <div className="max-w-md w-full bg-white border border-rose-200 rounded-2xl p-6 text-center shadow-xs space-y-3">
+          <div className="mx-auto w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-extrabold text-slate-900">
+            Access Restricted
+          </h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Your current role (<strong>{role || 'Unassigned'}</strong>) does not
+            have permission to access the Vendor Master. Allowed roles: MD,
+            Admin, VP Procurement, Purchase Manager, and Purchase Officer.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50/70 p-6 lg:p-8">
