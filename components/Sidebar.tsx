@@ -198,22 +198,20 @@ export default function Sidebar() {
 
     const activeClasses =
       accent === 'teal'
-        ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
-        : 'border-indigo-700 bg-indigo-700 text-white shadow-sm';
+        ? 'bg-teal-600 text-white shadow-sm shadow-teal-600/20'
+        : 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20';
 
     const hoverClasses =
       accent === 'teal'
-        ? 'hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-900'
-        : 'hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-900';
+        ? 'text-slate-600 hover:bg-teal-50/80 hover:text-teal-800'
+        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900';
 
     return (
       <Link
         key={`${item.label}-${item.href}`}
         href={item.href}
-        className={`group flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-all duration-150 ${
-          isActive
-            ? activeClasses
-            : `border-slate-200/80 bg-white text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.02)] hover:shadow-sm ${hoverClasses}`
+        className={`group flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-all duration-150 ${
+          isActive ? activeClasses : hoverClasses
         }`}
       >
         <Icon
@@ -221,7 +219,7 @@ export default function Sidebar() {
             isActive
               ? 'text-white'
               : accent === 'teal'
-              ? 'text-teal-600/80 group-hover:text-teal-700'
+              ? 'text-teal-600/70 group-hover:text-teal-700'
               : 'text-slate-400 group-hover:text-indigo-600'
           }`}
         />
@@ -233,29 +231,29 @@ export default function Sidebar() {
   const isHrSectionActive = pathname === '/hr' || pathname.startsWith('/hr?');
 
   return (
-    <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-slate-200 bg-[#f8fafc] text-slate-900 select-none">
-      {/* Modern Brand Header */}
-      <div className="border-b border-slate-200 bg-white px-4 py-4">
+    <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-slate-200/80 bg-white text-slate-900 select-none">
+      {/* Executive Dark Brand Header */}
+      <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 px-4 py-4 text-white">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-slate-900 text-xs font-black tracking-tight text-white shadow-sm">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-xs font-black tracking-tight text-white ring-1 ring-white/20 backdrop-blur-sm">
             UE
           </div>
           <div className="min-w-0">
-            <p className="text-[10px] font-bold tracking-[0.14em] text-indigo-600 uppercase">
+            <p className="text-[10px] font-semibold tracking-[0.16em] text-indigo-300 uppercase">
               Enterprise ERP Portal
             </p>
-            <h1 className="truncate text-xs font-extrabold tracking-tight text-slate-900">
+            <h1 className="truncate text-xs font-bold tracking-tight text-white">
               UNIVERSAL ENGICON PVT. LTD.
             </h1>
           </div>
         </div>
 
-        <div className="mt-3 flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
+        <div className="mt-3.5 flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-sm">
           <span className="flex items-center gap-1.5 truncate">
-            <Users className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+            <Users className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
             <span className="truncate">{role || '—'}</span>
           </span>
-          <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-indigo-700 ring-1 ring-indigo-200/70">
+          <span className="rounded-md bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-indigo-200 ring-1 ring-indigo-400/20">
             {role?.startsWith('RE_')
               ? 'REAL ESTATE'
               : role?.startsWith('EPC_')
@@ -266,28 +264,32 @@ export default function Sidebar() {
       </div>
 
       {/* Navigation List */}
-      <nav className="flex-1 space-y-3 overflow-y-auto px-3 py-3">
-        <div className="space-y-1.5">
+      <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+        <div className="space-y-1">
           {visibleExecNav.map((item) => renderNavLink(item, 'indigo'))}
         </div>
 
         {/* DIVISION 1: EPC & INFRASTRUCTURE */}
         {visibleEpcNav.length > 0 && (
-          <div className="rounded-xl border border-slate-200/90 bg-slate-100/60 p-2">
+          <div className="space-y-1.5">
             <button
               type="button"
               onClick={() => setEpcOpen((prev) => !prev)}
-              className="flex w-full items-center justify-between rounded-lg bg-slate-900 px-3 py-2 text-[11px] font-bold tracking-wider text-white uppercase shadow-sm transition hover:bg-slate-800"
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl bg-slate-900 px-3 py-2 text-[11px] font-bold tracking-wider text-white uppercase shadow-xs transition hover:bg-slate-800"
             >
               <span className="flex items-center gap-2">
                 <HardHat className="h-3.5 w-3.5 text-indigo-300" />
                 <span>1. EPC &amp; Infra Division</span>
               </span>
-              {epcOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              {epcOpen ? (
+                <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+              )}
             </button>
 
             {epcOpen && (
-              <div className="mt-2 space-y-1.5">
+              <div className="space-y-0.5 border-l border-slate-200 pl-2 ml-2">
                 {visibleEpcNav.map((item) => renderNavLink(item, 'indigo'))}
               </div>
             )}
@@ -296,21 +298,25 @@ export default function Sidebar() {
 
         {/* DIVISION 2: REAL ESTATE & RERA */}
         {visibleReNav.length > 0 && (
-          <div className="rounded-xl border border-teal-200/80 bg-teal-50/50 p-2">
+          <div className="space-y-1.5">
             <button
               type="button"
               onClick={() => setReOpen((prev) => !prev)}
-              className="flex w-full items-center justify-between rounded-lg bg-teal-800 px-3 py-2 text-[11px] font-bold tracking-wider text-teal-100 uppercase shadow-sm transition hover:bg-teal-700"
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl bg-teal-900 px-3 py-2 text-[11px] font-bold tracking-wider text-teal-50 uppercase shadow-xs transition hover:bg-teal-800"
             >
               <span className="flex items-center gap-2">
-                <Home className="h-3.5 w-3.5 text-teal-200" />
+                <Home className="h-3.5 w-3.5 text-teal-300" />
                 <span>2. Real Estate &amp; RERA</span>
               </span>
-              {reOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              {reOpen ? (
+                <ChevronDown className="h-3.5 w-3.5 text-teal-300" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 text-teal-300" />
+              )}
             </button>
 
             {reOpen && (
-              <div className="mt-2 space-y-1.5">
+              <div className="space-y-0.5 border-l border-teal-200 pl-2 ml-2">
                 {visibleReNav.map((item) => renderNavLink(item, 'teal'))}
               </div>
             )}
@@ -319,8 +325,8 @@ export default function Sidebar() {
 
         {/* CORPORATE FINANCE */}
         {visibleFinanceNav.length > 0 && (
-          <div className="space-y-1.5">
-            <div className="px-1 text-[10px] font-bold tracking-[0.12em] text-slate-400 uppercase">
+          <div className="space-y-1">
+            <div className="px-3 pb-1 text-[10px] font-bold tracking-[0.14em] text-slate-400 uppercase">
               Corporate Accounts
             </div>
             {visibleFinanceNav.map((item) => renderNavLink(item, 'indigo'))}
@@ -329,32 +335,32 @@ export default function Sidebar() {
 
         {/* HR & Payroll */}
         {visibleHrItems.length > 0 && (
-          <div>
+          <div className="space-y-1">
             <button
               type="button"
               onClick={() => setHrOpen((prev) => !prev)}
-              className={`flex w-full items-center justify-between rounded-lg border px-3.5 py-2.5 text-xs font-bold transition ${
+              className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
                 isHrSectionActive
-                  ? 'border-indigo-700 bg-indigo-700 text-white shadow-sm'
-                  : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-700 hover:bg-slate-100'
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <Users className={`h-4 w-4 ${isHrSectionActive ? 'text-white' : 'text-slate-500'}`} />
+                <Users className={`h-4 w-4 ${isHrSectionActive ? 'text-white' : 'text-slate-400'}`} />
                 <span>HR &amp; Payroll</span>
               </span>
               {hrOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </button>
 
             {hrOpen && (
-              <div className="mt-1.5 space-y-1.5 pl-2">
+              <div className="ml-2 space-y-0.5 border-l border-slate-200 pl-2">
                 {visibleHrItems.map((sub) => {
                   const SubIcon = sub.icon;
                   return (
                     <Link
                       key={sub.href}
                       href={sub.href}
-                      className="group flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-all hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-900"
+                      className="group flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 transition-all hover:bg-slate-100 hover:text-slate-900"
                     >
                       <SubIcon className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-indigo-600" />
                       <span className="truncate">{sub.label}</span>
@@ -368,8 +374,8 @@ export default function Sidebar() {
 
         {/* IT & Audit Governance */}
         {visibleItAuditItems.length > 0 && (
-          <div className="space-y-1.5 pt-1">
-            <div className="px-1 text-[10px] font-bold tracking-[0.12em] text-slate-400 uppercase">
+          <div className="space-y-1 pt-1">
+            <div className="px-3 pb-1 text-[10px] font-bold tracking-[0.14em] text-slate-400 uppercase">
               IT &amp; Audit Governance
             </div>
             {visibleItAuditItems.map((item) => renderNavLink(item, 'indigo'))}
@@ -378,13 +384,13 @@ export default function Sidebar() {
       </nav>
 
       {/* Bottom Sign Out */}
-      <div className="border-t border-slate-200 bg-white p-3">
+      <div className="border-t border-slate-100 bg-slate-50/70 p-3">
         <button
           type="button"
           onClick={handleSignOut}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-bold tracking-wider text-rose-700 uppercase transition hover:border-rose-600 hover:bg-rose-600 hover:text-white cursor-pointer"
+          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
         >
-          <LogOut className="h-4 w-4" />
+          <LogOut className="h-3.5 w-3.5" />
           <span>Switch Role / Sign Out</span>
         </button>
       </div>
