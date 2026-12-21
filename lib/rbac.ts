@@ -1,4 +1,4 @@
-export type ErpDivision = 'EPC_INFRA' | 'REAL_ESTATE' | 'CORPORATE';
+﻿export type ErpDivision = 'EPC_INFRA' | 'REAL_ESTATE' | 'CORPORATE';
 
 export type ErpRole =
   | 'MD'
@@ -53,6 +53,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/tenders',
     '/bank-guarantees',
     '/projects',
+    '/estimation',
     '/subcontracts',
     '/po',
     '/grn',
@@ -82,6 +83,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/',
     '/bank-guarantees',
     '/projects',
+    '/estimation',
     '/subcontracts',
     '/po',
     '/grn',
@@ -109,6 +111,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/tenders',
     '/projects',
     '/boq',
+    '/estimation',
     '/subcontracts',
     '/mr',
     '/po',
@@ -121,6 +124,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/',
     '/projects',
     '/boq',
+    '/estimation',
     '/subcontracts',
     '/mr',
     '/po',
@@ -137,6 +141,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   ],
   MATERIAL_ENGINEER: [
     '/',
+    '/estimation',
     '/mr',
     '/po',
     '/grn',
@@ -159,6 +164,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/bank-guarantees',
     '/projects',
     '/boq',
+    '/estimation',
     '/subcontracts',
     '/dpr',
     '/mr',
@@ -182,6 +188,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/',
     '/projects',
     '/boq',
+    '/estimation',
     '/dpr',
     '/mr',
     '/grn',
@@ -206,6 +213,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   ],
   RE_SITE_ENGINEER: [
     '/',
+    '/estimation',
     '/dpr',
     '/mr',
     '/grn',
@@ -221,6 +229,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/',
     '/projects',
     '/boq',
+    '/estimation',
     '/dpr',
     '/mr',
     '/grn',
@@ -262,9 +271,9 @@ const VALID_ROLES = new Set<string>(
 );
 
 /**
- * HR designations used in the provisioning desk -> the ERP access role they get.
- * (Earlier these unknown names silently became MD = full access. Now they map
- * to the right department role.)
+- HR designations used in the provisioning desk -> the ERP access role they get.
+- (Earlier these unknown names silently became MD = full access. Now they map
+- to the right department role.)
  */
 export const DESIGNATION_ROLE_ALIASES: Record<string, ErpRole> = {
   PROJECT_DIRECTOR: 'EPC_PROJECT_MANAGER',
