@@ -38,6 +38,8 @@ import {
   Calculator,
   Laptop,
   Server,
+  UserCheck,
+  Database,
 } from 'lucide-react';
 
 type RoleKey =
@@ -97,6 +99,7 @@ const EPC_INFRA_NAV: NavItem[] = [
   { label: 'Tenders & Bid Pipeline', href: '/tenders', icon: Trophy, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'EPC_PROJECT_MANAGER', 'FINANCE_HEAD'] },
   { label: 'BG & Tender EMD Register', href: '/bank-guarantees', icon: ShieldCheck, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'EPC Projects & Packages', href: '/projects', icon: Building2, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'FINANCE_HEAD'] },
+  { label: 'Drawing & GFC Register', href: '/drawings', icon: FileSpreadsheet, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER'] },
   { label: 'BOQ & Tender Estimates', href: '/boq', icon: FileSpreadsheet, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER'] },
   { label: 'Material Estimator', href: '/estimation', icon: Calculator, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER'] },
   { label: 'Sub-Contractor Work Orders', href: '/subcontracts', icon: Briefcase, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
@@ -124,6 +127,7 @@ const REAL_ESTATE_NAV: NavItem[] = [
   { label: 'RERA Escrow & Finance Ledger', href: '/finance', icon: BadgeIndianRupee, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Customer Receipts (70/30)', href: '/customer-payments', icon: Receipt, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Customer Ledger', href: '/customer-ledger', icon: FileSearch, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
+  { label: 'Demand Notes, Snag & Brokers', href: '/re-handover', icon: Home, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'RE_SITE_ENGINEER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Land Bank & PBG / EMD', href: '/contracts-epc', icon: Scale, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Ind AS 115 & RERA Gate', href: '/revenue-recognition', icon: BadgeIndianRupee, roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'] },
 ];
@@ -143,11 +147,13 @@ const HR_SUB_ITEMS: NavItem[] = [
   { label: 'Labor Muster Roll', href: '/hr?tab=muster', icon: UsersRound, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER'] },
   { label: 'Offer & Appointment Letters', href: '/hr?tab=letters', icon: FileSignature, roles: ['MD', 'ADMIN', 'HR_MANAGER'] },
   { label: 'Monthly Payroll & Statutory', href: '/hr?tab=payroll', icon: Banknote, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
+  { label: 'Exit & F&F Clearance', href: '/hr-exit', icon: UserCheck, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD', 'FINANCE_HEAD'] },
 ];
 
 const IT_AND_AUDIT_ITEMS: NavItem[] = [
   { label: 'IT Governance & Login Provisioning', href: '/hr-provisioning', icon: KeyRound, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
   { label: 'IT Assets & Support Helpdesk', href: '/it-desk', icon: Laptop, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
+  { label: 'System Health & RBAC Matrix', href: '/system-health', icon: Database, roles: ['MD', 'ADMIN', 'IT_ADMIN', 'IT_HEAD'] },
   { label: 'System Audit Logs', href: '/audit-logs', icon: FileSearch, roles: ['MD', 'ADMIN', 'IT_ADMIN', 'IT_HEAD', 'FINANCE_HEAD'] },
 ];
 
@@ -171,12 +177,13 @@ export default function Sidebar() {
     const raw = (cookieRole || storedRole || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
     setRole(VALID_ROLES.includes(raw as RoleKey) ? (raw as RoleKey) : null);
 
-    if (pathname.startsWith('/hr') && pathname !== '/hr-provisioning') {
+    if ((pathname.startsWith('/hr') && pathname !== '/hr-provisioning') || pathname.startsWith('/hr-exit')) {
       setHrOpen(true);
     }
     if (
       pathname.startsWith('/hr-provisioning') ||
       pathname.startsWith('/it-desk') ||
+      pathname.startsWith('/system-health') ||
       pathname.startsWith('/audit-logs')
     ) {
       setItOpen(true);
@@ -189,7 +196,9 @@ export default function Sidebar() {
   const visibleEpcNav = EPC_INFRA_NAV.filter(has);
   const visibleReNav = REAL_ESTATE_NAV.filter(has);
   const visibleFinanceNav = CORPORATE_FINANCE_NAV.filter(has);
-  const visibleHrItems = isItRole ? [] : HR_SUB_ITEMS.filter(has);
+  const visibleHrItems = isItRole
+    ? HR_SUB_ITEMS.filter((i) => i.href === '/hr-exit' && has(i))
+    : HR_SUB_ITEMS.filter(has);
   const visibleItAuditItems = IT_AND_AUDIT_ITEMS.filter(has);
 
   const handleSignOut = async () => {
@@ -241,10 +250,12 @@ export default function Sidebar() {
     );
   };
 
-  const isHrSectionActive = pathname === '/hr' || pathname.startsWith('/hr?');
+  const isHrSectionActive =
+    pathname === '/hr' || pathname.startsWith('/hr?') || pathname.startsWith('/hr-exit');
   const isItSectionActive =
     pathname.startsWith('/hr-provisioning') ||
     pathname.startsWith('/it-desk') ||
+    pathname.startsWith('/system-health') ||
     pathname.startsWith('/audit-logs');
 
   return (

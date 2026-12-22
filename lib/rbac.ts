@@ -18,7 +18,7 @@ export type ErpRole =
   | 'HR_MANAGER'
   | 'IT_ADMIN'
   | 'IT_HEAD'
-  | 'PENDING'; // signed in but no role given yet -> no module access
+  | 'PENDING';
 
 export type UserRole = ErpRole;
 
@@ -67,8 +67,10 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/site-payments',
     '/petty-cash',
     '/sales',
+    '/re-handover',
     '/finance',
     '/hr',
+    '/hr-exit',
     '/audit-logs',
     '/customer-payments',
     '/customer-ledger',
@@ -97,6 +99,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/site-payments',
     '/petty-cash',
     '/sales',
+    '/re-handover',
     '/finance',
     '/hr',
     '/payroll',
@@ -110,6 +113,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/',
     '/tenders',
     '/projects',
+    '/drawings',
     '/boq',
     '/estimation',
     '/subcontracts',
@@ -163,6 +167,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/tenders',
     '/bank-guarantees',
     '/projects',
+    '/drawings',
     '/boq',
     '/estimation',
     '/subcontracts',
@@ -187,6 +192,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   EPC_SITE_ENGINEER: [
     '/',
     '/projects',
+    '/drawings',
     '/boq',
     '/estimation',
     '/dpr',
@@ -206,6 +212,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/leads',
     '/projects',
     '/sales',
+    '/re-handover',
     '/finance',
     '/customer-payments',
     '/customer-ledger',
@@ -213,6 +220,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   ],
   RE_SITE_ENGINEER: [
     '/',
+    '/drawings',
     '/estimation',
     '/dpr',
     '/mr',
@@ -221,6 +229,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/inventory',
     '/site-payments',
     '/petty-cash',
+    '/re-handover',
     '/hr',
     '/safety',
     '/compliance',
@@ -228,6 +237,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   SITE_ENGINEER: [
     '/',
     '/projects',
+    '/drawings',
     '/boq',
     '/estimation',
     '/dpr',
@@ -247,6 +257,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   HR_MANAGER: [
     '/',
     '/hr',
+    '/hr-exit',
     '/payroll',
     '/letters',
     '/hr-provisioning',
@@ -255,15 +266,19 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   IT_ADMIN: [
     '/',
     '/hr-provisioning',
+    '/hr-exit',
     '/it-provisioning',
     '/it-desk',
+    '/system-health',
     '/audit-logs',
   ],
   IT_HEAD: [
     '/',
     '/hr-provisioning',
+    '/hr-exit',
     '/it-provisioning',
     '/it-desk',
+    '/system-health',
     '/audit-logs',
   ],
   PENDING: [],
@@ -273,11 +288,6 @@ const VALID_ROLES = new Set<string>(
   Object.keys(ROLE_ALLOWED_ROUTES).filter((r) => r !== 'PENDING')
 );
 
-/**
-- HR designations used in the provisioning desk -> the ERP access role they get.
-- (Earlier these unknown names silently became MD = full access. Now they map
-- to the right department role.)
- */
 export const DESIGNATION_ROLE_ALIASES: Record<string, ErpRole> = {
   PROJECT_DIRECTOR: 'EPC_PROJECT_MANAGER',
   CONSTRUCTION_MANAGER: 'EPC_PROJECT_MANAGER',
@@ -295,7 +305,6 @@ export const DESIGNATION_ROLE_ALIASES: Record<string, ErpRole> = {
   LAND_LIAISON_OFFICER: 'RE_SALES_MANAGER',
 };
 
-/** Returns the role if it is a real ERP role (or a known designation), otherwise null. Never guesses. */
 export function parseErpRole(rawRole: string | null | undefined): ErpRole | null {
   const cleaned = String(rawRole || '')
     .trim()
@@ -305,7 +314,6 @@ export function parseErpRole(rawRole: string | null | undefined): ErpRole | null
   return DESIGNATION_ROLE_ALIASES[cleaned] || null;
 }
 
-/** Unknown or missing roles become PENDING (no access) — never MD. */
 export function normalizeErpRole(rawRole: string | null | undefined): ErpRole {
   return parseErpRole(rawRole) || 'PENDING';
 }
