@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useEffect, useState, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -294,7 +294,6 @@ function HRITProvisioningDeskPageContent() {
       const empList = empRes.data as MasterEmployee[];
       setMasterEmployees(empList);
 
-      // Check if opened directly from Employee Master with ?empCode=...
       const preselectCode = searchParams.get('empCode');
       if (preselectCode) {
         const matched = empList.find((e) => e.employee_code === preselectCode);
@@ -384,6 +383,62 @@ function HRITProvisioningDeskPageContent() {
     } catch (err) {
       setResetting(false);
       setErrorMsg(err instanceof Error ? err.message : 'Network error.');
+    }
+  };
+
+  const handleUserControl = async (
+    target: ActiveProfile,
+    action: 'LOCK' | 'UNLOCK' | 'UPDATE_ROLE' | 'FORCE_LOGOUT'
+  ) => {
+    if (!canITProvision) {
+      setErrorMsg('Sirf IT Admin ya Admin user accounts control kar sakte hain.');
+      return;
+    }
+
+    let newRole: string | undefined;
+    if (action === 'UPDATE_ROLE') {
+      const input = window.prompt(
+        `${target.full_name || target.email} ke liye naya ERP Role enter karein (e.g. SITE_ENGINEER, EPC_PROJECT_MANAGER, PURCHASE_MANAGER, ACCOUNTANT):`,
+        target.role || 'SITE_ENGINEER'
+      );
+      if (!input || !input.trim()) return;
+      newRole = input.trim().toUpperCase();
+    } else if (action === 'LOCK') {
+      if (!window.confirm(`Kya aap ${target.email} ka account LOCK (suspend) karna chahte hain?`)) return;
+    } else if (action === 'UNLOCK') {
+      if (!window.confirm(`Kya aap ${target.email} ka account UNLOCK (restore) karna chahte hain?`)) return;
+    } else if (action === 'FORCE_LOGOUT') {
+      if (!window.confirm(`${target.email} ko sabhi devices se force logout karein?`)) return;
+    }
+
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/it/user-control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, userId: target.id, newRole }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setErrorMsg(data.error || 'Action failed.');
+        return;
+      }
+
+      await logAuditEvent({
+        action: `IT_${action}`,
+        module: 'HR_IT_PROVISIONING',
+        recordId: target.email,
+        branchCode: 'PAT-HQ',
+        details: { target_email: target.email, new_role: newRole, actor: actorEmail },
+      });
+
+      showToast(data.message || `${action} completed for ${target.email}`);
+      fetchRequests();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Network error.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -664,7 +719,7 @@ function HRITProvisioningDeskPageContent() {
               HR &amp; IT Login Provisioning Desk
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Delegated Access Control: HR Manager Initiates ? IT Admin Activates Login
+              UNIVERSAL ENGICON PVT LTD • Delegated Access Control: HR Manager Initiates → IT Admin Activates Login
             </p>
           </div>
         </div>
@@ -764,16 +819,16 @@ function HRITProvisioningDeskPageContent() {
         </div>
       </div>
 
-      {/* Active ERP User Directory */}
+      {/* Active ERP User Directory & Account Control Desk */}
       {canITProvision && profiles.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden mb-6">
           <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
             <div>
               <h2 className="text-sm font-extrabold text-slate-900 uppercase tracking-wide">
-                Active ERP Accounts &amp; Credential Control
+                Active ERP Accounts &amp; Account Control Desk
               </h2>
               <p className="text-xs text-slate-500">
-                MD aur sabhi active department users ka password seedha ERP se set ya reset karein
+                Password reset, Role switch, Force Logout, aur Account Lock/Unlock seedha ERP se control karein
               </p>
             </div>
           </div>
@@ -784,7 +839,7 @@ function HRITProvisioningDeskPageContent() {
                   <th className="py-3 px-4">Full Name</th>
                   <th className="py-3 px-4">Corporate Email</th>
                   <th className="py-3 px-4">Assigned Role</th>
-                  <th className="py-3 px-4 text-right">Credential Action</th>
+                  <th className="py-3 px-4 text-right">IT Account Controls</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -800,20 +855,54 @@ function HRITProvisioningDeskPageContent() {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleOpenResetModal({
-                            id: p.id,
-                            email: p.email,
-                            name: p.full_name || p.email,
-                          })
-                        }
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-amber-600 rounded-lg hover:bg-amber-700 transition-colors"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        Set Password
-                      </button>
+                      <div className="inline-flex flex-wrap justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenResetModal({
+                              id: p.id,
+                              email: p.email,
+                              name: p.full_name || p.email,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white bg-amber-600 rounded-lg hover:bg-amber-700"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          Password
+                        </button>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => handleUserControl(p, 'UPDATE_ROLE')}
+                          className="px-2.5 py-1.5 text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 disabled:opacity-50"
+                        >
+                          Role
+                        </button>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => handleUserControl(p, 'FORCE_LOGOUT')}
+                          className="px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 disabled:opacity-50"
+                        >
+                          Logout
+                        </button>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => handleUserControl(p, 'LOCK')}
+                          className="px-2.5 py-1.5 text-xs font-bold text-white bg-rose-600 rounded-lg hover:bg-rose-700 disabled:opacity-50"
+                        >
+                          Lock
+                        </button>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => handleUserControl(p, 'UNLOCK')}
+                          className="px-2.5 py-1.5 text-xs font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          Unlock
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1048,12 +1137,12 @@ function HRITProvisioningDeskPageContent() {
 
               <div>
                 <label className="block text-xs font-bold uppercase text-slate-700 mb-1">
-                  New Password (Min 6 Characters) *
+                  New Password (Min 8 Characters) *
                 </label>
                 <input
                   required
                   type="text"
-                  minLength={6}
+                  minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Enter new strong password"
@@ -1104,7 +1193,6 @@ function HRITProvisioningDeskPageContent() {
             </div>
 
             <form onSubmit={handleCreateHRRequest} className="p-5 space-y-4">
-              {/* Auto-Fill Selector from corporate_hr_employees */}
               <div className="p-3.5 bg-sky-50 border border-sky-200 rounded-xl">
                 <label className="block text-xs font-extrabold text-sky-950 uppercase mb-1.5">
                   Select Onboarded Employee from HR Master (Auto-Fill Details)
@@ -1128,7 +1216,6 @@ function HRITProvisioningDeskPageContent() {
                 </select>
               </div>
 
-              {/* Read-only Summary Strip when employee is selected */}
               {hrForm.employee_code && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 bg-slate-100 border border-slate-200 rounded-lg text-[11px]">
                   <div>
@@ -1293,7 +1380,6 @@ function HRITProvisioningDeskPageContent() {
   );
 }
 
-
 export default function HRITProvisioningDeskPage() {
   return (
     <Suspense fallback={<div className="p-6 text-sm text-slate-600">Loading Provisioning Desk...</div>}>
@@ -1301,5 +1387,3 @@ export default function HRITProvisioningDeskPage() {
     </Suspense>
   );
 }
-
-
