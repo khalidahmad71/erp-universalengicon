@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -248,7 +248,6 @@ export default function ItDeskPage() {
   return (
     <div className="min-h-screen bg-slate-50 p-4 md:p-6 text-slate-900">
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="p-3 bg-indigo-700 text-white rounded-xl shadow-sm">
@@ -273,7 +272,6 @@ export default function ItDeskPage() {
           </button>
         </div>
 
-        {/* Tabs */}
         <div className="flex flex-wrap gap-2">
           <button
             onClick={() => setActiveTab('ASSETS')}
@@ -311,7 +309,6 @@ export default function ItDeskPage() {
           </div>
         )}
 
-        {/* TAB 1: IT ASSETS */}
         {activeTab === 'ASSETS' && (
           <div className="space-y-6">
             {canManageIt && (
@@ -419,7 +416,6 @@ export default function ItDeskPage() {
           </div>
         )}
 
-        {/* TAB 2: IT SUPPORT TICKETS */}
         {activeTab === 'TICKETS' && (
           <div className="space-y-6">
             <form onSubmit={handleRaiseTicket} className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4 text-xs">
