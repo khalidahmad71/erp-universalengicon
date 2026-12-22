@@ -36,6 +36,7 @@ import {
   Scale,
   Coins,
   Calculator,
+  Laptop,
 } from 'lucide-react';
 
 type RoleKey =
@@ -145,6 +146,7 @@ const HR_SUB_ITEMS: NavItem[] = [
 
 const IT_AND_AUDIT_ITEMS: NavItem[] = [
   { label: 'IT Governance & Login Provisioning', href: '/hr-provisioning', icon: KeyRound, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
+  { label: 'IT Assets & Support Helpdesk', href: '/it-desk', icon: Laptop, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
   { label: 'System Audit Logs', href: '/audit-logs', icon: FileSearch, roles: ['MD', 'ADMIN', 'IT_ADMIN', 'IT_HEAD', 'FINANCE_HEAD'] },
 ];
 
