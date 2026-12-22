@@ -1,7 +1,4 @@
-New-Item -ItemType Directory -Force -Path "app\it-desk" | Out-Null
-
-@'
-'use client';
+﻿'use client';
 
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -529,4 +526,3 @@ export default function ItDeskPage() {
     </div>
   );
 }
-'@ | Set-Content -Path "app\it-desk\page.tsx" -Encoding UTF8
