@@ -28,6 +28,26 @@ export default function CustomerPaymentsReraPage() {
   const rera70Amt = Math.round(totalAmt * 70) / 100;
   const operating30Amt = Math.round((totalAmt - rera70Amt) * 100) / 100;
 
+  async function generateNextReceiptNo() {
+    const year = new Date().getFullYear();
+    const { data } = await supabase
+      .from('customer_receipts')
+      .select('receipt_number')
+      .ilike('receipt_number', `RCPT-${year}-%`)
+      .order('receipt_number', { ascending: false })
+      .limit(1);
+
+    let nextSeq = 1;
+    if (data && data.length > 0 && data[0].receipt_number) {
+      const parts = String(data[0].receipt_number).split('-');
+      const lastNum = parseInt(parts[parts.length - 1], 10);
+      if (!isNaN(lastNum)) {
+        nextSeq = lastNum + 1;
+      }
+    }
+    setReceiptNo(`RCPT-${year}-${String(nextSeq).padStart(4, '0')}`);
+  }
+
   async function loadInitialData() {
     const [{ data: projData }, { data: ledgerData }] = await Promise.all([
       supabase
@@ -44,6 +64,7 @@ export default function CustomerPaymentsReraPage() {
 
     setProjects(projData || []);
     setLedgerEntries(ledgerData || []);
+    await generateNextReceiptNo();
   }
 
   useEffect(() => {
@@ -84,12 +105,13 @@ export default function CustomerPaymentsReraPage() {
       return;
     }
 
+    const postedReceiptNo = receiptNo.trim().toUpperCase();
     setLoading(true);
     const { error } = await supabase.rpc('post_customer_payment_rera', {
       p_project_id: Number(projectId),
       p_unit_number: unitNumber.trim().toUpperCase(),
       p_customer_name: customerName.trim(),
-      p_receipt_no: receiptNo.trim().toUpperCase(),
+      p_receipt_no: postedReceiptNo,
       p_amount: totalAmt,
       p_payment_mode: paymentMode,
     });
@@ -101,11 +123,10 @@ export default function CustomerPaymentsReraPage() {
     }
 
     setStatusMsg(
-      `Receipt ${receiptNo.toUpperCase()} posted: ₹${rera70Amt.toLocaleString('en-IN')} credited to RERA 70% Escrow & ₹${operating30Amt.toLocaleString('en-IN')} to Operating Account.`
+      `Receipt ${postedReceiptNo} posted: ₹${rera70Amt.toLocaleString('en-IN')} credited to RERA 70% Escrow & ₹${operating30Amt.toLocaleString('en-IN')} to Operating Account.`
     );
-    setReceiptNo('');
     setAmount('');
-    loadInitialData();
+    await loadInitialData();
   }
 
   return (
@@ -115,7 +136,7 @@ export default function CustomerPaymentsReraPage() {
         <div className="bg-white border-2 border-slate-900 p-5 flex flex-col md:flex-row md:justify-between md:items-center gap-2 shadow-sm">
           <div>
             <h1 className="text-xl font-bold uppercase tracking-tight">
-              UNIVERSAL ENGICON PVT LTD — Customer Receipts & RERA 70/30 Escrow Split
+              UNIVERSAL ENGICON PVT LTD — Customer Receipts &amp; RERA 70/30 Escrow Split
             </h1>
             <p className="text-xs text-slate-600 mt-1">
               Mandatory RERA 70% Escrow Allocation • Ind AS 115 Revenue Recognition (Pre-OC Advance vs Post-OC Sales)
@@ -207,12 +228,15 @@ export default function CustomerPaymentsReraPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase mb-1">Receipt Voucher No</label>
+              <label className="block text-xs font-bold uppercase mb-1">
+                Receipt Voucher No <span className="text-emerald-700">(Auto)</span>
+              </label>
               <input
                 required
+                readOnly
                 value={receiptNo}
-                onChange={(e) => setReceiptNo(e.target.value)}
-                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-white focus:outline-none focus:border-blue-700"
+                placeholder="Generating..."
+                className="w-full border-2 border-slate-800 px-3 py-2 text-sm bg-slate-100 font-mono font-bold text-slate-900 cursor-not-allowed focus:outline-none"
               />
             </div>
 
@@ -274,8 +298,8 @@ export default function CustomerPaymentsReraPage() {
 
           <button
             type="submit"
-            disabled={loading}
-            className="bg-slate-900 text-white px-6 py-2.5 text-xs font-bold uppercase tracking-wider border-2 border-slate-900 hover:bg-slate-800 transition shadow"
+            disabled={loading || !receiptNo}
+            className="bg-slate-900 text-white px-6 py-2.5 text-xs font-bold uppercase tracking-wider border-2 border-slate-900 hover:bg-slate-800 transition shadow disabled:opacity-50"
           >
             {loading ? 'Posting Voucher...' : 'Post Receipt & Split 70/30'}
           </button>
