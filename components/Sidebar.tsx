@@ -37,6 +37,7 @@ import {
   Coins,
   Calculator,
   Laptop,
+  Server,
 } from 'lucide-react';
 
 type RoleKey =
@@ -162,6 +163,7 @@ export default function Sidebar() {
   const [epcOpen, setEpcOpen] = useState<boolean>(true);
   const [reOpen, setReOpen] = useState<boolean>(true);
   const [hrOpen, setHrOpen] = useState<boolean>(false);
+  const [itOpen, setItOpen] = useState<boolean>(true);
 
   useEffect(() => {
     const cookieRole = getCookie('erp_role');
@@ -171,6 +173,13 @@ export default function Sidebar() {
 
     if (pathname.startsWith('/hr') && pathname !== '/hr-provisioning') {
       setHrOpen(true);
+    }
+    if (
+      pathname.startsWith('/hr-provisioning') ||
+      pathname.startsWith('/it-desk') ||
+      pathname.startsWith('/audit-logs')
+    ) {
+      setItOpen(true);
     }
   }, [pathname]);
 
@@ -233,6 +242,10 @@ export default function Sidebar() {
   };
 
   const isHrSectionActive = pathname === '/hr' || pathname.startsWith('/hr?');
+  const isItSectionActive =
+    pathname.startsWith('/hr-provisioning') ||
+    pathname.startsWith('/it-desk') ||
+    pathname.startsWith('/audit-logs');
 
   return (
     <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-slate-200/90 bg-slate-50/60 text-slate-900 select-none">
@@ -376,13 +389,34 @@ export default function Sidebar() {
           </div>
         )}
 
-        {/* IT & Audit Governance */}
+        {/* IT & Audit Governance (Collapsible Module) */}
         {visibleItAuditItems.length > 0 && (
           <div className="space-y-1.5 pt-1">
-            <div className="px-3 pb-0.5 text-[10px] font-bold tracking-[0.14em] text-slate-500 uppercase">
-              IT &amp; Audit Governance
-            </div>
-            {visibleItAuditItems.map((item) => renderNavLink(item, 'indigo'))}
+            <button
+              type="button"
+              onClick={() => setItOpen((prev) => !prev)}
+              className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-[11px] font-bold tracking-wider uppercase transition-all duration-150 ${
+                isItSectionActive
+                  ? 'border border-indigo-400/60 bg-gradient-to-b from-indigo-600 to-indigo-800 text-white shadow-[0_3px_8px_rgba(79,70,229,0.28),inset_0_1px_0_rgba(255,255,255,0.25)]'
+                  : 'border border-slate-700/80 bg-gradient-to-b from-slate-800 to-slate-950 text-white shadow-[0_3px_8px_rgba(15,23,42,0.28),inset_0_1px_0_rgba(255,255,255,0.15)] hover:from-slate-700 hover:to-slate-900'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Server className="h-3.5 w-3.5 text-indigo-300" />
+                <span>IT &amp; Audit Governance</span>
+              </span>
+              {itOpen ? (
+                <ChevronDown className="h-3.5 w-3.5 text-slate-200" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 text-slate-200" />
+              )}
+            </button>
+
+            {itOpen && (
+              <div className="ml-2 space-y-1.5 border-l-2 border-indigo-200 pl-2">
+                {visibleItAuditItems.map((item) => renderNavLink(item, 'indigo'))}
+              </div>
+            )}
           </div>
         )}
       </nav>
