@@ -61,6 +61,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/ses',
     '/store',
     '/inventory',
+    '/valuation',
     '/reconciliation',
     '/contractor-billing',
     '/billing',
@@ -96,6 +97,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/ses',
     '/store',
     '/inventory',
+    '/valuation',
     '/reconciliation',
     '/contractor-billing',
     '/billing',
@@ -145,6 +147,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/ses',
     '/store',
     '/inventory',
+    '/valuation',
     '/vendors',
   ],
   PURCHASE_OFFICER: [
@@ -161,6 +164,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/grn',
     '/store',
     '/inventory',
+    '/valuation',
     '/reconciliation',
   ],
   STORE_MANAGER: [
@@ -170,6 +174,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/grn',
     '/store',
     '/inventory',
+    '/valuation',
     '/reconciliation',
   ],
   EPC_PROJECT_MANAGER: [
@@ -189,6 +194,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/ses',
     '/store',
     '/inventory',
+    '/valuation',
     '/reconciliation',
     '/contractor-billing',
     '/billing',
