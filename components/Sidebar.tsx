@@ -41,6 +41,7 @@ import {
   UserCheck,
   Database,
   FolderTree,
+  FileCheck2,
 } from 'lucide-react';
 
 type RoleKey =
@@ -110,6 +111,7 @@ const EPC_INFRA_NAV: NavItem[] = [
   { label: 'Purchase Orders (PO)', href: '/po', icon: ShoppingCart, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'PURCHASE_OFFICER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'STORE_MANAGER'] },
   { label: 'Central Store GRN (against PO)', href: '/store', icon: Warehouse, roles: ['MD', 'ADMIN', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER', 'STORE_MANAGER', 'ACCOUNTANT'] },
   { label: 'Delivery Challan (Print)', href: '/grn', icon: Receipt, roles: ['MD', 'ADMIN', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER', 'STORE_MANAGER', 'ACCOUNTANT'] },
+  { label: 'Service Entry Sheet (SES)', href: '/ses', icon: FileCheck2, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Inventory Stock', href: '/inventory', icon: Boxes, roles: ['MD', 'ADMIN', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER', 'STORE_MANAGER'] },
   { label: 'Material Reconciliation & Wastage', href: '/reconciliation', icon: Scale, roles: ['MD', 'ADMIN', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'STORE_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Contractor RA Billing', href: '/contractor-billing', icon: HardHat, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
@@ -332,7 +334,7 @@ export default function Sidebar() {
             <button
               type="button"
               onClick={() => setReOpen((prev) => !prev)}
-              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-teal-700/80 bg-gradient-to-b from-teal-800 to-teal-950 px-3 py-2 text-[11px] font-bold tracking-wider text-teal-50 uppercase shadow-[0_3px_8px_rgba(19,78,74,0.28),inset_0_1px_0_rgba(255,255,255,0.15)] transition hover:from-teal-700 hover:to-teal-900 active:translate-y-px"
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-teal-700/80 bg-gradient-to-b from-teal-800 to-teal-950 px-3 py-2 text-[11px] font-bold tracking-wider text-teal-5 uppercase shadow-[0_3px_8px_rgba(19,78,74,0.28),inset_0_1px_0_rgba(255,255,255,0.15)] transition hover:from-teal-700 hover:to-teal-900 active:translate-y-px"
             >
               <span className="flex items-center gap-2">
                 <Home className="h-3.5 w-3.5 text-teal-300" />
