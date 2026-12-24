@@ -12,6 +12,7 @@ import {
   Printer,
   Ban,
   CheckCircle2,
+  ReceiptText,
 } from 'lucide-react';
 
 interface PoRow {
@@ -30,6 +31,10 @@ interface PoRow {
   hsn_code?: string | null;
   quantity: number;
   received_qty?: number;
+  grn_received_qty?: number;
+  invoiced_qty?: number;
+  invoice_no?: string | null;
+  invoice_date?: string | null;
   uom: string;
   unit_rate: number;
   gst_percent: number;
@@ -88,6 +93,29 @@ const formatINR = (val: number) =>
     maximumFractionDigits: 2,
   }).format(val || 0);
 
+const getThreeWayMatchStatus = (po: PoRow) => {
+  const ordered = Number(po.quantity || 0);
+  const grn = Number(po.grn_received_qty ?? po.received_qty ?? 0);
+  const inv = Number(po.invoiced_qty || 0);
+
+  if (inv > grn && grn >= 0) {
+    return { label: 'QTY MISMATCH', cls: 'border-red-300 bg-red-50 text-red-700' };
+  }
+  if (grn === 0) {
+    return { label: 'PENDING GRN', cls: 'border-slate-300 bg-slate-100 text-slate-600' };
+  }
+  if (grn < ordered && inv === grn) {
+    return { label: 'PARTIAL MATCH', cls: 'border-blue-300 bg-blue-50 text-blue-700' };
+  }
+  if (grn > 0 && inv < grn) {
+    return { label: 'AWAITING BILL', cls: 'border-amber-300 bg-amber-50 text-amber-800' };
+  }
+  if (grn >= ordered && inv === grn) {
+    return { label: '3-WAY MATCHED', cls: 'border-emerald-300 bg-emerald-50 text-emerald-700' };
+  }
+  return { label: 'PARTIAL GRN', cls: 'border-blue-300 bg-blue-50 text-blue-700' };
+};
+
 const INITIAL_FORM = {
   po_no: '',
   po_date: new Date().toISOString().split('T')[0],
@@ -128,6 +156,13 @@ export default function PurchaseOrdersPage() {
   const [shortCloseQty, setShortCloseQty] = useState('');
   const [shortCloseReason, setShortCloseReason] = useState('');
 
+  // Record Invoice / 3-Way Match Modal state
+  const [invoicePo, setInvoicePo] = useState<PoRow | null>(null);
+  const [invoiceNo, setInvoiceNo] = useState('');
+  const [invoiceDate, setInvoiceDate] = useState('');
+  const [invoicedQty, setInvoicedQty] = useState('');
+  const [grnQtyInput, setGrnQtyInput] = useState('');
+
   const loadData = async () => {
     setLoading(true);
     setErrorMsg('');
@@ -154,6 +189,10 @@ export default function PurchaseOrdersPage() {
         hsn_code: r.hsn_code ? String(r.hsn_code) : null,
         quantity: Number(r.quantity ?? r.qty ?? 0),
         received_qty: Number(r.received_qty ?? 0),
+        grn_received_qty: Number(r.grn_received_qty ?? r.received_qty ?? 0),
+        invoiced_qty: Number(r.invoiced_qty ?? 0),
+        invoice_no: r.invoice_no ? String(r.invoice_no) : null,
+        invoice_date: r.invoice_date ? String(r.invoice_date) : null,
         uom: String(r.uom ?? r.unit ?? 'NOS'),
         unit_rate: Number(r.unit_rate ?? r.rate ?? 0),
         gst_percent: Number(r.gst_percent ?? 18),
@@ -317,7 +356,7 @@ export default function PurchaseOrdersPage() {
   };
 
   const handleOpenShortClose = (po: PoRow) => {
-    const balance = Math.max(po.quantity - (po.received_qty || 0), 0);
+    const balance = Math.max(po.quantity - (po.grn_received_qty ?? po.received_qty ?? 0), 0);
     setShortClosePo(po);
     setShortCloseQty(String(balance || po.quantity));
     setShortCloseReason('');
@@ -350,6 +389,40 @@ export default function PurchaseOrdersPage() {
     loadData();
   };
 
+  const handleOpenInvoiceModal = (po: PoRow) => {
+    setInvoicePo(po);
+    setInvoiceNo(po.invoice_no || '');
+    setInvoiceDate(po.invoice_date || new Date().toISOString().split('T')[0]);
+    setGrnQtyInput(String(po.grn_received_qty ?? po.received_qty ?? 0));
+    setInvoicedQty(String(po.invoiced_qty || po.grn_received_qty || po.received_qty || 0));
+  };
+
+  const handleSaveInvoiceMatch = async (e: React.FormEvent) => {
+    if (!invoicePo) return;
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg('');
+
+    const { error } = await supabase
+      .from('purchase_orders')
+      .update({
+        grn_received_qty: parseFloat(grnQtyInput) || 0,
+        invoiced_qty: parseFloat(invoicedQty) || 0,
+        invoice_no: invoiceNo.trim().toUpperCase() || null,
+        invoice_date: invoiceDate || null,
+      })
+      .eq('id', invoicePo.id);
+
+    setSaving(false);
+    if (error) {
+      setErrorMsg(error.message);
+      return;
+    }
+
+    setInvoicePo(null);
+    loadData();
+  };
+
   const handleDeletePo = async (id: string) => {
     if (!confirm('Delete this Purchase Order?')) return;
     const { error } = await supabase.from('purchase_orders').delete().eq('id', id);
@@ -369,7 +442,7 @@ export default function PurchaseOrdersPage() {
             </h1>
           </div>
           <p className="mt-1 text-sm text-slate-600">
-            HSN/SAC &amp; freight split, tiered approval workflow, Short-Close control, and A4 PDF print view.
+            HSN/SAC &amp; freight split, tiered approval workflow, 3-Way Match audit, Short-Close control, and A4 PDF print view.
           </p>
         </div>
         <div className="flex gap-2">
@@ -406,7 +479,8 @@ export default function PurchaseOrdersPage() {
                 <th className="px-4 py-3">Vendor &amp; Site</th>
                 <th className="px-4 py-3">Material / HSN</th>
                 <th className="px-4 py-3 text-right">Qty / Rate</th>
-                <th className="px-4 py-3 text-right">Total (incl. GST &amp; Charges)</th>
+                <th className="px-4 py-3 text-right">Total (incl. GST)</th>
+                <th className="px-4 py-3">3-Way Match</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
@@ -414,13 +488,13 @@ export default function PurchaseOrdersPage() {
             <tbody className="divide-y divide-slate-200 bg-white">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                     Loading Purchase Orders...
                   </td>
                 </tr>
               ) : pos.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-12 text-center text-slate-500">
                     No Purchase Orders created yet. Click <strong>&ldquo;Create PO&rdquo;</strong> to issue your first order.
                   </td>
                 </tr>
@@ -430,6 +504,9 @@ export default function PurchaseOrdersPage() {
                     (po.freight_charges || 0) +
                     (po.packing_charges || 0) +
                     (po.loading_charges || 0);
+                  const match = getThreeWayMatchStatus(po);
+                  const grnQty = po.grn_received_qty ?? po.received_qty ?? 0;
+
                   return (
                     <tr key={po.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
@@ -471,6 +548,19 @@ export default function PurchaseOrdersPage() {
                         )}
                       </td>
                       <td className="px-4 py-3">
+                        <span className={`inline-block rounded border px-2 py-0.5 text-[10px] font-bold ${match.cls}`}>
+                          {match.label}
+                        </span>
+                        <div className="mt-0.5 font-mono text-[10px] text-slate-500">
+                          PO:{po.quantity} | GRN:{grnQty} | INV:{po.invoiced_qty ?? 0}
+                        </div>
+                        {po.invoice_no && (
+                          <div className="text-[10px] text-slate-600">
+                            Bill: {po.invoice_no}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
                         <span
                           className={`rounded border px-2 py-0.5 text-xs font-semibold ${
                             po.status === 'APPROVED'
@@ -489,7 +579,7 @@ export default function PurchaseOrdersPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                           <Link
                             href={`/po/print/${po.id}`}
                             title="Print A4 PO"
@@ -498,6 +588,14 @@ export default function PurchaseOrdersPage() {
                             <Printer className="h-3.5 w-3.5" />
                             Print
                           </Link>
+                          <button
+                            onClick={() => handleOpenInvoiceModal(po)}
+                            title="Record Vendor Invoice / 3-Way Match"
+                            className="inline-flex items-center gap-1 rounded border border-indigo-300 bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                          >
+                            <ReceiptText className="h-3.5 w-3.5" />
+                            Match
+                          </button>
                           {po.status !== 'APPROVED' && po.status !== 'SHORT_CLOSED' && (
                             <button
                               onClick={() => handleApprovePo(po)}
@@ -820,6 +918,103 @@ export default function PurchaseOrdersPage() {
         </div>
       )}
 
+      {/* Built-in 3-Way Match / Record Vendor Invoice Modal */}
+      {invoicePo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-lg border border-slate-300 bg-white shadow-xl">
+            <div className="flex items-center justify-between bg-indigo-900 px-5 py-3 text-white">
+              <div className="flex items-center gap-2">
+                <ReceiptText className="h-4 w-4 text-indigo-200" />
+                <h2 className="text-sm font-semibold">
+                  3-Way Match — {invoicePo.po_no || invoicePo.id.slice(0, 8)}
+                </h2>
+              </div>
+              <button type="button" onClick={() => setInvoicePo(null)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveInvoiceMatch} className="space-y-4 p-5">
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs">
+                <div>
+                  Vendor: <strong>{invoicePo.vendor_name}</strong>
+                </div>
+                <div>
+                  PO Ordered Qty: <strong>{invoicePo.quantity} {invoicePo.uom}</strong>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    GRN Received Qty
+                  </label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    value={grnQtyInput}
+                    onChange={(e) => setGrnQtyInput(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Vendor Invoice Qty
+                  </label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    value={invoicedQty}
+                    onChange={(e) => setInvoicedQty(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Invoice No
+                  </label>
+                  <input
+                    placeholder="INV-2026-101"
+                    value={invoiceNo}
+                    onChange={(e) => setInvoiceNo(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Invoice Date
+                  </label>
+                  <input
+                    type="date"
+                    value={invoiceDate}
+                    onChange={(e) => setInvoiceDate(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 border-t pt-3">
+                <button
+                  type="button"
+                  onClick={() => setInvoicePo(null)}
+                  className="rounded-md border px-4 py-2 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-md bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800"
+                >
+                  {saving ? 'Updating...' : 'Save Match'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Built-in Short-Close Modal */}
       {shortClosePo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -846,7 +1041,7 @@ export default function PurchaseOrdersPage() {
                 <div>
                   <span className="text-slate-500">Received Qty</span>
                   <div className="font-bold text-emerald-700">
-                    {shortClosePo.received_qty || 0} {shortClosePo.uom}
+                    {shortClosePo.grn_received_qty ?? shortClosePo.received_qty ?? 0} {shortClosePo.uom}
                   </div>
                 </div>
               </div>
