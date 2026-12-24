@@ -64,6 +64,24 @@ interface MrOption {
   items: MrItemOption[];
 }
 
+const getNextRfqNo = (existingRfqs: RfqHeader[]): string => {
+  const year = new Date().getFullYear();
+  const prefix = `RFQ-${year}-`;
+  let maxSeq = 0;
+
+  existingRfqs.forEach((r) => {
+    if (r.rfq_no && r.rfq_no.toUpperCase().startsWith(prefix)) {
+      const numPart = parseInt(r.rfq_no.slice(prefix.length), 10);
+      if (!Number.isNaN(numPart) && numPart > maxSeq) {
+        maxSeq = numPart;
+      }
+    }
+  });
+
+  const next = String(maxSeq + 1).padStart(3, '0');
+  return `${prefix}${next}`;
+};
+
 const INITIAL_RFQ = {
   rfq_no: '',
   rfq_date: new Date().toISOString().split('T')[0],
@@ -142,7 +160,6 @@ export default function RfqPage() {
         .order('created_at', { ascending: false });
 
       if (mrData && Array.isArray(mrData)) {
-        // Also try reading child items table if present
         let childItems: Record<string, unknown>[] = [];
         try {
           const { data: itemRows } = await supabase
@@ -164,7 +181,6 @@ export default function RfqPage() {
 
             const items: MrItemOption[] = [];
 
-            // Case A: Child table rows matched by mr_id or mr_no
             const linkedRows = childItems.filter(
               (c) =>
                 (c.mr_id && String(c.mr_id) === mrId) ||
@@ -191,7 +207,6 @@ export default function RfqPage() {
               }
             });
 
-            // Case B: Inline items JSON array on material_requests row
             if (Array.isArray(m.items)) {
               (m.items as Record<string, unknown>[]).forEach((it) => {
                 const name = String(
@@ -213,7 +228,6 @@ export default function RfqPage() {
               });
             }
 
-            // Case C: Single material directly on material_requests row
             const directName = String(
               m.material_name ?? m.item_name ?? m.description ?? ''
             ).trim();
@@ -291,7 +305,18 @@ export default function RfqPage() {
     else setQuotes([]);
   }, [selectedRfq?.id]);
 
-  // When MR is selected, filter Material Description dropdown to ONLY that MR's intended items
+  const handleOpenCreateModal = () => {
+    loadMasterDropdowns();
+    setMrMaterials([]);
+    setRfqForm({
+      ...INITIAL_RFQ,
+      rfq_no: getNextRfqNo(rfqs),
+      rfq_date: new Date().toISOString().split('T')[0],
+      due_date: new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0],
+    });
+    setShowRfqModal(true);
+  };
+
   const handleMrSelect = (mrNo: string) => {
     const found = mrs.find((m) => m.mr_no === mrNo);
     const items = found?.items || [];
@@ -310,7 +335,6 @@ export default function RfqPage() {
     }));
   };
 
-  // Auto-fill Qty & UOM when selecting a material from the selected MR's items
   const handleMaterialSelect = (matName: string) => {
     const found = mrMaterials.find((m) => m.material_name === matName);
     setRfqForm((prev) => ({
@@ -325,9 +349,12 @@ export default function RfqPage() {
     e.preventDefault();
     setSaving(true);
     setErrorMsg('');
+
+    const autoRfqNo = rfqForm.rfq_no.trim().toUpperCase() || getNextRfqNo(rfqs);
+
     const { error } = await supabase.from('rfq_headers').insert([
       {
-        rfq_no: rfqForm.rfq_no.trim().toUpperCase(),
+        rfq_no: autoRfqNo,
         rfq_date: rfqForm.rfq_date,
         mr_ref_no: rfqForm.mr_ref_no.trim().toUpperCase() || null,
         project_site: rfqForm.project_site.trim(),
@@ -474,12 +501,7 @@ export default function RfqPage() {
             Refresh
           </button>
           <button
-            onClick={() => {
-              loadMasterDropdowns();
-              setRfqForm(INITIAL_RFQ);
-              setMrMaterials([]);
-              setShowRfqModal(true);
-            }}
+            onClick={handleOpenCreateModal}
             className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
           >
             <Plus className="h-4 w-4" />
@@ -700,14 +722,12 @@ export default function RfqPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
-                    RFQ No *
+                    RFQ No (Auto-Generated)
                   </label>
                   <input
-                    required
-                    placeholder="RFQ-2026-001"
+                    readOnly
                     value={rfqForm.rfq_no}
-                    onChange={(e) => setRfqForm({ ...rfqForm, rfq_no: e.target.value })}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                    className="w-full rounded-md border border-slate-300 bg-slate-100 px-3 py-2 font-mono text-sm font-bold text-slate-800 focus:outline-none"
                   />
                 </div>
                 <div>
