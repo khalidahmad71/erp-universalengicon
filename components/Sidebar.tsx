@@ -42,6 +42,8 @@ import {
   Database,
   FolderTree,
   FileCheck2,
+  CalendarCheck,
+  Award,
 } from 'lucide-react';
 
 type RoleKey =
@@ -150,9 +152,14 @@ const CORPORATE_FINANCE_NAV: NavItem[] = [
 const HR_SUB_ITEMS: NavItem[] = [
   { label: 'Staff Onboarding & Code', href: '/hr?tab=onboarding', icon: UserPlus, roles: ['MD', 'ADMIN', 'HR_MANAGER'] },
   { label: 'Employee Master Data', href: '/hr?tab=employees', icon: IdCard, roles: ['MD', 'ADMIN', 'HR_MANAGER'] },
+  { label: 'Leave & Attendance', href: '/hr-attendance', icon: CalendarCheck, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER'] },
+  { label: 'Site Deployment Roster', href: '/hr-roster', icon: UsersRound, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'EPC_PROJECT_MANAGER'] },
   { label: 'Labor Muster Roll', href: '/hr?tab=muster', icon: UsersRound, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER'] },
   { label: 'Offer & Appointment Letters', href: '/hr?tab=letters', icon: FileSignature, roles: ['MD', 'ADMIN', 'HR_MANAGER'] },
   { label: 'Monthly Payroll & Statutory', href: '/hr?tab=payroll', icon: Banknote, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
+  { label: 'Expense Claims', href: '/hr-claims', icon: Receipt, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
+  { label: 'Statutory (PF/ESIC/PT)', href: '/hr-statutory', icon: ShieldCheck, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
+  { label: 'Appraisals & Increments', href: '/hr-appraisal', icon: Award, roles: ['MD', 'ADMIN', 'HR_MANAGER'] },
   { label: 'Exit & F&F Clearance', href: '/hr-exit', icon: UserCheck, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD', 'FINANCE_HEAD'] },
 ];
 
@@ -183,7 +190,15 @@ export default function Sidebar() {
     const raw = (cookieRole || storedRole || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
     setRole(VALID_ROLES.includes(raw as RoleKey) ? (raw as RoleKey) : null);
 
-    if ((pathname.startsWith('/hr') && pathname !== '/hr-provisioning') || pathname.startsWith('/hr-exit')) {
+    if (
+      (pathname.startsWith('/hr') && pathname !== '/hr-provisioning') ||
+      pathname.startsWith('/hr-exit') ||
+      pathname.startsWith('/hr-attendance') ||
+      pathname.startsWith('/hr-roster') ||
+      pathname.startsWith('/hr-claims') ||
+      pathname.startsWith('/hr-statutory') ||
+      pathname.startsWith('/hr-appraisal')
+    ) {
       setHrOpen(true);
     }
     if (
@@ -257,7 +272,15 @@ export default function Sidebar() {
   };
 
   const isHrSectionActive =
-    pathname === '/hr' || pathname.startsWith('/hr?') || pathname.startsWith('/hr-exit');
+    pathname === '/hr' ||
+    pathname.startsWith('/hr?') ||
+    pathname.startsWith('/hr-exit') ||
+    pathname.startsWith('/hr-attendance') ||
+    pathname.startsWith('/hr-roster') ||
+    pathname.startsWith('/hr-claims') ||
+    pathname.startsWith('/hr-statutory') ||
+    pathname.startsWith('/hr-appraisal');
+
   const isItSectionActive =
     pathname.startsWith('/hr-provisioning') ||
     pathname.startsWith('/it-desk') ||
@@ -336,7 +359,7 @@ export default function Sidebar() {
             <button
               type="button"
               onClick={() => setReOpen((prev) => !prev)}
-              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-teal-700/80 bg-gradient-to-b from-teal-800 to-teal-950 px-3 py-2 text-[11px] font-bold tracking-wider text-teal-50 uppercase shadow-[0_3px_8px_rgba(19,78,74,0.28),inset_0_1px_0_rgba(255,255,255,0.15)] transition hover:from-teal-700 hover:to-teal-900 active:translate-y-px"
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-teal-700/80 bg-gradient-to-b from-teal-800 to-teal-950 px-3 py-2 text-[11px] font-bold tracking-wider text-teal-5 uppercase shadow-[0_3px_8px_rgba(19,78,74,0.28),inset_0_1px_0_rgba(255,255,255,0.15)] transition hover:from-teal-700 hover:to-teal-900 active:translate-y-px"
             >
               <span className="flex items-center gap-2">
                 <Home className="h-3.5 w-3.5 text-teal-300" />
