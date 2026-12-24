@@ -50,21 +50,18 @@ interface ProjectOption {
   code?: string;
 }
 
+interface MrItemOption {
+  material_name: string;
+  qty?: number;
+  uom?: string;
+}
+
 interface MrOption {
   id: string;
   mr_no: string;
   project_name?: string;
-  material_name?: string;
-  qty?: number;
-  uom?: string;
   wbs_code?: string;
-}
-
-interface MaterialOption {
-  id: string;
-  name: string;
-  code?: string;
-  uom?: string;
+  items: MrItemOption[];
 }
 
 const INITIAL_RFQ = {
@@ -105,7 +102,7 @@ export default function RfqPage() {
   const [quotes, setQuotes] = useState<RfqQuote[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [mrs, setMrs] = useState<MrOption[]>([]);
-  const [materials, setMaterials] = useState<MaterialOption[]>([]);
+  const [mrMaterials, setMrMaterials] = useState<MrItemOption[]>([]);
   const [selectedRfq, setSelectedRfq] = useState<RfqHeader | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -137,7 +134,7 @@ export default function RfqPage() {
       // ignore if table differs
     }
 
-    // 2. Load Material Requests (MR) dropdown
+    // 2. Load Material Requests (MR) + their intended items
     try {
       const { data: mrData } = await supabase
         .from('material_requests')
@@ -145,54 +142,110 @@ export default function RfqPage() {
         .order('created_at', { ascending: false });
 
       if (mrData && Array.isArray(mrData)) {
+        // Also try reading child items table if present
+        let childItems: Record<string, unknown>[] = [];
+        try {
+          const { data: itemRows } = await supabase
+            .from('material_request_items')
+            .select('*');
+          if (itemRows && Array.isArray(itemRows)) {
+            childItems = itemRows as Record<string, unknown>[];
+          }
+        } catch {
+          // ignore if single-table MR schema
+        }
+
         const mappedMr: MrOption[] = mrData
-          .map((m: Record<string, unknown>) => ({
-            id: String(m.id ?? ''),
-            mr_no: String(m.mr_no ?? m.mr_number ?? m.request_no ?? '').trim(),
-            project_name: m.project_site
-              ? String(m.project_site)
-              : m.project_name
-              ? String(m.project_name)
-              : undefined,
-            material_name: m.material_name
-              ? String(m.material_name)
-              : m.item_name
-              ? String(m.item_name)
-              : undefined,
-            qty: Number(m.required_qty ?? m.quantity ?? m.qty ?? 0) || undefined,
-            uom: m.uom ? String(m.uom) : m.unit ? String(m.unit) : undefined,
-            wbs_code: m.wbs_code ? String(m.wbs_code) : undefined,
-          }))
+          .map((m: Record<string, unknown>) => {
+            const mrId = String(m.id ?? '');
+            const mrNo = String(
+              m.mr_no ?? m.mr_number ?? m.request_no ?? ''
+            ).trim();
+
+            const items: MrItemOption[] = [];
+
+            // Case A: Child table rows matched by mr_id or mr_no
+            const linkedRows = childItems.filter(
+              (c) =>
+                (c.mr_id && String(c.mr_id) === mrId) ||
+                (c.material_request_id &&
+                  String(c.material_request_id) === mrId) ||
+                (c.mr_no && String(c.mr_no) === mrNo)
+            );
+            linkedRows.forEach((c) => {
+              const name = String(
+                c.material_name ?? c.item_name ?? c.description ?? ''
+              ).trim();
+              if (name) {
+                items.push({
+                  material_name: name,
+                  qty:
+                    Number(c.required_qty ?? c.quantity ?? c.qty ?? 0) ||
+                    undefined,
+                  uom: c.uom
+                    ? String(c.uom)
+                    : c.unit
+                    ? String(c.unit)
+                    : undefined,
+                });
+              }
+            });
+
+            // Case B: Inline items JSON array on material_requests row
+            if (Array.isArray(m.items)) {
+              (m.items as Record<string, unknown>[]).forEach((it) => {
+                const name = String(
+                  it.material_name ?? it.item_name ?? it.name ?? ''
+                ).trim();
+                if (name) {
+                  items.push({
+                    material_name: name,
+                    qty:
+                      Number(it.required_qty ?? it.quantity ?? it.qty ?? 0) ||
+                      undefined,
+                    uom: it.uom
+                      ? String(it.uom)
+                      : it.unit
+                      ? String(it.unit)
+                      : undefined,
+                  });
+                }
+              });
+            }
+
+            // Case C: Single material directly on material_requests row
+            const directName = String(
+              m.material_name ?? m.item_name ?? m.description ?? ''
+            ).trim();
+            if (directName && items.length === 0) {
+              items.push({
+                material_name: directName,
+                qty:
+                  Number(m.required_qty ?? m.quantity ?? m.qty ?? 0) ||
+                  undefined,
+                uom: m.uom
+                  ? String(m.uom)
+                  : m.unit
+                  ? String(m.unit)
+                  : undefined,
+              });
+            }
+
+            return {
+              id: mrId,
+              mr_no: mrNo,
+              project_name: m.project_site
+                ? String(m.project_site)
+                : m.project_name
+                ? String(m.project_name)
+                : undefined,
+              wbs_code: m.wbs_code ? String(m.wbs_code) : undefined,
+              items,
+            };
+          })
           .filter((m) => m.mr_no.length > 0);
+
         setMrs(mappedMr);
-      }
-    } catch {
-      // ignore if table differs
-    }
-
-    // 3. Load Materials master dropdown
-    try {
-      const { data: matData } = await supabase
-        .from('materials')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (matData && Array.isArray(matData)) {
-        const mappedMat: MaterialOption[] = matData
-          .map((m: Record<string, unknown>) => ({
-            id: String(m.id ?? ''),
-            name: String(
-              m.material_name ?? m.name ?? m.item_name ?? m.description ?? ''
-            ).trim(),
-            code: m.material_code
-              ? String(m.material_code)
-              : m.code
-              ? String(m.code)
-              : undefined,
-            uom: m.uom ? String(m.uom) : m.unit ? String(m.unit) : undefined,
-          }))
-          .filter((m) => m.name.length > 0);
-        setMaterials(mappedMat);
       }
     } catch {
       // ignore if table differs
@@ -238,26 +291,32 @@ export default function RfqPage() {
     else setQuotes([]);
   }, [selectedRfq?.id]);
 
-  // Auto-fill fields when user selects an MR from dropdown
+  // When MR is selected, filter Material Description dropdown to ONLY that MR's intended items
   const handleMrSelect = (mrNo: string) => {
     const found = mrs.find((m) => m.mr_no === mrNo);
+    const items = found?.items || [];
+    setMrMaterials(items);
+
+    const firstItem = items.length === 1 ? items[0] : null;
+
     setRfqForm((prev) => ({
       ...prev,
       mr_ref_no: mrNo,
       project_site: found?.project_name || prev.project_site,
-      material_name: found?.material_name || prev.material_name,
-      required_qty: found?.qty ? String(found.qty) : prev.required_qty,
-      uom: found?.uom || prev.uom,
       wbs_code: found?.wbs_code || prev.wbs_code,
+      material_name: firstItem?.material_name || '',
+      required_qty: firstItem?.qty ? String(firstItem.qty) : '',
+      uom: firstItem?.uom || prev.uom,
     }));
   };
 
-  // Auto-fill UOM when user selects a Material from dropdown
+  // Auto-fill Qty & UOM when selecting a material from the selected MR's items
   const handleMaterialSelect = (matName: string) => {
-    const found = materials.find((m) => m.name === matName);
+    const found = mrMaterials.find((m) => m.material_name === matName);
     setRfqForm((prev) => ({
       ...prev,
       material_name: matName,
+      required_qty: found?.qty ? String(found.qty) : prev.required_qty,
       uom: found?.uom || prev.uom,
     }));
   };
@@ -288,6 +347,7 @@ export default function RfqPage() {
     }
     setShowRfqModal(false);
     setRfqForm(INITIAL_RFQ);
+    setMrMaterials([]);
     loadRfqs();
   };
 
@@ -388,11 +448,6 @@ export default function RfqPage() {
       ? Math.min(...quotes.map((q) => Number(q.landed_total)))
       : null;
 
-  // Include current MR-selected material in dropdown if not already in materials master
-  const materialInList = materials.some(
-    (m) => m.name === rfqForm.material_name
-  );
-
   return (
     <div className="min-h-screen bg-slate-50 p-4 md:p-6">
       <div className="mb-6 flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between">
@@ -421,6 +476,8 @@ export default function RfqPage() {
           <button
             onClick={() => {
               loadMasterDropdowns();
+              setRfqForm(INITIAL_RFQ);
+              setMrMaterials([]);
               setShowRfqModal(true);
             }}
             className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
@@ -655,17 +712,18 @@ export default function RfqPage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
-                    Select MR No (Auto)
+                    Select MR No *
                   </label>
                   <select
+                    required
                     value={rfqForm.mr_ref_no}
                     onChange={(e) => handleMrSelect(e.target.value)}
                     className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
                   >
-                    <option value="">-- Select MR (Optional) --</option>
+                    <option value="">-- Select MR No --</option>
                     {mrs.map((m) => (
                       <option key={m.id || m.mr_no} value={m.mr_no}>
-                        {m.mr_no} {m.material_name ? `— ${m.material_name}` : ''}
+                        {m.mr_no} {m.project_name ? `— ${m.project_name}` : ''}
                       </option>
                     ))}
                   </select>
@@ -706,26 +764,30 @@ export default function RfqPage() {
 
               <div>
                 <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
-                  Material Description *
+                  Material Description (from selected MR) *
                 </label>
                 <select
                   required
+                  disabled={!rfqForm.mr_ref_no}
                   value={rfqForm.material_name}
                   onChange={(e) => handleMaterialSelect(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500 focus:border-slate-900 focus:outline-none"
                 >
-                  <option value="">-- Select Material --</option>
-                  {rfqForm.material_name && !materialInList && (
-                    <option value={rfqForm.material_name}>
-                      {rfqForm.material_name}
-                    </option>
+                  {!rfqForm.mr_ref_no ? (
+                    <option value="">-- Pehle MR No select karein --</option>
+                  ) : mrMaterials.length === 0 ? (
+                    <option value="">-- Is MR mein koi material nahi mila --</option>
+                  ) : (
+                    <>
+                      <option value="">-- Select Material from MR --</option>
+                      {mrMaterials.map((m, idx) => (
+                        <option key={`${m.material_name}-${idx}`} value={m.material_name}>
+                          {m.material_name}
+                          {m.qty ? ` (Qty: ${m.qty}${m.uom ? ` ${m.uom}` : ''})` : ''}
+                        </option>
+                      ))}
+                    </>
                   )}
-                  {materials.map((m) => (
-                    <option key={m.id || m.name} value={m.name}>
-                      {m.code ? `${m.code} — ${m.name}` : m.name}
-                      {m.uom ? ` (${m.uom})` : ''}
-                    </option>
-                  ))}
                 </select>
               </div>
 
