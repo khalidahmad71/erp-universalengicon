@@ -1,43 +1,85 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
-import { ArrowLeft, Printer } from 'lucide-react';
+import {
+  ShoppingCart,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+  Printer,
+  Ban,
+  CheckCircle2,
+} from 'lucide-react';
 
-interface PoRecord {
+interface PoRow {
   id: string;
   po_no?: string;
   po_number?: string;
   po_date?: string;
-  created_at?: string;
-  vendor_name?: string;
-  vendor_address?: string;
-  vendor_gstin?: string;
-  vendor_contact?: string;
+  mr_ref_no?: string | null;
+  rfq_ref_no?: string | null;
   project_site?: string;
   project_name?: string;
-  delivery_address?: string;
-  wbs_code?: string;
-  rfq_ref_no?: string;
-  material_name?: string;
-  item_name?: string;
-  hsn_code?: string;
-  quantity?: number;
-  qty?: number;
-  uom?: string;
-  unit?: string;
-  rate?: number;
-  unit_rate?: number;
-  gst_percent?: number;
+  wbs_code?: string | null;
+  vendor_name: string;
+  vendor_gstin?: string | null;
+  material_name: string;
+  hsn_code?: string | null;
+  quantity: number;
+  received_qty?: number;
+  uom: string;
+  unit_rate: number;
+  gst_percent: number;
   freight_charges?: number;
-  total_amount?: number;
-  grand_total?: number;
-  payment_terms?: string;
-  status?: string;
-  approved_by?: string;
-  remarks?: string;
+  packing_charges?: number;
+  loading_charges?: number;
+  total_amount: number;
+  payment_terms?: string | null;
+  status: string;
+  is_short_closed?: boolean;
+  short_close_qty?: number;
+  short_close_reason?: string | null;
+  remarks?: string | null;
+  created_at?: string;
 }
+
+interface ProjectOption {
+  id: string;
+  name: string;
+  code?: string;
+}
+
+interface RfqOption {
+  id: string;
+  rfq_no: string;
+  mr_ref_no?: string | null;
+  project_site: string;
+  wbs_code?: string | null;
+  material_name: string;
+  uom: string;
+  required_qty: number;
+  awarded_vendor?: string | null;
+  awarded_rate?: number | null;
+}
+
+const getNextPoNo = (rows: PoRow[]): string => {
+  const year = new Date().getFullYear();
+  const prefix = `PO-${year}-`;
+  let maxSeq = 0;
+
+  rows.forEach((r) => {
+    const code = (r.po_no || r.po_number || '').toUpperCase();
+    if (code.startsWith(prefix)) {
+      const num = parseInt(code.slice(prefix.length), 10);
+      if (!Number.isNaN(num) && num > maxSeq) maxSeq = num;
+    }
+  });
+
+  return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+};
 
 const formatINR = (val: number) =>
   new Intl.NumberFormat('en-IN', {
@@ -46,253 +88,815 @@ const formatINR = (val: number) =>
     maximumFractionDigits: 2,
   }).format(val || 0);
 
-export default function PoPrintPage() {
-  const params = useParams();
-  const router = useRouter();
-  const supabase = createClient();
-  const poId = String(params?.id || '');
+const INITIAL_FORM = {
+  po_no: '',
+  po_date: new Date().toISOString().split('T')[0],
+  rfq_ref_no: '',
+  mr_ref_no: '',
+  project_site: '',
+  wbs_code: '',
+  vendor_name: '',
+  vendor_gstin: '',
+  material_name: '',
+  hsn_code: '',
+  quantity: '',
+  uom: 'BAG',
+  unit_rate: '',
+  gst_percent: '18',
+  freight_charges: '0',
+  packing_charges: '0',
+  loading_charges: '0',
+  payment_terms: '30 Days Credit',
+  remarks: '',
+};
 
-  const [po, setPo] = useState<PoRecord | null>(null);
+export default function PurchaseOrdersPage() {
+  const supabase = createClient();
+
+  const [pos, setPos] = useState<PoRow[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [awardedRfqs, setAwardedRfqs] = useState<RfqOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  useEffect(() => {
-    const loadPo = async () => {
-      if (!poId) return;
-      setLoading(true);
-      setErrorMsg('');
-      const { data, error } = await supabase
-        .from('purchase_orders')
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [formData, setFormData] = useState(INITIAL_FORM);
+
+  // Short-Close Modal state
+  const [shortClosePo, setShortClosePo] = useState<PoRow | null>(null);
+  const [shortCloseQty, setShortCloseQty] = useState('');
+  const [shortCloseReason, setShortCloseReason] = useState('');
+
+  const loadData = async () => {
+    setLoading(true);
+    setErrorMsg('');
+
+    const { data, error } = await supabase
+      .from('purchase_orders')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      setErrorMsg(error.message);
+    } else {
+      const normalized = ((data as Record<string, unknown>[]) || []).map((r) => ({
+        id: String(r.id ?? ''),
+        po_no: String(r.po_no ?? r.po_number ?? ''),
+        po_date: String(r.po_date ?? (r.created_at ? String(r.created_at).split('T')[0] : '')),
+        mr_ref_no: r.mr_ref_no ? String(r.mr_ref_no) : null,
+        rfq_ref_no: r.rfq_ref_no ? String(r.rfq_ref_no) : null,
+        project_site: String(r.project_site ?? r.project_name ?? ''),
+        wbs_code: r.wbs_code ? String(r.wbs_code) : null,
+        vendor_name: String(r.vendor_name ?? ''),
+        vendor_gstin: r.vendor_gstin ? String(r.vendor_gstin) : null,
+        material_name: String(r.material_name ?? r.item_name ?? ''),
+        hsn_code: r.hsn_code ? String(r.hsn_code) : null,
+        quantity: Number(r.quantity ?? r.qty ?? 0),
+        received_qty: Number(r.received_qty ?? 0),
+        uom: String(r.uom ?? r.unit ?? 'NOS'),
+        unit_rate: Number(r.unit_rate ?? r.rate ?? 0),
+        gst_percent: Number(r.gst_percent ?? 18),
+        freight_charges: Number(r.freight_charges ?? 0),
+        packing_charges: Number(r.packing_charges ?? 0),
+        loading_charges: Number(r.loading_charges ?? 0),
+        total_amount: Number(r.total_amount ?? r.grand_total ?? 0),
+        payment_terms: r.payment_terms ? String(r.payment_terms) : null,
+        status: String(r.status ?? 'PENDING'),
+        is_short_closed: Boolean(r.is_short_closed),
+        short_close_qty: Number(r.short_close_qty ?? 0),
+        short_close_reason: r.short_close_reason ? String(r.short_close_reason) : null,
+        remarks: r.remarks ? String(r.remarks) : null,
+      }));
+      setPos(normalized);
+    }
+
+    // Load Projects dropdown
+    try {
+      const { data: projData } = await supabase
+        .from('projects')
         .select('*')
-        .eq('id', poId)
-        .single();
+        .order('created_at', { ascending: false });
+      if (projData && Array.isArray(projData)) {
+        setProjects(
+          projData
+            .map((p: Record<string, unknown>) => ({
+              id: String(p.id ?? ''),
+              name: String(p.project_name ?? p.name ?? p.title ?? '').trim(),
+              code: p.project_code ? String(p.project_code) : undefined,
+            }))
+            .filter((p) => p.name.length > 0)
+        );
+      }
+    } catch {
+      // ignore
+    }
 
-      if (error) setErrorMsg(error.message);
-      else setPo(data as PoRecord);
-      setLoading(false);
-    };
-    loadPo();
-  }, [poId]);
+    // Load Awarded RFQs for auto-fill
+    try {
+      const { data: rfqData } = await supabase
+        .from('rfq_headers')
+        .select('*')
+        .eq('status', 'AWARDED')
+        .order('created_at', { ascending: false });
+      if (rfqData && Array.isArray(rfqData)) {
+        setAwardedRfqs(rfqData as RfqOption[]);
+      }
+    } catch {
+      // ignore
+    }
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100 text-sm text-slate-600">
-        Loading Purchase Order...
-      </div>
-    );
-  }
+    setLoading(false);
+  };
 
-  if (errorMsg || !po) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-100 p-6">
-        <p className="rounded border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-700">
-          {errorMsg || 'Purchase Order not found.'}
-        </p>
-        <button
-          onClick={() => router.back()}
-          className="rounded bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
-        >
-          Go Back
-        </button>
-      </div>
-    );
-  }
+  useEffect(() => {
+    loadData();
+  }, []);
 
-  const poNo = po.po_no || po.po_number || po.id.slice(0, 8).toUpperCase();
-  const poDate = po.po_date || (po.created_at ? po.created_at.split('T')[0] : new Date().toISOString().split('T')[0]);
-  const qty = Number(po.quantity ?? po.qty ?? 0);
-  const rate = Number(po.unit_rate ?? po.rate ?? 0);
-  const gstPercent = Number(po.gst_percent ?? 18);
-  const freight = Number(po.freight_charges ?? 0);
-  const taxableAmount = qty * rate;
-  const gstAmount = (taxableAmount * gstPercent) / 100;
-  const grandTotal = Number(po.grand_total ?? po.total_amount ?? taxableAmount + gstAmount + freight);
+  const handleOpenCreate = () => {
+    setFormData({
+      ...INITIAL_FORM,
+      po_no: getNextPoNo(pos),
+      po_date: new Date().toISOString().split('T')[0],
+    });
+    setShowCreateModal(true);
+  };
+
+  const handleRfqSelect = (rfqNo: string) => {
+    const found = awardedRfqs.find((r) => r.rfq_no === rfqNo);
+    if (!found) {
+      setFormData((prev) => ({ ...prev, rfq_ref_no: '' }));
+      return;
+    }
+    setFormData((prev) => ({
+      ...prev,
+      rfq_ref_no: found.rfq_no,
+      mr_ref_no: found.mr_ref_no || prev.mr_ref_no,
+      project_site: found.project_site || prev.project_site,
+      wbs_code: found.wbs_code || prev.wbs_code,
+      material_name: found.material_name || prev.material_name,
+      uom: found.uom || prev.uom,
+      quantity: String(found.required_qty || ''),
+      vendor_name: found.awarded_vendor || prev.vendor_name,
+      unit_rate: found.awarded_rate ? String(found.awarded_rate) : prev.unit_rate,
+    }));
+  };
+
+  // Live Totals Calculation
+  const qtyNum = parseFloat(formData.quantity) || 0;
+  const rateNum = parseFloat(formData.unit_rate) || 0;
+  const gstNum = parseFloat(formData.gst_percent) || 0;
+  const freightNum = parseFloat(formData.freight_charges) || 0;
+  const packingNum = parseFloat(formData.packing_charges) || 0;
+  const loadingNum = parseFloat(formData.loading_charges) || 0;
+  const taxableValue = qtyNum * rateNum;
+  const gstValue = (taxableValue * gstNum) / 100;
+  const grandTotal = taxableValue + gstValue + freightNum + packingNum + loadingNum;
+
+  const getApprovalLevel = (amt: number) => {
+    if (amt <= 20000) return 'Purchase Officer (≤ ₹20,000)';
+    if (amt <= 500000) return 'Purchase Manager (≤ ₹5,00,000)';
+    return 'VP Procurement (> ₹5,00,000)';
+  };
+
+  const handleCreatePo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg('');
+
+    const finalPoNo = formData.po_no.trim().toUpperCase() || getNextPoNo(pos);
+
+    const { error } = await supabase.from('purchase_orders').insert([
+      {
+        po_no: finalPoNo,
+        po_date: formData.po_date,
+        rfq_ref_no: formData.rfq_ref_no.trim() || null,
+        mr_ref_no: formData.mr_ref_no.trim() || null,
+        project_site: formData.project_site.trim(),
+        wbs_code: formData.wbs_code.trim().toUpperCase() || null,
+        vendor_name: formData.vendor_name.trim(),
+        vendor_gstin: formData.vendor_gstin.trim().toUpperCase() || null,
+        material_name: formData.material_name.trim(),
+        hsn_code: formData.hsn_code.trim().toUpperCase() || null,
+        quantity: qtyNum,
+        uom: formData.uom.trim().toUpperCase() || 'NOS',
+        unit_rate: rateNum,
+        gst_percent: gstNum,
+        freight_charges: freightNum,
+        packing_charges: packingNum,
+        loading_charges: loadingNum,
+        total_amount: Math.round(grandTotal * 100) / 100,
+        payment_terms: formData.payment_terms.trim() || null,
+        status: 'PENDING_APPROVAL',
+        remarks: formData.remarks.trim() || null,
+      },
+    ]);
+
+    setSaving(false);
+    if (error) {
+      setErrorMsg(error.message);
+      return;
+    }
+
+    setShowCreateModal(false);
+    setFormData(INITIAL_FORM);
+    loadData();
+  };
+
+  const handleApprovePo = async (po: PoRow) => {
+    const level = getApprovalLevel(po.total_amount);
+    if (!confirm(`Approve PO ${po.po_no || po.id} (${formatINR(po.total_amount)})?\nAuthority: ${level}`)) {
+      return;
+    }
+    const { error } = await supabase
+      .from('purchase_orders')
+      .update({ status: 'APPROVED' })
+      .eq('id', po.id);
+    if (error) setErrorMsg(error.message);
+    else loadData();
+  };
+
+  const handleOpenShortClose = (po: PoRow) => {
+    const balance = Math.max(po.quantity - (po.received_qty || 0), 0);
+    setShortClosePo(po);
+    setShortCloseQty(String(balance || po.quantity));
+    setShortCloseReason('');
+  };
+
+  const handleConfirmShortClose = async (e: React.FormEvent) => {
+    if (!shortClosePo) return;
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg('');
+
+    const { error } = await supabase
+      .from('purchase_orders')
+      .update({
+        status: 'SHORT_CLOSED',
+        is_short_closed: true,
+        short_close_qty: parseFloat(shortCloseQty) || 0,
+        short_close_reason: shortCloseReason.trim(),
+        short_closed_at: new Date().toISOString(),
+      })
+      .eq('id', shortClosePo.id);
+
+    setSaving(false);
+    if (error) {
+      setErrorMsg(error.message);
+      return;
+    }
+
+    setShortClosePo(null);
+    loadData();
+  };
+
+  const handleDeletePo = async (id: string) => {
+    if (!confirm('Delete this Purchase Order?')) return;
+    const { error } = await supabase.from('purchase_orders').delete().eq('id', id);
+    if (error) setErrorMsg(error.message);
+    else loadData();
+  };
 
   return (
-    <div className="min-h-screen bg-slate-200 p-4 print:bg-white print:p-0">
-      {/* Action Toolbar (Hidden in Print) */}
-      <div className="mx-auto mb-4 flex max-w-[210mm] items-center justify-between print:hidden">
-        <button
-          onClick={() => router.back()}
-          className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to PO List
-        </button>
-        <button
-          onClick={() => window.print()}
-          className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-        >
-          <Printer className="h-4 w-4" />
-          Print / Save A4 PDF
-        </button>
-      </div>
-
-      {/* A4 Sheet */}
-      <div className="mx-auto w-full max-w-[210mm] min-h-[297mm] bg-white p-8 shadow-lg print:shadow-none print:p-6">
-        {/* Letterhead Header */}
-        <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-slate-900 text-lg font-black text-white">
-              UE
-            </div>
-            <div>
-              <h1 className="text-xl font-black tracking-tight text-slate-900">
-                UNIVERSAL ENGICON PVT. LTD.
-              </h1>
-              <p className="text-xs font-medium text-slate-600">
-                Civil Construction, Infrastructure &amp; Real Estate
-              </p>
-              <p className="text-[11px] text-slate-500">
-                Patna, Bihar, India • Email: khalidahmad@universalengicon.com
-              </p>
-            </div>
+    <div className="min-h-screen bg-slate-50 p-4 md:p-6">
+      {/* Header */}
+      <div className="mb-6 flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <ShoppingCart className="h-6 w-6 text-slate-900" />
+            <h1 className="text-xl font-bold text-slate-900 md:text-2xl">
+              Purchase Orders (PO)
+            </h1>
           </div>
-          <div className="text-right">
-            <h2 className="text-lg font-extrabold uppercase tracking-wider text-slate-900">
-              PURCHASE ORDER
-            </h2>
-            <p className="font-mono text-xs font-bold text-slate-700">{poNo}</p>
-            <p className="text-xs text-slate-500">Date: {poDate}</p>
-            {po.rfq_ref_no && (
-              <p className="text-[11px] font-semibold text-indigo-700">
-                RFQ Ref: {po.rfq_ref_no}
-              </p>
-            )}
-          </div>
+          <p className="mt-1 text-sm text-slate-600">
+            HSN/SAC &amp; freight split, tiered approval workflow, Short-Close control, and A4 PDF print view.
+          </p>
         </div>
-
-        {/* Vendor & Delivery Address Boxes */}
-        <div className="mt-5 grid grid-cols-2 gap-4 text-xs">
-          <div className="rounded border border-slate-300 p-3">
-            <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              Vendor / Supplier Details
-            </div>
-            <div className="text-sm font-bold text-slate-900">
-              {po.vendor_name || 'Vendor Name'}
-            </div>
-            {po.vendor_address && <div className="mt-0.5 text-slate-700">{po.vendor_address}</div>}
-            {po.vendor_contact && <div className="mt-0.5 text-slate-700">Contact: {po.vendor_contact}</div>}
-            {po.vendor_gstin && (
-              <div className="mt-1 font-mono font-semibold text-slate-800">
-                GSTIN: {po.vendor_gstin}
-              </div>
-            )}
-          </div>
-
-          <div className="rounded border border-slate-300 p-3">
-            <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              Deliver To / Project Site
-            </div>
-            <div className="text-sm font-bold text-slate-900">
-              {po.project_site || po.project_name || 'Project Site'}
-            </div>
-            {po.delivery_address && <div className="mt-0.5 text-slate-700">{po.delivery_address}</div>}
-            {po.wbs_code && (
-              <div className="mt-1 font-mono text-xs text-slate-700">
-                WBS Code: <strong>{po.wbs_code}</strong>
-              </div>
-            )}
-            <div className="mt-1 text-slate-700">
-              Status: <strong className="uppercase">{po.status || 'APPROVED'}</strong>
-            </div>
-          </div>
-        </div>
-
-        {/* Items Table */}
-        <table className="mt-6 w-full border-collapse border border-slate-300 text-xs">
-          <thead>
-            <tr className="bg-slate-900 text-left text-[11px] uppercase text-white">
-              <th className="border border-slate-300 px-3 py-2">#</th>
-              <th className="border border-slate-300 px-3 py-2">Material Description</th>
-              <th className="border border-slate-300 px-3 py-2">HSN/SAC</th>
-              <th className="border border-slate-300 px-3 py-2 text-right">Qty</th>
-              <th className="border border-slate-300 px-3 py-2">UOM</th>
-              <th className="border border-slate-300 px-3 py-2 text-right">Rate (₹)</th>
-              <th className="border border-slate-300 px-3 py-2 text-right">Amount (₹)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td className="border border-slate-300 px-3 py-2.5">1</td>
-              <td className="border border-slate-300 px-3 py-2.5 font-semibold text-slate-900">
-                {po.material_name || po.item_name || 'Material Item'}
-              </td>
-              <td className="border border-slate-300 px-3 py-2.5 font-mono">
-                {po.hsn_code || '—'}
-              </td>
-              <td className="border border-slate-300 px-3 py-2.5 text-right font-semibold">
-                {qty}
-              </td>
-              <td className="border border-slate-300 px-3 py-2.5 uppercase">
-                {po.uom || po.unit || 'NOS'}
-              </td>
-              <td className="border border-slate-300 px-3 py-2.5 text-right">
-                {formatINR(rate)}
-              </td>
-              <td className="border border-slate-300 px-3 py-2.5 text-right font-semibold">
-                {formatINR(taxableAmount)}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        {/* Totals Breakdown */}
-        <div className="mt-4 flex justify-end">
-          <div className="w-72 space-y-1.5 text-xs">
-            <div className="flex justify-between">
-              <span className="text-slate-600">Taxable Subtotal</span>
-              <span className="font-semibold">{formatINR(taxableAmount)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600">GST ({gstPercent}%)</span>
-              <span className="font-semibold">{formatINR(gstAmount)}</span>
-            </div>
-            {freight > 0 && (
-              <div className="flex justify-between">
-                <span className="text-slate-600">Freight / Packing</span>
-                <span className="font-semibold">{formatINR(freight)}</span>
-              </div>
-            )}
-            <div className="flex justify-between border-t-2 border-slate-900 pt-2 text-sm font-black text-slate-900">
-              <span>Grand Total</span>
-              <span>{formatINR(grandTotal)}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Terms & Conditions */}
-        <div className="mt-8 rounded border border-slate-200 bg-slate-50 p-4 text-[11px] text-slate-700">
-          <h3 className="mb-1.5 font-bold uppercase text-slate-900">
-            Terms &amp; Conditions
-          </h3>
-          <ul className="list-disc space-y-1 pl-4">
-            <li>Payment Terms: {po.payment_terms || '30 Days from GRN &amp; Invoice Verification'}.</li>
-            <li>All materials must match approved specifications and quality standards; rejected lots will be returned at vendor&apos;s cost.</li>
-            <li>Please quote PO No <strong>{poNo}</strong> on all delivery challans, E-Way bills, and tax invoices.</li>
-            {po.remarks && <li>Remarks: {po.remarks}</li>}
-          </ul>
-        </div>
-
-        {/* Signature Block */}
-        <div className="mt-16 grid grid-cols-2 gap-8 text-xs">
-          <div>
-            <div className="h-12 border-b border-slate-400" />
-            <p className="mt-1 font-semibold text-slate-700">
-              Vendor Acceptance (Seal &amp; Sign)
-            </p>
-          </div>
-          <div className="text-right">
-            <div className="h-12 border-b border-slate-400" />
-            <p className="mt-1 font-bold text-slate-900">
-              For UNIVERSAL ENGICON PVT. LTD.
-            </p>
-            <p className="text-[11px] text-slate-500">
-              {po.approved_by || 'Authorized Signatory / MD'}
-            </p>
-          </div>
+        <div className="flex gap-2">
+          <button
+            onClick={loadData}
+            className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+          <button
+            onClick={handleOpenCreate}
+            className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+          >
+            <Plus className="h-4 w-4" />
+            Create PO
+          </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="mb-4 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* PO Table */}
+      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-slate-900 text-left text-xs font-semibold uppercase tracking-wider text-white">
+              <tr>
+                <th className="px-4 py-3">PO No / RFQ</th>
+                <th className="px-4 py-3">Vendor &amp; Site</th>
+                <th className="px-4 py-3">Material / HSN</th>
+                <th className="px-4 py-3 text-right">Qty / Rate</th>
+                <th className="px-4 py-3 text-right">Total (incl. GST &amp; Charges)</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 bg-white">
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                    Loading Purchase Orders...
+                  </td>
+                </tr>
+              ) : pos.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
+                    No Purchase Orders created yet. Click <strong>&ldquo;Create PO&rdquo;</strong> to issue your first order.
+                  </td>
+                </tr>
+              ) : (
+                pos.map((po) => {
+                  const extraCharges =
+                    (po.freight_charges || 0) +
+                    (po.packing_charges || 0) +
+                    (po.loading_charges || 0);
+                  return (
+                    <tr key={po.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        <div className="font-mono font-semibold text-slate-900">
+                          {po.po_no || po.id.slice(0, 8).toUpperCase()}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {po.po_date} {po.rfq_ref_no ? `• ${po.rfq_ref_no}` : ''}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-900">{po.vendor_name}</div>
+                        <div className="text-xs text-slate-500">
+                          {po.project_site} {po.wbs_code ? `(${po.wbs_code})` : ''}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-slate-900">{po.material_name}</div>
+                        <div className="font-mono text-xs text-slate-500">
+                          HSN: {po.hsn_code || '—'}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="font-semibold text-slate-900">
+                          {po.quantity} {po.uom}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          @ {formatINR(po.unit_rate)} (+{po.gst_percent}% GST)
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="font-bold text-slate-900">
+                          {formatINR(po.total_amount)}
+                        </div>
+                        {extraCharges > 0 && (
+                          <div className="text-[11px] text-slate-500">
+                            incl. {formatINR(extraCharges)} F/P/L
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`rounded border px-2 py-0.5 text-xs font-semibold ${
+                            po.status === 'APPROVED'
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                              : po.status === 'SHORT_CLOSED'
+                              ? 'border-amber-300 bg-amber-50 text-amber-800'
+                              : 'border-blue-300 bg-blue-50 text-blue-700'
+                          }`}
+                        >
+                          {po.status}
+                        </span>
+                        {po.is_short_closed && (
+                          <div className="mt-0.5 text-[10px] text-amber-700">
+                            Closed: {po.short_close_qty} {po.uom}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Link
+                            href={`/po/print/${po.id}`}
+                            title="Print A4 PO"
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                            Print
+                          </Link>
+                          {po.status !== 'APPROVED' && po.status !== 'SHORT_CLOSED' && (
+                            <button
+                              onClick={() => handleApprovePo(po)}
+                              title="Approve PO"
+                              className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Approve
+                            </button>
+                          )}
+                          {po.status !== 'SHORT_CLOSED' && (
+                            <button
+                              onClick={() => handleOpenShortClose(po)}
+                              title="Short-Close Balance Qty"
+                              className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-100"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              Close
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleDeletePo(po.id)}
+                            title="Delete PO"
+                            className="rounded border border-red-200 p-1 text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Create PO Modal */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-slate-300 bg-white shadow-xl">
+            <div className="sticky top-0 flex items-center justify-between bg-slate-900 px-5 py-3 text-white">
+              <h2 className="text-base font-semibold">Create Purchase Order (PO)</h2>
+              <button type="button" onClick={() => setShowCreateModal(false)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleCreatePo} className="space-y-4 p-5">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    PO No (Auto)
+                  </label>
+                  <input
+                    readOnly
+                    value={formData.po_no}
+                    className="w-full rounded-md border border-slate-300 bg-slate-100 px-3 py-2 font-mono text-sm font-bold text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    PO Date *
+                  </label>
+                  <input
+                    required
+                    type="date"
+                    value={formData.po_date}
+                    onChange={(e) => setFormData({ ...formData, po_date: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Link Awarded RFQ
+                  </label>
+                  <select
+                    value={formData.rfq_ref_no}
+                    onChange={(e) => handleRfqSelect(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="">-- Optional RFQ --</option>
+                    {awardedRfqs.map((r) => (
+                      <option key={r.id} value={r.rfq_no}>
+                        {r.rfq_no} — {r.awarded_vendor || r.material_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Project / Site *
+                  </label>
+                  <select
+                    required
+                    value={formData.project_site}
+                    onChange={(e) => setFormData({ ...formData, project_site: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="">-- Select Project --</option>
+                    {projects.map((p) => (
+                      <option key={p.id || p.name} value={p.name}>
+                        {p.code ? `${p.code} — ${p.name}` : p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    WBS Code
+                  </label>
+                  <input
+                    placeholder="PRJ-01.01"
+                    value={formData.wbs_code}
+                    onChange={(e) => setFormData({ ...formData, wbs_code: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Vendor Name *
+                  </label>
+                  <input
+                    required
+                    placeholder="e.g. Shree Cement Ltd."
+                    value={formData.vendor_name}
+                    onChange={(e) => setFormData({ ...formData, vendor_name: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Vendor GSTIN
+                  </label>
+                  <input
+                    placeholder="10AAAAA0000A1Z5"
+                    value={formData.vendor_gstin}
+                    onChange={(e) => setFormData({ ...formData, vendor_gstin: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm uppercase"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <div className="md:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Material Description *
+                  </label>
+                  <input
+                    required
+                    placeholder="e.g. OPC 53 Grade Cement"
+                    value={formData.material_name}
+                    onChange={(e) => setFormData({ ...formData, material_name: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    HSN / SAC Code
+                  </label>
+                  <input
+                    placeholder="e.g. 2523"
+                    value={formData.hsn_code}
+                    onChange={(e) => setFormData({ ...formData, hsn_code: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Qty *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    value={formData.quantity}
+                    onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    UOM
+                  </label>
+                  <input
+                    value={formData.uom}
+                    onChange={(e) => setFormData({ ...formData, uom: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Rate (₹) *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.unit_rate}
+                    onChange={(e) => setFormData({ ...formData, unit_rate: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    GST %
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.gst_percent}
+                    onChange={(e) => setFormData({ ...formData, gst_percent: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              {/* Freight, Packing & Loading Split */}
+              <div className="grid grid-cols-3 gap-3 rounded-md border border-slate-200 bg-slate-50 p-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-600">
+                    Freight (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.freight_charges}
+                    onChange={(e) => setFormData({ ...formData, freight_charges: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-600">
+                    Packing (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.packing_charges}
+                    onChange={(e) => setFormData({ ...formData, packing_charges: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-600">
+                    Loading (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.loading_charges}
+                    onChange={(e) => setFormData({ ...formData, loading_charges: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <input
+                  placeholder="Payment Terms (e.g. 30 Days Credit)"
+                  value={formData.payment_terms}
+                  onChange={(e) => setFormData({ ...formData, payment_terms: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  placeholder="Remarks (Optional)"
+                  value={formData.remarks}
+                  onChange={(e) => setFormData({ ...formData, remarks: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              {/* Live Calculation Summary */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs">
+                <div>
+                  <span className="text-indigo-800">Approval Authority: </span>
+                  <strong className="text-indigo-950">{getApprovalLevel(grandTotal)}</strong>
+                </div>
+                <div className="text-right">
+                  <span className="text-indigo-800">Grand Total: </span>
+                  <strong className="text-base font-black text-indigo-950">
+                    {formatINR(grandTotal)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 border-t pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className="rounded-md border px-4 py-2 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-md bg-slate-900 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+                >
+                  {saving ? 'Saving...' : 'Create PO'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Built-in Short-Close Modal */}
+      {shortClosePo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-lg border border-slate-300 bg-white shadow-xl">
+            <div className="flex items-center justify-between bg-slate-900 px-5 py-3 text-white">
+              <div className="flex items-center gap-2">
+                <Ban className="h-4 w-4 text-amber-400" />
+                <h2 className="text-sm font-semibold">
+                  Short-Close PO — {shortClosePo.po_no || shortClosePo.id.slice(0, 8)}
+                </h2>
+              </div>
+              <button type="button" onClick={() => setShortClosePo(null)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmShortClose} className="space-y-4 p-5">
+              <div className="grid grid-cols-2 gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs">
+                <div>
+                  <span className="text-slate-500">Ordered Qty</span>
+                  <div className="font-bold text-slate-900">
+                    {shortClosePo.quantity} {shortClosePo.uom}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-slate-500">Received Qty</span>
+                  <div className="font-bold text-emerald-700">
+                    {shortClosePo.received_qty || 0} {shortClosePo.uom}
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                  Balance Qty to Cancel *
+                </label>
+                <input
+                  required
+                  type="number"
+                  step="0.001"
+                  min="0.001"
+                  value={shortCloseQty}
+                  onChange={(e) => setShortCloseQty(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                  Short-Close Reason *
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  placeholder="e.g. Site work completed, remaining qty not required."
+                  value={shortCloseReason}
+                  onChange={(e) => setShortCloseReason(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 border-t pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShortClosePo(null)}
+                  className="rounded-md border px-4 py-2 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+                >
+                  {saving ? 'Closing...' : 'Confirm Short-Close'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
