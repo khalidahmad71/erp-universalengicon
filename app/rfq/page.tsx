@@ -44,6 +44,22 @@ interface RfqQuote {
   remarks: string | null;
 }
 
+interface ProjectOption {
+  id: string;
+  name: string;
+  code?: string;
+}
+
+interface MrOption {
+  id: string;
+  mr_no: string;
+  project_name?: string;
+  material_name?: string;
+  qty?: number;
+  uom?: string;
+  wbs_code?: string;
+}
+
 const INITIAL_RFQ = {
   rfq_no: '',
   rfq_date: new Date().toISOString().split('T')[0],
@@ -80,6 +96,8 @@ export default function RfqPage() {
 
   const [rfqs, setRfqs] = useState<RfqHeader[]>([]);
   const [quotes, setQuotes] = useState<RfqQuote[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [mrs, setMrs] = useState<MrOption[]>([]);
   const [selectedRfq, setSelectedRfq] = useState<RfqHeader | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -88,6 +106,62 @@ export default function RfqPage() {
   const [rfqForm, setRfqForm] = useState(INITIAL_RFQ);
   const [quoteForm, setQuoteForm] = useState(INITIAL_QUOTE);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const loadMasterDropdowns = async () => {
+    // 1. Load Projects dropdown
+    try {
+      const { data: projData } = await supabase
+        .from('projects')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (projData && Array.isArray(projData)) {
+        const mapped: ProjectOption[] = projData
+          .map((p: Record<string, unknown>) => ({
+            id: String(p.id ?? ''),
+            name: String(p.project_name ?? p.name ?? p.title ?? '').trim(),
+            code: p.project_code ? String(p.project_code) : undefined,
+          }))
+          .filter((p) => p.name.length > 0);
+        setProjects(mapped);
+      }
+    } catch {
+      // ignore if table differs
+    }
+
+    // 2. Load Material Requests (MR) dropdown
+    try {
+      const { data: mrData } = await supabase
+        .from('material_requests')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (mrData && Array.isArray(mrData)) {
+        const mappedMr: MrOption[] = mrData
+          .map((m: Record<string, unknown>) => ({
+            id: String(m.id ?? ''),
+            mr_no: String(m.mr_no ?? m.mr_number ?? m.request_no ?? '').trim(),
+            project_name: m.project_site
+              ? String(m.project_site)
+              : m.project_name
+              ? String(m.project_name)
+              : undefined,
+            material_name: m.material_name
+              ? String(m.material_name)
+              : m.item_name
+              ? String(m.item_name)
+              : undefined,
+            qty: Number(m.required_qty ?? m.quantity ?? m.qty ?? 0) || undefined,
+            uom: m.uom ? String(m.uom) : m.unit ? String(m.unit) : undefined,
+            wbs_code: m.wbs_code ? String(m.wbs_code) : undefined,
+          }))
+          .filter((m) => m.mr_no.length > 0);
+        setMrs(mappedMr);
+      }
+    } catch {
+      // ignore if table differs
+    }
+  };
 
   const loadRfqs = async () => {
     setLoading(true);
@@ -120,12 +194,27 @@ export default function RfqPage() {
 
   useEffect(() => {
     loadRfqs();
+    loadMasterDropdowns();
   }, []);
 
   useEffect(() => {
     if (selectedRfq) loadQuotes(selectedRfq.id);
     else setQuotes([]);
   }, [selectedRfq?.id]);
+
+  // Auto-fill fields when user selects an MR from dropdown
+  const handleMrSelect = (mrNo: string) => {
+    const found = mrs.find((m) => m.mr_no === mrNo);
+    setRfqForm((prev) => ({
+      ...prev,
+      mr_ref_no: mrNo,
+      project_site: found?.project_name || prev.project_site,
+      material_name: found?.material_name || prev.material_name,
+      required_qty: found?.qty ? String(found.qty) : prev.required_qty,
+      uom: found?.uom || prev.uom,
+      wbs_code: found?.wbs_code || prev.wbs_code,
+    }));
+  };
 
   const handleCreateRfq = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -205,11 +294,23 @@ export default function RfqPage() {
 
   const handleAwardVendor = async (quote: RfqQuote) => {
     if (!selectedRfq) return;
-    if (!confirm(`Award this RFQ to "${quote.vendor_name}" at ${formatINR(quote.quoted_rate)} / ${selectedRfq.uom}?`)) {
+    if (
+      !confirm(
+        `Award this RFQ to "${quote.vendor_name}" at ${formatINR(
+          quote.quoted_rate
+        )} / ${selectedRfq.uom}?`
+      )
+    ) {
       return;
     }
-    await supabase.from('rfq_quotes').update({ is_selected: false }).eq('rfq_id', selectedRfq.id);
-    await supabase.from('rfq_quotes').update({ is_selected: true }).eq('id', quote.id);
+    await supabase
+      .from('rfq_quotes')
+      .update({ is_selected: false })
+      .eq('rfq_id', selectedRfq.id);
+    await supabase
+      .from('rfq_quotes')
+      .update({ is_selected: true })
+      .eq('id', quote.id);
     await supabase
       .from('rfq_headers')
       .update({
@@ -236,7 +337,10 @@ export default function RfqPage() {
     loadQuotes(selectedRfq.id);
   };
 
-  const l1Total = quotes.length > 0 ? Math.min(...quotes.map((q) => Number(q.landed_total))) : null;
+  const l1Total =
+    quotes.length > 0
+      ? Math.min(...quotes.map((q) => Number(q.landed_total)))
+      : null;
 
   return (
     <div className="min-h-screen bg-slate-50 p-4 md:p-6">
@@ -254,14 +358,20 @@ export default function RfqPage() {
         </div>
         <div className="flex gap-2">
           <button
-            onClick={loadRfqs}
+            onClick={() => {
+              loadRfqs();
+              loadMasterDropdowns();
+            }}
             className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
           <button
-            onClick={() => setShowRfqModal(true)}
+            onClick={() => {
+              loadMasterDropdowns();
+              setShowRfqModal(true);
+            }}
             className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
           >
             <Plus className="h-4 w-4" />
@@ -293,9 +403,17 @@ export default function RfqPage() {
             </thead>
             <tbody className="divide-y divide-slate-200 bg-white">
               {loading ? (
-                <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-500">Loading RFQs...</td></tr>
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                    Loading RFQs...
+                  </td>
+                </tr>
               ) : rfqs.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-12 text-center text-slate-500">No RFQs created yet. Click <strong>&ldquo;Create RFQ&rdquo;</strong> to start inviting vendor quotes.</td></tr>
+                <tr>
+                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
+                    No RFQs created yet. Click <strong>&ldquo;Create RFQ&rdquo;</strong> to start inviting vendor quotes.
+                  </td>
+                </tr>
               ) : (
                 rfqs.map((r) => (
                   <tr
@@ -315,22 +433,28 @@ export default function RfqPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-900">{r.material_name}</div>
-                      <div className="text-xs text-blue-700 font-semibold">{r.required_qty} {r.uom}</div>
+                      <div className="text-xs font-semibold text-blue-700">
+                        {r.required_qty} {r.uom}
+                      </div>
                     </td>
-                    <td className="px-4 py-3 text-xs font-mono text-slate-700">{r.due_date}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-700">{r.due_date}</td>
                     <td className="px-4 py-3">
-                      <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${
-                        r.status === 'AWARDED'
-                          ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
-                          : r.status === 'EVALUATION'
-                          ? 'border-blue-300 bg-blue-50 text-blue-700'
-                          : 'border-amber-300 bg-amber-50 text-amber-700'
-                      }`}>
+                      <span
+                        className={`rounded border px-2 py-0.5 text-xs font-semibold ${
+                          r.status === 'AWARDED'
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                            : r.status === 'EVALUATION'
+                            ? 'border-blue-300 bg-blue-50 text-blue-700'
+                            : 'border-amber-300 bg-amber-50 text-amber-700'
+                        }`}
+                      >
                         {r.status}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs font-semibold text-emerald-700">
-                      {r.awarded_vendor ? `${r.awarded_vendor} (${formatINR(r.awarded_rate || 0)})` : '—'}
+                      {r.awarded_vendor
+                        ? `${r.awarded_vendor} (${formatINR(r.awarded_rate || 0)})`
+                        : '—'}
                     </td>
                     <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                       <button
@@ -387,12 +511,19 @@ export default function RfqPage() {
               </thead>
               <tbody className="divide-y divide-slate-200 bg-white">
                 {quotes.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-500">No vendor quotes added yet for this RFQ.</td></tr>
+                  <tr>
+                    <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                      No vendor quotes added yet for this RFQ.
+                    </td>
+                  </tr>
                 ) : (
                   quotes.map((q) => {
                     const isL1 = l1Total !== null && Number(q.landed_total) === l1Total;
                     return (
-                      <tr key={q.id} className={q.is_selected ? 'bg-emerald-50' : isL1 ? 'bg-blue-50/40' : ''}>
+                      <tr
+                        key={q.id}
+                        className={q.is_selected ? 'bg-emerald-50' : isL1 ? 'bg-blue-50/40' : ''}
+                      >
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2 font-semibold text-slate-900">
                             <span>{q.vendor_name}</span>
@@ -412,7 +543,9 @@ export default function RfqPage() {
                         <td className="px-4 py-3 text-right font-medium">{formatINR(q.quoted_rate)}</td>
                         <td className="px-4 py-3 text-right text-xs">{q.gst_percent}%</td>
                         <td className="px-4 py-3 text-right text-xs">{formatINR(q.freight_charges)}</td>
-                        <td className="px-4 py-3 text-right font-bold text-slate-900">{formatINR(q.landed_total)}</td>
+                        <td className="px-4 py-3 text-right font-bold text-slate-900">
+                          {formatINR(q.landed_total)}
+                        </td>
                         <td className="px-4 py-3 text-xs text-slate-600">
                           {q.payment_terms || '—'} {q.delivery_days ? `• ${q.delivery_days}d` : ''}
                         </td>
@@ -451,26 +584,144 @@ export default function RfqPage() {
           <div className="w-full max-w-lg rounded-lg border border-slate-300 bg-white shadow-xl">
             <div className="flex items-center justify-between bg-slate-900 px-5 py-3 text-white">
               <h2 className="text-base font-semibold">Create Request for Quotation (RFQ)</h2>
-              <button onClick={() => setShowRfqModal(false)}><X className="h-5 w-5" /></button>
+              <button onClick={() => setShowRfqModal(false)}>
+                <X className="h-5 w-5" />
+              </button>
             </div>
             <form onSubmit={handleCreateRfq} className="space-y-4 p-5">
               <div className="grid grid-cols-2 gap-3">
-                <input required placeholder="RFQ No (RFQ-2026-001)" value={rfqForm.rfq_no} onChange={(e) => setRfqForm({ ...rfqForm, rfq_no: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
-                <input placeholder="MR Ref No (Optional)" value={rfqForm.mr_ref_no} onChange={(e) => setRfqForm({ ...rfqForm, mr_ref_no: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    RFQ No *
+                  </label>
+                  <input
+                    required
+                    placeholder="RFQ-2026-001"
+                    value={rfqForm.rfq_no}
+                    onChange={(e) => setRfqForm({ ...rfqForm, rfq_no: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Select MR No (Auto)
+                  </label>
+                  <select
+                    value={rfqForm.mr_ref_no}
+                    onChange={(e) => handleMrSelect(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  >
+                    <option value="">-- Select MR (Optional) --</option>
+                    {mrs.map((m) => (
+                      <option key={m.id || m.mr_no} value={m.mr_no}>
+                        {m.mr_no} {m.material_name ? `— ${m.material_name}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
+
               <div className="grid grid-cols-2 gap-3">
-                <input required placeholder="Project / Site" value={rfqForm.project_site} onChange={(e) => setRfqForm({ ...rfqForm, project_site: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
-                <input placeholder="WBS Code" value={rfqForm.wbs_code} onChange={(e) => setRfqForm({ ...rfqForm, wbs_code: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Project / Site *
+                  </label>
+                  <select
+                    required
+                    value={rfqForm.project_site}
+                    onChange={(e) => setRfqForm({ ...rfqForm, project_site: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  >
+                    <option value="">-- Select Project / Site --</option>
+                    {projects.map((p) => (
+                      <option key={p.id || p.name} value={p.name}>
+                        {p.code ? `${p.code} — ${p.name}` : p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    WBS Code
+                  </label>
+                  <input
+                    placeholder="PRJ-01.01"
+                    value={rfqForm.wbs_code}
+                    onChange={(e) => setRfqForm({ ...rfqForm, wbs_code: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
               </div>
-              <input required placeholder="Material Description (e.g. TMT Fe550D 16mm)" value={rfqForm.material_name} onChange={(e) => setRfqForm({ ...rfqForm, material_name: e.target.value })} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                  Material Description *
+                </label>
+                <input
+                  required
+                  placeholder="e.g. TMT Fe550D 16mm"
+                  value={rfqForm.material_name}
+                  onChange={(e) => setRfqForm({ ...rfqForm, material_name: e.target.value })}
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                />
+              </div>
+
               <div className="grid grid-cols-3 gap-3">
-                <input required type="number" step="0.001" min="0.001" placeholder="Qty" value={rfqForm.required_qty} onChange={(e) => setRfqForm({ ...rfqForm, required_qty: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
-                <input placeholder="UOM (MT/BAG/NOS)" value={rfqForm.uom} onChange={(e) => setRfqForm({ ...rfqForm, uom: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
-                <input required type="date" value={rfqForm.due_date} onChange={(e) => setRfqForm({ ...rfqForm, due_date: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Qty *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    placeholder="Qty"
+                    value={rfqForm.required_qty}
+                    onChange={(e) => setRfqForm({ ...rfqForm, required_qty: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    UOM
+                  </label>
+                  <input
+                    placeholder="MT/BAG/NOS"
+                    value={rfqForm.uom}
+                    onChange={(e) => setRfqForm({ ...rfqForm, uom: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
+                    Due Date *
+                  </label>
+                  <input
+                    required
+                    type="date"
+                    value={rfqForm.due_date}
+                    onChange={(e) => setRfqForm({ ...rfqForm, due_date: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
               </div>
+
               <div className="flex justify-end gap-2 border-t pt-3">
-                <button type="button" onClick={() => setShowRfqModal(false)} className="rounded-md border px-4 py-2 text-sm">Cancel</button>
-                <button type="submit" disabled={saving} className="rounded-md bg-slate-900 px-5 py-2 text-sm font-semibold text-white">{saving ? 'Saving...' : 'Create RFQ'}</button>
+                <button
+                  type="button"
+                  onClick={() => setShowRfqModal(false)}
+                  className="rounded-md border px-4 py-2 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-md bg-slate-900 px-5 py-2 text-sm font-semibold text-white"
+                >
+                  {saving ? 'Saving...' : 'Create RFQ'}
+                </button>
               </div>
             </form>
           </div>
@@ -483,25 +734,88 @@ export default function RfqPage() {
           <div className="w-full max-w-lg rounded-lg border border-slate-300 bg-white shadow-xl">
             <div className="flex items-center justify-between bg-indigo-900 px-5 py-3 text-white">
               <h2 className="text-base font-semibold">Add Vendor Quote — {selectedRfq.rfq_no}</h2>
-              <button onClick={() => setShowQuoteModal(false)}><X className="h-5 w-5" /></button>
+              <button onClick={() => setShowQuoteModal(false)}>
+                <X className="h-5 w-5" />
+              </button>
             </div>
             <form onSubmit={handleAddQuote} className="space-y-4 p-5">
               <div className="grid grid-cols-2 gap-3">
-                <input required placeholder="Vendor Name" value={quoteForm.vendor_name} onChange={(e) => setQuoteForm({ ...quoteForm, vendor_name: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
-                <input placeholder="Phone / Email" value={quoteForm.vendor_contact} onChange={(e) => setQuoteForm({ ...quoteForm, vendor_contact: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                <input
+                  required
+                  placeholder="Vendor Name"
+                  value={quoteForm.vendor_name}
+                  onChange={(e) => setQuoteForm({ ...quoteForm, vendor_name: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  placeholder="Phone / Email"
+                  value={quoteForm.vendor_contact}
+                  onChange={(e) => setQuoteForm({ ...quoteForm, vendor_contact: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
               </div>
               <div className="grid grid-cols-3 gap-3">
-                <input required type="number" step="0.01" min="0" placeholder={`Rate / ${selectedRfq.uom}`} value={quoteForm.quoted_rate} onChange={(e) => setQuoteForm({ ...quoteForm, quoted_rate: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
-                <input required type="number" step="0.01" min="0" placeholder="GST %" value={quoteForm.gst_percent} onChange={(e) => setQuoteForm({ ...quoteForm, gst_percent: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
-                <input type="number" step="0.01" min="0" placeholder="Freight (₹)" value={quoteForm.freight_charges} onChange={(e) => setQuoteForm({ ...quoteForm, freight_charges: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                <input
+                  required
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder={`Rate / ${selectedRfq.uom}`}
+                  value={quoteForm.quoted_rate}
+                  onChange={(e) => setQuoteForm({ ...quoteForm, quoted_rate: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  required
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="GST %"
+                  value={quoteForm.gst_percent}
+                  onChange={(e) => setQuoteForm({ ...quoteForm, gst_percent: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Freight (₹)"
+                  value={quoteForm.freight_charges}
+                  onChange={(e) => setQuoteForm({ ...quoteForm, freight_charges: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <input placeholder="Payment Terms" value={quoteForm.payment_terms} onChange={(e) => setQuoteForm({ ...quoteForm, payment_terms: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
-                <input type="number" min="0" placeholder="Delivery Days" value={quoteForm.delivery_days} onChange={(e) => setQuoteForm({ ...quoteForm, delivery_days: e.target.value })} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                <input
+                  placeholder="Payment Terms"
+                  value={quoteForm.payment_terms}
+                  onChange={(e) => setQuoteForm({ ...quoteForm, payment_terms: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Delivery Days"
+                  value={quoteForm.delivery_days}
+                  onChange={(e) => setQuoteForm({ ...quoteForm, delivery_days: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
               </div>
               <div className="flex justify-end gap-2 border-t pt-3">
-                <button type="button" onClick={() => setShowQuoteModal(false)} className="rounded-md border px-4 py-2 text-sm">Cancel</button>
-                <button type="submit" disabled={saving} className="rounded-md bg-indigo-700 px-5 py-2 text-sm font-semibold text-white">{saving ? 'Saving...' : 'Save Quote'}</button>
+                <button
+                  type="button"
+                  onClick={() => setShowQuoteModal(false)}
+                  className="rounded-md border px-4 py-2 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-md bg-indigo-700 px-5 py-2 text-sm font-semibold text-white"
+                >
+                  {saving ? 'Saving...' : 'Save Quote'}
+                </button>
               </div>
             </form>
           </div>
