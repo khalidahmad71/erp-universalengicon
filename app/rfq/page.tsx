@@ -60,6 +60,13 @@ interface MrOption {
   wbs_code?: string;
 }
 
+interface MaterialOption {
+  id: string;
+  name: string;
+  code?: string;
+  uom?: string;
+}
+
 const INITIAL_RFQ = {
   rfq_no: '',
   rfq_date: new Date().toISOString().split('T')[0],
@@ -98,6 +105,7 @@ export default function RfqPage() {
   const [quotes, setQuotes] = useState<RfqQuote[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [mrs, setMrs] = useState<MrOption[]>([]);
+  const [materials, setMaterials] = useState<MaterialOption[]>([]);
   const [selectedRfq, setSelectedRfq] = useState<RfqHeader | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -161,6 +169,34 @@ export default function RfqPage() {
     } catch {
       // ignore if table differs
     }
+
+    // 3. Load Materials master dropdown
+    try {
+      const { data: matData } = await supabase
+        .from('materials')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (matData && Array.isArray(matData)) {
+        const mappedMat: MaterialOption[] = matData
+          .map((m: Record<string, unknown>) => ({
+            id: String(m.id ?? ''),
+            name: String(
+              m.material_name ?? m.name ?? m.item_name ?? m.description ?? ''
+            ).trim(),
+            code: m.material_code
+              ? String(m.material_code)
+              : m.code
+              ? String(m.code)
+              : undefined,
+            uom: m.uom ? String(m.uom) : m.unit ? String(m.unit) : undefined,
+          }))
+          .filter((m) => m.name.length > 0);
+        setMaterials(mappedMat);
+      }
+    } catch {
+      // ignore if table differs
+    }
   };
 
   const loadRfqs = async () => {
@@ -213,6 +249,16 @@ export default function RfqPage() {
       required_qty: found?.qty ? String(found.qty) : prev.required_qty,
       uom: found?.uom || prev.uom,
       wbs_code: found?.wbs_code || prev.wbs_code,
+    }));
+  };
+
+  // Auto-fill UOM when user selects a Material from dropdown
+  const handleMaterialSelect = (matName: string) => {
+    const found = materials.find((m) => m.name === matName);
+    setRfqForm((prev) => ({
+      ...prev,
+      material_name: matName,
+      uom: found?.uom || prev.uom,
     }));
   };
 
@@ -341,6 +387,11 @@ export default function RfqPage() {
     quotes.length > 0
       ? Math.min(...quotes.map((q) => Number(q.landed_total)))
       : null;
+
+  // Include current MR-selected material in dropdown if not already in materials master
+  const materialInList = materials.some(
+    (m) => m.name === rfqForm.material_name
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 p-4 md:p-6">
@@ -657,13 +708,25 @@ export default function RfqPage() {
                 <label className="mb-1 block text-xs font-semibold uppercase text-slate-700">
                   Material Description *
                 </label>
-                <input
+                <select
                   required
-                  placeholder="e.g. TMT Fe550D 16mm"
                   value={rfqForm.material_name}
-                  onChange={(e) => setRfqForm({ ...rfqForm, material_name: e.target.value })}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
-                />
+                  onChange={(e) => handleMaterialSelect(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                >
+                  <option value="">-- Select Material --</option>
+                  {rfqForm.material_name && !materialInList && (
+                    <option value={rfqForm.material_name}>
+                      {rfqForm.material_name}
+                    </option>
+                  )}
+                  {materials.map((m) => (
+                    <option key={m.id || m.name} value={m.name}>
+                      {m.code ? `${m.code} — ${m.name}` : m.name}
+                      {m.uom ? ` (${m.uom})` : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
