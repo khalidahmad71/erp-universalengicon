@@ -185,6 +185,7 @@ const HR_SUB_ITEMS: NavItem[] = [
 
 const IT_AND_AUDIT_ITEMS: NavItem[] = [
   { label: 'ERP Dev & QA Tracker', href: '/dev-tracker', icon: Activity, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'IT_ADMIN', 'IT_HEAD'] },
+  { label: 'DMS & Compliance Vault', href: '/dms', icon: FileCheck2, roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'EPC_PROJECT_MANAGER', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
   { label: 'IT Governance & Login Provisioning', href: '/hr-provisioning', icon: KeyRound, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
   { label: 'IT Assets & Support Helpdesk', href: '/it-desk', icon: Laptop, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
   { label: 'Licenses & Subscriptions', href: '/it-licenses', icon: KeyRound, roles: ['MD', 'ADMIN', 'IT_ADMIN', 'IT_HEAD', 'FINANCE_HEAD'] },
@@ -228,6 +229,7 @@ export default function Sidebar() {
     }
     if (
       pathname.startsWith('/dev-tracker') ||
+      pathname.startsWith('/dms') ||
       pathname.startsWith('/hr-provisioning') ||
       pathname.startsWith('/it-desk') ||
       pathname.startsWith('/it-licenses') ||
@@ -313,6 +315,7 @@ export default function Sidebar() {
 
   const isItSectionActive =
     pathname.startsWith('/dev-tracker') ||
+    pathname.startsWith('/dms') ||
     pathname.startsWith('/hr-provisioning') ||
     pathname.startsWith('/it-desk') ||
     pathname.startsWith('/it-licenses') ||

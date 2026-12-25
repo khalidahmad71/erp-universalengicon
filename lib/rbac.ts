@@ -50,6 +50,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   ADMIN: ['*'],
   FINANCE_HEAD: [
     '/',
+    '/dms',
     '/executive-brief',
     '/tenders',
     '/bank-guarantees',
@@ -211,6 +212,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   ],
   EPC_PROJECT_MANAGER: [
     '/',
+    '/dms',
     '/executive-brief',
     '/tenders',
     '/bank-guarantees',
@@ -341,6 +343,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   ],
   HR_MANAGER: [
     '/',
+    '/dms',
     '/hr',
     '/hr-attendance',
     '/hr-roster',
@@ -356,6 +359,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   IT_ADMIN: [
     '/',
     '/dev-tracker',
+    '/dms',
     '/hr-provisioning',
     '/hr-exit',
     '/it-provisioning',
@@ -370,6 +374,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   IT_HEAD: [
     '/',
     '/dev-tracker',
+    '/dms',
     '/hr-provisioning',
     '/hr-exit',
     '/it-provisioning',
