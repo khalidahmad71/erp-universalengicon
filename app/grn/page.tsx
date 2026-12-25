@@ -1,695 +1,576 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { createClient } from '@/lib/supabase/client';
+import GrnProofUpload from '@/components/GrnProofUpload';
+import { exportToCsv } from '@/lib/exportCsv';
 import {
-  PackageCheck,
-  PlusCircle,
+  Warehouse,
+  Plus,
   RefreshCw,
-  CheckCircle2,
+  Trash2,
+  X,
+  Download,
   Printer,
-  Truck,
-  FileText,
+  ShieldCheck,
+  AlertTriangle,
+  Clock,
 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
-import { getClientErpRole } from '@/lib/erp-session';
-import type { ErpRole } from '@/lib/rbac';
 
-interface MaterialRow {
-  id: string | number;
-  name?: string;
-  material_name?: string;
-  unit?: string;
-  stock_qty?: number;
-}
-
-interface ChallanRecord {
+interface GrnRow {
   id: string;
-  grnNumber: string;
-  challanDate: string;
-  poNumber: string;
-  supplierOrSource: string;
-  destinationSite: string;
-  vehicleNo: string;
-  materialName: string;
-  unit: string;
-  quantity: number;
-  remarks: string;
-  recordedBy: string;
+  grn_no: string;
+  grn_date: string;
+  po_ref_no: string | null;
+  project_site: string;
+  vendor_name: string;
+  challan_no: string | null;
+  vehicle_no: string | null;
+  material_name: string;
+  uom: string;
+  received_qty: number;
+  accepted_qty: number;
+  rejected_qty: number;
+  qc_status: string;
+  qm_test_ref_no: string | null;
+  invoice_photo_url: string | null;
+  weighbridge_photo_url: string | null;
+  remarks: string | null;
+  created_at?: string;
 }
+
+interface PoOption {
+  id: string;
+  po_no?: string;
+  po_number?: string;
+  project_site?: string;
+  vendor_name: string;
+  material_name: string;
+  uom: string;
+  quantity: number;
+}
+
+const getNextGrnNo = (rows: GrnRow[]): string => {
+  const year = new Date().getFullYear();
+  const prefix = `GRN-${year}-`;
+  let max = 0;
+  rows.forEach((r) => {
+    if (r.grn_no?.startsWith(prefix)) {
+      const n = parseInt(r.grn_no.slice(prefix.length), 10);
+      if (!Number.isNaN(n) && n > max) max = n;
+    }
+  });
+  return `${prefix}${String(max + 1).padStart(3, '0')}`;
+};
+
+const INITIAL_FORM = {
+  grn_no: '',
+  grn_date: new Date().toISOString().split('T')[0],
+  po_ref_no: '',
+  project_site: '',
+  vendor_name: '',
+  challan_no: '',
+  vehicle_no: '',
+  material_name: '',
+  uom: 'BAG',
+  received_qty: '',
+  accepted_qty: '',
+  rejected_qty: '0',
+  remarks: '',
+};
 
 export default function GrnPage() {
-  const [role, setRole] = useState<ErpRole | null>(null);
-  const [materials, setMaterials] = useState<MaterialRow[]>([]);
-  const [selectedMaterialId, setSelectedMaterialId] = useState<string>('');
-  const [grnNumber, setGrnNumber] = useState<string>('');
-  const [poNumber, setPoNumber] = useState<string>('');
-  const [supplierOrSource, setSupplierOrSource] = useState<string>('Central Store Patna');
-  const [destinationSite, setDestinationSite] = useState<string>('Sahar Apartment, Patna');
-  const [vehicleNo, setVehicleNo] = useState<string>('');
-  const [receivedQty, setReceivedQty] = useState<string>('');
-  const [remarks, setRemarks] = useState<string>('');
+  const supabase = createClient();
+  const [rows, setRows] = useState<GrnRow[]>([]);
+  const [poOptions, setPoOptions] = useState<PoOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [showModal, setShowModal] = useState(false);
+  const [formData, setFormData] = useState(INITIAL_FORM);
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const [loading, setLoading] = useState<boolean>(true);
-  const [submitting, setSubmitting] = useState<boolean>(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  // Recent Challans & Printable A4 Modal State
-  const [recentChallans, setRecentChallans] = useState<ChallanRecord[]>([]);
-  const [activeChallan, setActiveChallan] = useState<ChallanRecord | null>(null);
-
-  const generateGrnNo = () => {
-    const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, '');
-    const rand = Math.floor(100 + Math.random() * 900);
-    return `UEPL-DC-${stamp}-${rand}`;
-  };
-
-  const loadMaterialsAndLogs = async () => {
+  const loadData = async () => {
     setLoading(true);
-    setErrorMsg(null);
-    try {
-      const [matRes, logRes] = await Promise.all([
-        supabase.from('materials').select('*'),
-        supabase
-          .from('erp_audit_logs')
-          .select('*')
-          .eq('module', 'CENTRAL_STORE_GRN')
-          .order('created_at', { ascending: false })
-          .limit(20),
-      ]);
+    setErrorMsg('');
 
-      if (matRes.error) {
-        setErrorMsg(matRes.error.message);
-        setMaterials([]);
-      } else if (Array.isArray(matRes.data)) {
-        setMaterials(matRes.data as MaterialRow[]);
-        if (matRes.data.length > 0 && !selectedMaterialId) {
-          setSelectedMaterialId(String(matRes.data[0].id));
-        }
-      }
+    const { data, error } = await supabase
+      .from('grn_entries')
+      .select('*')
+      .order('created_at', { ascending: false });
 
-      if (!logRes.error && Array.isArray(logRes.data)) {
-        const parsed: ChallanRecord[] = logRes.data.map(
-          (row: Record<string, unknown>, idx: number) => {
-            const rawDetails = String(row.details || '');
-            const parts = rawDetails.split('|').map((p) => p.trim());
-            const docNo = parts[0] || `UEPL-DC-LOG-${idx + 1}`;
-            const poPart = (parts[1] || 'PO: N/A').replace(/^PO:\s*/i, '');
-            const matPart = parts[2] || 'Material Item (+0)';
-            const qtyMatch = matPart.match(/\(\+([\d.]+)\)/);
-            const qtyVal = qtyMatch ? Number(qtyMatch[1]) : 0;
-            const cleanMat = matPart.replace(/\s*\(\+[\d.]+\)/, '').trim();
-            const sitePart = (parts[3] || 'Site: Sahar Apartment, Patna').replace(
-              /^Site:\s*/i,
-              ''
-            );
-            const srcPart = (parts[4] || 'Source: Central Store Patna').replace(
-              /^Source:\s*/i,
-              ''
-            );
-            const vehPart = (parts[5] || 'Vehicle: N/A').replace(
-              /^Vehicle:\s*/i,
-              ''
-            );
-            const remPart = parts[6] || 'Verified at store';
-
-            return {
-              id: String(row.id || idx),
-              grnNumber: docNo,
-              challanDate: String(row.created_at || new Date().toISOString()),
-              poNumber: poPart,
-              supplierOrSource: srcPart,
-              destinationSite: sitePart,
-              vehicleNo: vehPart,
-              materialName: cleanMat,
-              unit: 'Units',
-              quantity: qtyVal,
-              remarks: remPart,
-              recordedBy: String(row.role_used || 'STORE_MANAGER'),
-            };
-          }
-        );
-        setRecentChallans(parsed);
-      }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to load materials.');
-    } finally {
-      setLoading(false);
+    if (error) {
+      setErrorMsg(error.message);
+    } else {
+      setRows((data as GrnRow[]) || []);
     }
+
+    try {
+      const { data: pos } = await supabase
+        .from('purchase_orders')
+        .select('id, po_no, po_number, project_site, vendor_name, material_name, uom, quantity')
+        .order('created_at', { ascending: false });
+      if (pos && Array.isArray(pos)) {
+        setPoOptions(pos as PoOption[]);
+      }
+    } catch {
+      // ignore
+    }
+
+    setLoading(false);
   };
 
   useEffect(() => {
-    setRole(getClientErpRole());
-    setGrnNumber(generateGrnNo());
-    loadMaterialsAndLogs();
+    loadData();
   }, []);
 
-  const formatDateIN = (raw: string) => {
-    const d = new Date(raw);
-    if (Number.isNaN(d.getTime())) return raw;
-    return d.toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
+  const handleOpenCreate = () => {
+    setFormData({
+      ...INITIAL_FORM,
+      grn_no: getNextGrnNo(rows),
+      grn_date: new Date().toISOString().split('T')[0],
     });
+    setShowModal(true);
   };
 
-  const handleGrnSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    setStatusMsg(null);
-    setErrorMsg(null);
+  const handlePoSelect = (poNo: string) => {
+    const found = poOptions.find((p) => (p.po_no || p.po_number) === poNo);
+    if (!found) {
+      setFormData((prev) => ({ ...prev, po_ref_no: poNo }));
+      return;
+    }
+    setFormData((prev) => ({
+      ...prev,
+      po_ref_no: poNo,
+      project_site: found.project_site || prev.project_site,
+      vendor_name: found.vendor_name || prev.vendor_name,
+      material_name: found.material_name || prev.material_name,
+      uom: found.uom || prev.uom,
+      received_qty: String(found.quantity || ''),
+      accepted_qty: String(found.quantity || ''),
+    }));
+  };
 
-    const qtyNum = Number(receivedQty);
-    if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
-      setErrorMsg('Please enter a valid quantity greater than 0.');
-      setSubmitting(false);
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg('');
+
+    const finalGrnNo = formData.grn_no.trim().toUpperCase() || getNextGrnNo(rows);
+    const recQty = parseFloat(formData.received_qty) || 0;
+    const accQty = parseFloat(formData.accepted_qty) || recQty;
+    const rejQty = parseFloat(formData.rejected_qty) || 0;
+
+    const { error } = await supabase.from('grn_entries').insert([
+      {
+        grn_no: finalGrnNo,
+        grn_date: formData.grn_date,
+        po_ref_no: formData.po_ref_no.trim().toUpperCase() || null,
+        project_site: formData.project_site.trim(),
+        vendor_name: formData.vendor_name.trim(),
+        challan_no: formData.challan_no.trim().toUpperCase() || null,
+        vehicle_no: formData.vehicle_no.trim().toUpperCase() || null,
+        material_name: formData.material_name.trim(),
+        uom: formData.uom.trim().toUpperCase() || 'NOS',
+        received_qty: recQty,
+        accepted_qty: accQty,
+        rejected_qty: rejQty,
+        qc_status: 'QC_HOLD',
+        remarks: formData.remarks.trim() || null,
+      },
+    ]);
+
+    if (error) {
+      setSaving(false);
+      setErrorMsg(error.message);
       return;
     }
 
-    try {
-      const chosen = materials.find((m) => String(m.id) === selectedMaterialId);
-      const materialLabel = chosen?.name ?? chosen?.material_name ?? 'Material Item';
-      const unitLabel = chosen?.unit || 'Units';
-
-      if (chosen && typeof chosen.stock_qty === 'number') {
-        const updatedQty = chosen.stock_qty + qtyNum;
-        const { error: updErr } = await supabase
-          .from('materials')
-          .update({ stock_qty: updatedQty })
-          .eq('id', chosen.id);
-
-        if (updErr) {
-          setErrorMsg(updErr.message);
-          setSubmitting(false);
-          return;
-        }
-      }
-
-      const structuredDetails = `${grnNumber} | PO: ${poNumber || 'N/A'} | ${materialLabel} (+${qtyNum}) | Site: ${destinationSite || 'Sahar Apartment, Patna'} | Source: ${supplierOrSource || 'Central Store Patna'} | Vehicle: ${vehicleNo || 'N/A'} | ${remarks || 'Verified & Dispatched'}`;
-
+    // Best-effort sync to purchase_orders.grn_received_qty
+    if (formData.po_ref_no.trim()) {
       try {
-        await supabase.from('erp_audit_logs').insert([
-          {
-            action: 'GRN_CHALLAN_RECORDED',
-            module: 'CENTRAL_STORE_GRN',
-            performed_by: `Role: ${role ?? 'Unauthenticated'}`,
-            role_used: role ?? 'STORE_MANAGER',
-            details: structuredDetails,
-          },
-        ]);
+        await supabase
+          .from('purchase_orders')
+          .update({ grn_received_qty: accQty })
+          .eq('po_no', formData.po_ref_no.trim().toUpperCase());
       } catch {
-        // Non-blocking audit insert
+        // ignore if column differs
       }
-
-      const createdRecord: ChallanRecord = {
-        id: String(Date.now()),
-        grnNumber,
-        challanDate: new Date().toISOString(),
-        poNumber: poNumber || 'N/A',
-        supplierOrSource: supplierOrSource || 'Central Store Patna',
-        destinationSite: destinationSite || 'Sahar Apartment, Patna',
-        vehicleNo: vehicleNo || 'N/A',
-        materialName: materialLabel,
-        unit: unitLabel,
-        quantity: qtyNum,
-        remarks: remarks || 'Verified & Dispatched',
-        recordedBy: role ?? 'STORE_MANAGER',
-      };
-
-      setRecentChallans((prev) => [createdRecord, ...prev]);
-      setActiveChallan(createdRecord);
-      setStatusMsg(
-        `Challan / GRN ${grnNumber} recorded for ${materialLabel} (+${qtyNum} ${unitLabel}).`
-      );
-      setReceivedQty('');
-      setVehicleNo('');
-      setRemarks('');
-      setGrnNumber(generateGrnNo());
-      await loadMaterialsAndLogs();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not save GRN / Challan.');
-    } finally {
-      setSubmitting(false);
     }
+
+    setSaving(false);
+    setShowModal(false);
+    setFormData(INITIAL_FORM);
+    loadData();
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Delete this GRN entry?')) return;
+    await supabase.from('grn_entries').delete().eq('id', id);
+    loadData();
+  };
+
+  const handleExport = () => {
+    exportToCsv(
+      `grn-register-${new Date().toISOString().split('T')[0]}.csv`,
+      rows.map((r) => ({
+        GRN_No: r.grn_no,
+        Date: r.grn_date,
+        PO_Ref: r.po_ref_no || '',
+        Site: r.project_site,
+        Vendor: r.vendor_name,
+        Challan_No: r.challan_no || '',
+        Vehicle_No: r.vehicle_no || '',
+        Material: r.material_name,
+        UOM: r.uom,
+        Received_Qty: r.received_qty,
+        Accepted_Qty: r.accepted_qty,
+        Rejected_Qty: r.rejected_qty,
+        QC_Status: r.qc_status,
+        QM_Test_Ref: r.qm_test_ref_no || '',
+      }))
+    );
+  };
+
+  const renderQcBadge = (status: string, testRef?: string | null) => {
+    if (status === 'PASSED') {
+      return (
+        <div>
+          <span className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+            <ShieldCheck className="h-3 w-3" />
+            PASSED
+          </span>
+          {testRef && <div className="mt-0.5 font-mono text-[10px] text-slate-500">{testRef}</div>}
+        </div>
+      );
+    }
+    if (status === 'FAILED_NCR') {
+      return (
+        <div>
+          <span className="inline-flex items-center gap-1 rounded border border-red-300 bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700">
+            <AlertTriangle className="h-3 w-3" />
+            FAILED / NCR
+          </span>
+          {testRef && <div className="mt-0.5 font-mono text-[10px] text-red-600">{testRef}</div>}
+        </div>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+        <Clock className="h-3 w-3" />
+        QC HOLD
+      </span>
+    );
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 md:p-8">
-      {/* A4 Print CSS */}
-      <style jsx global>{`
-        @media print {
-          body * {
-            visibility: hidden;
-          }
-          #printable-a4-challan,
-          #printable-a4-challan * {
-            visibility: visible;
-          }
-          #printable-a4-challan {
-            position: fixed;
-            left: 0;
-            top: 0;
-            width: 210mm;
-            min-height: 297mm;
-            padding: 14mm;
-            background: #ffffff !important;
-            color: #0f172a !important;
-          }
-          .no-print {
-            display: none !important;
-          }
-        }
-      `}</style>
-
-      <div className="max-w-6xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-xl">
-          <div>
-            <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-widest">
-              <PackageCheck className="w-4 h-4" />
-              Central Store, GRN &amp; Delivery Challan
-            </div>
-            <h1 className="text-2xl font-extrabold text-white tracking-tight mt-0.5">
-              GRN &amp; Material Challan — UNIVERSAL ENGICON PVT. LTD.
+    <div className="min-h-screen bg-slate-50 p-4 md:p-6">
+      {/* Header */}
+      <div className="mb-6 flex flex-col gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <Warehouse className="h-6 w-6 text-slate-900" />
+            <h1 className="text-xl font-bold text-slate-900 md:text-2xl">
+              Goods Receipt Note (GRN) &amp; Delivery Challan
             </h1>
-            <p className="text-xs text-slate-400 mt-1">
-              Active Role:{' '}
-              <span className="font-semibold text-amber-300">
-                {role ?? 'Not Authenticated'}
-              </span>
-            </p>
           </div>
-
-          <button
-            type="button"
-            onClick={loadMaterialsAndLogs}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-bold uppercase tracking-wider transition-all self-start sm:self-auto"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh Catalog
-          </button>
+          <p className="mt-1 text-sm text-slate-600">
+            Log PO receipts (SAP 101), track QM Lab QC Hold Gate, and upload Invoice &amp; Weighbridge (Kanta) photo proofs.
+          </p>
         </div>
-
-        {/* GRN & Challan Entry Card */}
-        <form
-          onSubmit={handleGrnSubmit}
-          className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-amber-400">
-              New Material Receipt (GRN) &amp; Printable Delivery Challan
-            </h2>
-            <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
-              <Truck className="w-4 h-4 text-amber-400" />
-              Auto-generates A4 Challan on submit
-            </span>
-          </div>
-
-          {statusMsg && (
-            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-emerald-950/70 border border-emerald-700 text-emerald-200 text-xs font-semibold">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{statusMsg}</span>
-              </div>
-              {activeChallan && (
-                <button
-                  type="button"
-                  onClick={() => setActiveChallan(activeChallan)}
-                  className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1 text-white font-bold hover:bg-emerald-500"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  Open A4 Challan
-                </button>
-              )}
-            </div>
-          )}
-
-          {errorMsg && (
-            <div className="p-3 rounded-lg bg-red-950/70 border border-red-700 text-red-200 text-xs font-semibold">
-              {errorMsg}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                Challan / GRN Number
-              </label>
-              <input
-                type="text"
-                value={grnNumber}
-                onChange={(e) => setGrnNumber(e.target.value)}
-                required
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                PO / Indent Reference
-              </label>
-              <input
-                type="text"
-                value={poNumber}
-                onChange={(e) => setPoNumber(e.target.value)}
-                placeholder="PO-UEPL-..."
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                Material Item
-              </label>
-              <select
-                value={selectedMaterialId}
-                onChange={(e) => setSelectedMaterialId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-              >
-                {materials.length === 0 ? (
-                  <option value="">No materials found in catalog</option>
-                ) : (
-                  materials.map((m) => (
-                    <option key={String(m.id)} value={String(m.id)}>
-                      {m.name ?? m.material_name ?? `Item #${m.id}`}
-                      {m.unit ? ` (${m.unit})` : ''}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                Supplier / Dispatch Source
-              </label>
-              <input
-                type="text"
-                value={supplierOrSource}
-                onChange={(e) => setSupplierOrSource(e.target.value)}
-                placeholder="e.g. Central Store / Vendor Name"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                Destination Site / Project
-              </label>
-              <input
-                type="text"
-                value={destinationSite}
-                onChange={(e) => setDestinationSite(e.target.value)}
-                placeholder="e.g. Sahar Apartment, Patna"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                Vehicle No. / E-Way Ref
-              </label>
-              <input
-                type="text"
-                value={vehicleNo}
-                onChange={(e) => setVehicleNo(e.target.value)}
-                placeholder="e.g. BR-01-GA-4521"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                Quantity (Received / Dispatched) *
-              </label>
-              <input
-                type="number"
-                step="any"
-                min="0.01"
-                required
-                value={receivedQty}
-                onChange={(e) => setReceivedQty(e.target.value)}
-                placeholder="Enter quantity"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                Inspection / Gate Pass Remarks
-              </label>
-              <input
-                type="text"
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-                placeholder="Quality verified, seal intact, etc."
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
-          </div>
-
+        <div className="flex flex-wrap gap-2">
           <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-extrabold text-sm shadow-lg transition-all"
+            onClick={handleExport}
+            className="inline-flex items-center gap-2 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
           >
-            <PlusCircle className="w-4 h-4" />
-            {submitting
-              ? 'Generating Challan...'
-              : 'Submit GRN & Generate Printable Challan'}
+            <Download className="h-4 w-4" />
+            Export CSV
           </button>
-        </form>
-
-        {/* Recent GRN & Printable Challans Register */}
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-amber-400">
-              <FileText className="w-4 h-4" />
-              Recent Material Challans &amp; GRN Register
-            </div>
-            <span className="text-xs text-slate-400">
-              {recentChallans.length} Records
-            </span>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-800 text-slate-400 uppercase">
-                  <th className="py-3 px-3">Challan / GRN No.</th>
-                  <th className="py-3 px-3">Date</th>
-                  <th className="py-3 px-3">Material &amp; Qty</th>
-                  <th className="py-3 px-3">Route (Source → Site)</th>
-                  <th className="py-3 px-3">Vehicle</th>
-                  <th className="py-3 px-3 text-right">A4 Challan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800">
-                {recentChallans.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-500">
-                      Abhi tak koi GRN / Challan record nahi hua hai. Upar form submit karke
-                      pehla printable challan generate karein.
-                    </td>
-                  </tr>
-                ) : (
-                  recentChallans.map((ch) => (
-                    <tr key={ch.id} className="hover:bg-slate-800/50">
-                      <td className="py-3 px-3 font-bold text-amber-300">
-                        {ch.grnNumber}
-                        <div className="text-[11px] font-normal text-slate-400">
-                          PO: {ch.poNumber}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-slate-300">
-                        {formatDateIN(ch.challanDate)}
-                      </td>
-                      <td className="py-3 px-3 font-semibold text-white">
-                        {ch.materialName}{' '}
-                        <span className="text-emerald-400 font-bold">
-                          (+{ch.quantity} {ch.unit})
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-slate-300">
-                        <div>From: {ch.supplierOrSource}</div>
-                        <div className="text-slate-400">To: {ch.destinationSite}</div>
-                      </td>
-                      <td className="py-3 px-3 text-slate-300">{ch.vehicleNo}</td>
-                      <td className="py-3 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setActiveChallan(ch)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 border border-slate-700 px-3 py-1.5 font-bold text-slate-100 transition"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          Print A4
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <button
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Printer className="h-4 w-4" />
+            Print
+          </button>
+          <button
+            onClick={loadData}
+            className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+          <button
+            onClick={handleOpenCreate}
+            className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+          >
+            <Plus className="h-4 w-4" />
+            New GRN
+          </button>
         </div>
       </div>
 
-      {/* A4 PRINTABLE DELIVERY / MATERIAL CHALLAN MODAL */}
-      {activeChallan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-3xl rounded-2xl bg-white text-slate-900 shadow-2xl">
-            {/* Modal Action Bar */}
-            <div className="no-print flex items-center justify-between rounded-t-2xl border-b border-slate-200 bg-slate-100 px-6 py-3.5">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
-                A4 Material Delivery / Store Receipt Challan
-              </span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
-                >
-                  <Printer className="h-4 w-4" />
-                  Print A4 Challan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveChallan(null)}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
+      {errorMsg && (
+        <div className="mb-4 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {errorMsg}
+        </div>
+      )}
 
-            {/* Printable A4 Sheet */}
-            <div id="printable-a4-challan" className="p-8 text-slate-900">
-              {/* Corporate Header */}
-              <div className="border-b-2 border-slate-900 pb-4 text-center">
-                <h2 className="text-2xl font-black tracking-wide text-slate-950">
-                  UNIVERSAL ENGICON PVT. LTD.
-                </h2>
-                <p className="mt-0.5 text-xs font-semibold uppercase tracking-widest text-slate-600">
-                  Civil Construction, Infrastructure &amp; Real Estate Developers • Patna, Bihar
-                </p>
-              </div>
-
-              <div className="mt-4 bg-slate-900 py-1.5 text-center text-xs font-extrabold uppercase tracking-widest text-white">
-                MATERIAL DELIVERY CHALLAN &amp; GOODS RECEIPT NOTE (GRN)
-              </div>
-
-              {/* Metadata Grid */}
-              <div className="mt-5 grid grid-cols-2 gap-4 rounded-lg border border-slate-400 p-4 text-xs">
-                <div className="space-y-1.5">
-                  <div>
-                    <span className="font-bold text-slate-600">Challan / GRN No: </span>
-                    <span className="font-extrabold text-slate-950">
-                      {activeChallan.grnNumber}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-bold text-slate-600">Date: </span>
-                    <span>{formatDateIN(activeChallan.challanDate)}</span>
-                  </div>
-                  <div>
-                    <span className="font-bold text-slate-600">PO / Indent Ref: </span>
-                    <span className="font-semibold">{activeChallan.poNumber}</span>
-                  </div>
-                  <div>
-                    <span className="font-bold text-slate-600">Vehicle / Gate Ref: </span>
-                    <span className="font-bold">{activeChallan.vehicleNo}</span>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 border-l border-slate-300 pl-4">
-                  <div>
-                    <span className="font-bold text-slate-600">Consignor / Source: </span>
-                    <span className="font-bold">{activeChallan.supplierOrSource}</span>
-                  </div>
-                  <div>
-                    <span className="font-bold text-slate-600">Destination Site: </span>
-                    <span className="font-extrabold text-slate-950">
-                      {activeChallan.destinationSite}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-bold text-slate-600">Issued / Verified By: </span>
-                    <span>{activeChallan.recordedBy}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Material Line Item Table */}
-              <table className="mt-6 w-full border-collapse border border-slate-400 text-xs">
-                <thead>
-                  <tr className="bg-slate-100 font-bold uppercase text-slate-900">
-                    <th className="border border-slate-400 px-3 py-2.5 text-left w-12">
-                      S.No
-                    </th>
-                    <th className="border border-slate-400 px-3 py-2.5 text-left">
-                      Material Description
-                    </th>
-                    <th className="border border-slate-400 px-3 py-2.5 text-center w-24">
-                      Unit
-                    </th>
-                    <th className="border border-slate-400 px-3 py-2.5 text-right w-28">
-                      Quantity
-                    </th>
-                    <th className="border border-slate-400 px-3 py-2.5 text-left">
-                      Inspection / Remarks
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td className="border border-slate-400 px-3 py-4 text-center font-semibold">
-                      1
+      {/* Table */}
+      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-slate-900 text-left text-xs font-semibold uppercase tracking-wider text-white">
+              <tr>
+                <th className="px-4 py-3">GRN No / Date</th>
+                <th className="px-4 py-3">PO Ref / Vendor</th>
+                <th className="px-4 py-3">Material &amp; Qty</th>
+                <th className="px-4 py-3">QC Hold Gate</th>
+                <th className="px-4 py-3">Invoice / Kanta Proof</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 bg-white">
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                    Loading GRN records...
+                  </td>
+                </tr>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-12 text-center text-slate-500">
+                    No GRN entries found. Click <strong>&ldquo;New GRN&rdquo;</strong> to log your first receipt.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3">
+                      <div className="font-mono font-semibold text-slate-900">{row.grn_no}</div>
+                      <div className="text-xs text-slate-500">{row.grn_date}</div>
+                      {row.vehicle_no && (
+                        <div className="text-[10px] font-medium text-slate-600">
+                          Veh: {row.vehicle_no}
+                        </div>
+                      )}
                     </td>
-                    <td className="border border-slate-400 px-3 py-4 font-extrabold text-slate-950">
-                      {activeChallan.materialName}
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-900">{row.vendor_name}</div>
+                      <div className="text-xs text-slate-500">
+                        {row.po_ref_no ? `PO: ${row.po_ref_no} • ` : ''}
+                        {row.project_site}
+                      </div>
                     </td>
-                    <td className="border border-slate-400 px-3 py-4 text-center">
-                      {activeChallan.unit}
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-slate-900">{row.material_name}</div>
+                      <div className="text-xs text-slate-600">
+                        Rec: <strong>{row.received_qty}</strong> | Acc:{' '}
+                        <strong className="text-emerald-700">{row.accepted_qty}</strong>{' '}
+                        {row.rejected_qty > 0 && (
+                          <span className="text-rose-600">
+                            | Rej: <strong>{row.rejected_qty}</strong>
+                          </span>
+                        )}{' '}
+                        {row.uom}
+                      </div>
                     </td>
-                    <td className="border border-slate-400 px-3 py-4 text-right text-sm font-black">
-                      {activeChallan.quantity}
+                    <td className="px-4 py-3">
+                      {renderQcBadge(row.qc_status, row.qm_test_ref_no)}
                     </td>
-                    <td className="border border-slate-400 px-3 py-4 text-slate-700">
-                      {activeChallan.remarks}
+                    <td className="px-4 py-3">
+                      <GrnProofUpload
+                        grnNo={row.grn_no}
+                        invoiceUrl={row.invoice_photo_url}
+                        weighbridgeUrl={row.weighbridge_photo_url}
+                        onUploaded={(field, url) => {
+                          setRows((prev) =>
+                            prev.map((r) => (r.id === row.id ? { ...r, [field]: url } : r))
+                          );
+                        }}
+                      />
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        onClick={() => handleDelete(row.id)}
+                        title="Delete GRN"
+                        className="rounded border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </td>
                   </tr>
-                </tbody>
-              </table>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
-              <div className="mt-4 rounded border border-slate-300 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
-                <strong>Declaration:</strong> Materials listed above have been physically
-                counted, quality checked, and recorded in the Central Store / Site Ledger of{' '}
-                <strong>UNIVERSAL ENGICON PVT. LTD.</strong>
-              </div>
-
-              {/* 3-Tier Formal Approval Signature Blocks */}
-              <div className="mt-20 grid grid-cols-3 gap-6 text-center text-xs">
-                <div className="border-t border-slate-600 pt-2">
-                  <div className="font-bold text-slate-900">Store Keeper / Dispatch</div>
-                  <div className="text-[10px] text-slate-500">Checked &amp; Issued</div>
-                </div>
-                <div className="border-t border-slate-600 pt-2">
-                  <div className="font-bold text-slate-900">Site Engineer / Receiver</div>
-                  <div className="text-[10px] text-slate-500">Received in Good Order</div>
-                </div>
-                <div className="border-t border-slate-600 pt-2">
-                  <div className="font-bold text-slate-900">Authorized Signatory</div>
-                  <div className="text-[10px] text-slate-500">
-                    UNIVERSAL ENGICON PVT. LTD.
-                  </div>
-                </div>
-              </div>
+      {/* Create GRN Modal */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-lg border border-slate-300 bg-white shadow-xl">
+            <div className="flex items-center justify-between bg-slate-900 px-5 py-3 text-white">
+              <h2 className="text-base font-semibold">Create Goods Receipt Note (GRN)</h2>
+              <button onClick={() => setShowModal(false)}>
+                <X className="h-5 w-5" />
+              </button>
             </div>
+            <form onSubmit={handleSave} className="space-y-4 p-5">
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  readOnly
+                  value={formData.grn_no}
+                  className="rounded-md border border-slate-300 bg-slate-100 px-3 py-2 font-mono text-sm font-bold"
+                />
+                <input
+                  required
+                  type="date"
+                  value={formData.grn_date}
+                  onChange={(e) => setFormData({ ...formData, grn_date: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                  Link Purchase Order (Auto-Fill)
+                </label>
+                <select
+                  value={formData.po_ref_no}
+                  onChange={(e) => handlePoSelect(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">-- Optional PO Select --</option>
+                  {poOptions.map((po) => {
+                    const code = po.po_no || po.po_number || '';
+                    return (
+                      <option key={po.id} value={code}>
+                        {code} — {po.vendor_name} ({po.material_name})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  required
+                  placeholder="Project / Site *"
+                  value={formData.project_site}
+                  onChange={(e) => setFormData({ ...formData, project_site: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  required
+                  placeholder="Vendor Name *"
+                  value={formData.vendor_name}
+                  onChange={(e) => setFormData({ ...formData, vendor_name: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  placeholder="Challan / Invoice No"
+                  value={formData.challan_no}
+                  onChange={(e) => setFormData({ ...formData, challan_no: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  placeholder="Vehicle No (e.g. BR01-XX-1234)"
+                  value={formData.vehicle_no}
+                  onChange={(e) => setFormData({ ...formData, vehicle_no: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 font-mono text-sm uppercase"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2">
+                  <input
+                    required
+                    placeholder="Material Description *"
+                    value={formData.material_name}
+                    onChange={(e) => setFormData({ ...formData, material_name: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <input
+                  placeholder="UOM"
+                  value={formData.uom}
+                  onChange={(e) => setFormData({ ...formData, uom: e.target.value })}
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-600">
+                    Received Qty *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    value={formData.received_qty}
+                    onChange={(e) => setFormData({ ...formData, received_qty: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-600">
+                    Accepted Qty
+                  </label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    value={formData.accepted_qty}
+                    onChange={(e) => setFormData({ ...formData, accepted_qty: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-600">
+                    Rejected Qty
+                  </label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    value={formData.rejected_qty}
+                    onChange={(e) => setFormData({ ...formData, rejected_qty: e.target.value })}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <textarea
+                rows={2}
+                placeholder="Remarks (Optional)"
+                value={formData.remarks}
+                onChange={(e) => setFormData({ ...formData, remarks: e.target.value })}
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              />
+
+              <div className="flex justify-end gap-2 border-t pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="rounded-md border px-4 py-2 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-md bg-slate-900 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+                >
+                  {saving ? 'Saving...' : 'Save GRN'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
