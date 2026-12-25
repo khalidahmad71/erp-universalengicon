@@ -23,6 +23,7 @@ import {
   Lock,
   FileText,
   UserCheck,
+  Ban,
 } from 'lucide-react';
 
 type ErpRole =
@@ -37,6 +38,12 @@ type ErpRole =
   | 'IT_ADMIN'
   | 'ADMIN';
 
+type PoTypeOption =
+  | 'Material PO'
+  | 'Service / Work Order'
+  | 'Rental (Plant & Machinery)'
+  | 'Rate Contract (ARC)';
+
 interface POLineItem {
   id: string;
   material_name: string;
@@ -50,9 +57,18 @@ interface POLineItem {
   total_with_gst: number;
 }
 
+interface DeliveryLot {
+  id: string;
+  lot_label: string;
+  delivery_date: string;
+  quantity_desc: string;
+  remarks: string;
+}
+
 interface PurchaseOrderRecord {
   id: string;
   po_number: string;
+  po_type: PoTypeOption;
   po_date: string;
   mr_reference: string;
   project_id: string;
@@ -63,13 +79,22 @@ interface PurchaseOrderRecord {
   vendor_address: string;
   delivery_address: string;
   payment_terms: string;
+  payment_advance_pct: number;
+  payment_delivery_pct: number;
+  payment_final_pct: number;
+  advance_bg_required: boolean;
+  advance_bg_details: string;
   ld_clause: string;
   freight_charges: number;
+  freight_gst_rate: number;
+  loading_packaging_charges: number;
+  loading_gst_rate: number;
   revision_no: number;
   revision_reason: string;
   mtc_required: boolean;
   is_code_spec: string;
   tolerance_pct: number;
+  delivery_schedule: DeliveryLot[];
   gst_type: 'CGST_SGST' | 'IGST';
   gst_rate: number;
   subtotal: number;
@@ -78,12 +103,15 @@ interface PurchaseOrderRecord {
   items: POLineItem[];
   approval_tier: string;
   required_approver_role: string;
-  status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+  status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'SHORT_CLOSED';
   created_by_role: string;
   approved_by: string | null;
   approved_by_role: string | null;
   approved_at: string | null;
   approval_remarks: string | null;
+  short_close_reason?: string | null;
+  short_closed_at?: string | null;
+  short_closed_by?: string | null;
   created_at: string;
 }
 
@@ -116,6 +144,12 @@ const ROLE_RANK: Record<string, number> = {
 };
 
 const MD_EMAILS = ['md@universalengicon.com', 'khalidahmad@universalengicon.com'];
+const PO_TYPES: PoTypeOption[] = [
+  'Material PO',
+  'Service / Work Order',
+  'Rental (Plant & Machinery)',
+  'Rate Contract (ARC)',
+];
 const UNITS = ['Bags', 'MT', 'Cum', 'Sqft', 'Rmt', 'Nos', 'Kg', 'Ltr', 'Set', 'Lot'];
 const GST_SLABS = [0, 5, 12, 18, 28];
 
@@ -282,7 +316,7 @@ export default function PurchaseOrderApprovalPage() {
   const [authChecking, setAuthChecking] = useState<boolean>(true);
 
   const [activeTab, setActiveTab] = useState<
-    'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'ALL'
+    'PENDING_APPROVAL' | 'APPROVED' | 'SHORT_CLOSED' | 'REJECTED' | 'ALL'
   >('PENDING_APPROVAL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
@@ -293,6 +327,7 @@ export default function PurchaseOrderApprovalPage() {
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
   const [poForm, setPoForm] = useState({
     po_number: '',
+    po_type: 'Material PO' as PoTypeOption,
     po_date: new Date().toISOString().split('T')[0],
     mr_reference: '',
     project_id: '',
@@ -303,8 +338,16 @@ export default function PurchaseOrderApprovalPage() {
     vendor_address: '',
     delivery_address: 'Site Store - Patna, Bihar',
     payment_terms: '30 Days after GRN & QC Verification',
+    payment_advance_pct: 20,
+    payment_delivery_pct: 60,
+    payment_final_pct: 20,
+    advance_bg_required: false,
+    advance_bg_details: '',
     ld_clause: '0.5% per week of delay, max 5%',
     freight_charges: 0,
+    freight_gst_rate: 18,
+    loading_packaging_charges: 0,
+    loading_gst_rate: 18,
     revision_no: 0,
     revision_reason: '',
     mtc_required: true,
@@ -328,8 +371,20 @@ export default function PurchaseOrderApprovalPage() {
     },
   ]);
 
+  const [deliveryLots, setDeliveryLots] = useState<DeliveryLot[]>([
+    {
+      id: 'lot-1',
+      lot_label: 'Lot 1',
+      delivery_date: new Date().toISOString().split('T')[0],
+      quantity_desc: '',
+      remarks: '',
+    },
+  ]);
+
   const [reviewPO, setReviewPO] = useState<PurchaseOrderRecord | null>(null);
   const [approvalRemarks, setApprovalRemarks] = useState<string>('');
+  const [shortClosePO, setShortClosePO] = useState<PurchaseOrderRecord | null>(null);
+  const [shortCloseReason, setShortCloseReason] = useState<string>('');
   const [printPO, setPrintPO] = useState<PurchaseOrderRecord | null>(null);
 
   const showToast = (msg: string) => {
@@ -426,19 +481,29 @@ export default function PurchaseOrderApprovalPage() {
         return {
           ...row,
           po_number: String(row.po_number || ''),
+          po_type: (row.po_type || 'Material PO') as PoTypeOption,
           project_name: String(row.project_name || ''),
           vendor_name: String(row.vendor_name || ''),
           vendor_gstin: String(row.vendor_gstin || ''),
           vendor_address: String(row.vendor_address || ''),
           delivery_address: String(row.delivery_address || 'Site Store - Patna, Bihar'),
           payment_terms: String(row.payment_terms || '30 Days after GRN & QC Verification'),
+          payment_advance_pct: Number(row.payment_advance_pct ?? 0),
+          payment_delivery_pct: Number(row.payment_delivery_pct ?? 100),
+          payment_final_pct: Number(row.payment_final_pct ?? 0),
+          advance_bg_required: Boolean(row.advance_bg_required ?? false),
+          advance_bg_details: String(row.advance_bg_details || ''),
           ld_clause: String(row.ld_clause || '0.5% per week of delay, max 5%'),
           freight_charges: Number(row.freight_charges ?? 0),
+          freight_gst_rate: Number(row.freight_gst_rate ?? 18),
+          loading_packaging_charges: Number(row.loading_packaging_charges ?? 0),
+          loading_gst_rate: Number(row.loading_gst_rate ?? 18),
           revision_no: Number(row.revision_no ?? 0),
           revision_reason: String(row.revision_reason || ''),
           mtc_required: Boolean(row.mtc_required ?? true),
           is_code_spec: String(row.is_code_spec || ''),
           tolerance_pct: Number(row.tolerance_pct ?? 2),
+          delivery_schedule: Array.isArray(row.delivery_schedule) ? row.delivery_schedule : [],
           gst_type: (row.gst_type === 'IGST' ? 'IGST' : 'CGST_SGST') as 'CGST_SGST' | 'IGST',
           gst_rate: fallbackRate,
           subtotal: Number(row.subtotal ?? 0),
@@ -449,10 +514,7 @@ export default function PurchaseOrderApprovalPage() {
             row.required_approver_role ||
               evaluateApprovalPolicy(Number(row.grand_total ?? 0)).requiredRole
           ),
-          status: (row.status || 'PENDING_APPROVAL') as
-            | 'PENDING_APPROVAL'
-            | 'APPROVED'
-            | 'REJECTED',
+          status: (row.status || 'PENDING_APPROVAL') as PurchaseOrderRecord['status'],
         };
       });
       setOrders(normalized);
@@ -515,12 +577,13 @@ export default function PurchaseOrderApprovalPage() {
   const openCreateModal = () => {
     if (!currentRole || !canRoleCreatePO(currentRole)) {
       setErrorMsg(
-        `Maker-Checker Policy: Logged-in role ${currentRole} ko Purchase Order create karne ki permission nahi hai. Sirf Purchase Officer ya Purchase Manager apne login se PO create kar sakte hain.`
+        `Maker-Checker Policy: Logged-in role ${currentRole} ko Purchase Order create karne ki permission nahi hai.`
       );
       return;
     }
     setPoForm({
       po_number: generateNextPONumber(),
+      po_type: 'Material PO',
       po_date: new Date().toISOString().split('T')[0],
       mr_reference: '',
       project_id: projects[0]?.id || '',
@@ -530,9 +593,17 @@ export default function PurchaseOrderApprovalPage() {
       vendor_gstin: '',
       vendor_address: '',
       delivery_address: 'Site Store - Patna, Bihar',
-      payment_terms: '30 Days after GRN & QC Verification',
+      payment_terms: '20% Advance, 60% against GRN, 20% after 30 days',
+      payment_advance_pct: 20,
+      payment_delivery_pct: 60,
+      payment_final_pct: 20,
+      advance_bg_required: false,
+      advance_bg_details: '',
       ld_clause: '0.5% per week of delay, max 5%',
       freight_charges: 0,
+      freight_gst_rate: 18,
+      loading_packaging_charges: 0,
+      loading_gst_rate: 18,
       revision_no: 0,
       revision_reason: '',
       mtc_required: true,
@@ -552,6 +623,15 @@ export default function PurchaseOrderApprovalPage() {
         amount: 0,
         gst_amount: 0,
         total_with_gst: 0,
+      },
+    ]);
+    setDeliveryLots([
+      {
+        id: crypto.randomUUID(),
+        lot_label: 'Lot 1',
+        delivery_date: new Date().toISOString().split('T')[0],
+        quantity_desc: '',
+        remarks: '',
       },
     ]);
     setShowCreateModal(true);
@@ -670,36 +750,90 @@ export default function PurchaseOrderApprovalPage() {
     setLineItems((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const addDeliveryLot = () => {
+    setDeliveryLots((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        lot_label: `Lot ${prev.length + 1}`,
+        delivery_date: new Date().toISOString().split('T')[0],
+        quantity_desc: '',
+        remarks: '',
+      },
+    ]);
+  };
+
+  const updateDeliveryLot = (id: string, field: keyof DeliveryLot, value: string) => {
+    setDeliveryLots((prev) =>
+      prev.map((lot) => (lot.id === id ? { ...lot, [field]: value } : lot))
+    );
+  };
+
+  const removeDeliveryLot = (id: string) => {
+    if (deliveryLots.length <= 1) return;
+    setDeliveryLots((prev) => prev.filter((lot) => lot.id !== id));
+  };
+
   const totals = useMemo(() => {
     const subtotal = Number(
       lineItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0).toFixed(2)
     );
-    const gstAmount = Number(
+    const itemsGst = Number(
       lineItems.reduce((sum, item) => sum + (Number(item.gst_amount) || 0), 0).toFixed(2)
     );
     const freightCharges = Number(Number(poForm.freight_charges || 0).toFixed(2));
+    const freightGst = Number(
+      ((freightCharges * Number(poForm.freight_gst_rate || 0)) / 100).toFixed(2)
+    );
+    const loadingCharges = Number(Number(poForm.loading_packaging_charges || 0).toFixed(2));
+    const loadingGst = Number(
+      ((loadingCharges * Number(poForm.loading_gst_rate || 0)) / 100).toFixed(2)
+    );
+    const totalGst = Number((itemsGst + freightGst + loadingGst).toFixed(2));
     const cgstAmount =
-      poForm.gst_type === 'CGST_SGST' ? Number((gstAmount / 2).toFixed(2)) : 0;
+      poForm.gst_type === 'CGST_SGST' ? Number((totalGst / 2).toFixed(2)) : 0;
     const sgstAmount =
-      poForm.gst_type === 'CGST_SGST' ? Number((gstAmount - cgstAmount).toFixed(2)) : 0;
-    const igstAmount = poForm.gst_type === 'IGST' ? gstAmount : 0;
-    const grandTotal = Number((subtotal + gstAmount + freightCharges).toFixed(2));
+      poForm.gst_type === 'CGST_SGST' ? Number((totalGst - cgstAmount).toFixed(2)) : 0;
+    const igstAmount = poForm.gst_type === 'IGST' ? totalGst : 0;
+    const grandTotal = Number(
+      (subtotal + freightCharges + loadingCharges + totalGst).toFixed(2)
+    );
+    const taxableTotal = subtotal + freightCharges + loadingCharges;
     const effectiveRate =
-      subtotal > 0 ? Number(((gstAmount / subtotal) * 100).toFixed(2)) : 0;
+      taxableTotal > 0 ? Number(((totalGst / taxableTotal) * 100).toFixed(2)) : 0;
     const policy = evaluateApprovalPolicy(grandTotal);
+    const paymentPctSum =
+      Number(poForm.payment_advance_pct || 0) +
+      Number(poForm.payment_delivery_pct || 0) +
+      Number(poForm.payment_final_pct || 0);
 
     return {
       subtotal,
-      gstAmount,
+      itemsGst,
       freightCharges,
+      freightGst,
+      loadingCharges,
+      loadingGst,
+      gstAmount: totalGst,
       cgstAmount,
       sgstAmount,
       igstAmount,
       grandTotal,
       effectiveRate,
       policy,
+      paymentPctSum,
     };
-  }, [lineItems, poForm.gst_type, poForm.freight_charges]);
+  }, [
+    lineItems,
+    poForm.gst_type,
+    poForm.freight_charges,
+    poForm.freight_gst_rate,
+    poForm.loading_packaging_charges,
+    poForm.loading_gst_rate,
+    poForm.payment_advance_pct,
+    poForm.payment_delivery_pct,
+    poForm.payment_final_pct,
+  ]);
 
   const handleCreatePO = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -711,20 +845,29 @@ export default function PurchaseOrderApprovalPage() {
       setErrorMsg('Project / Site aur Vendor ka naam zaroori hai.');
       return;
     }
+    if (totals.paymentPctSum !== 100) {
+      setErrorMsg(
+        `Payment milestone split total 100% hona chahiye (abhi ${totals.paymentPctSum}% hai).`
+      );
+      return;
+    }
     const validItems = lineItems.filter((i) => i.material_name.trim() && i.quantity > 0);
     if (validItems.length === 0) {
       setErrorMsg('Kam se kam ek valid material item aur quantity enter karein.');
       return;
     }
+    const validLots = deliveryLots.filter((l) => l.quantity_desc.trim() || l.lot_label.trim());
 
     setSubmitting(true);
     setErrorMsg(null);
 
     const cleanPONumber = poForm.po_number.trim();
+    const structuredPaymentSummary = `${poForm.payment_advance_pct}% Advance, ${poForm.payment_delivery_pct}% on GRN, ${poForm.payment_final_pct}% Final`;
 
     const { error } = await supabase.from('purchase_orders').insert([
       {
         po_number: cleanPONumber,
+        po_type: poForm.po_type,
         po_date: poForm.po_date,
         mr_reference: poForm.mr_reference.trim(),
         project_id: poForm.project_id,
@@ -734,14 +877,23 @@ export default function PurchaseOrderApprovalPage() {
         vendor_gstin: poForm.vendor_gstin.trim().toUpperCase(),
         vendor_address: poForm.vendor_address.trim(),
         delivery_address: poForm.delivery_address.trim(),
-        payment_terms: poForm.payment_terms.trim(),
+        payment_terms: poForm.payment_terms.trim() || structuredPaymentSummary,
+        payment_advance_pct: Number(poForm.payment_advance_pct || 0),
+        payment_delivery_pct: Number(poForm.payment_delivery_pct || 0),
+        payment_final_pct: Number(poForm.payment_final_pct || 0),
+        advance_bg_required: Boolean(poForm.advance_bg_required),
+        advance_bg_details: poForm.advance_bg_details.trim(),
         ld_clause: poForm.ld_clause.trim(),
         freight_charges: Number(poForm.freight_charges || 0),
+        freight_gst_rate: Number(poForm.freight_gst_rate || 0),
+        loading_packaging_charges: Number(poForm.loading_packaging_charges || 0),
+        loading_gst_rate: Number(poForm.loading_gst_rate || 0),
         revision_no: Number(poForm.revision_no || 0),
         revision_reason: poForm.revision_reason.trim(),
         mtc_required: Boolean(poForm.mtc_required),
         is_code_spec: poForm.is_code_spec.trim(),
         tolerance_pct: Number(poForm.tolerance_pct ?? 2),
+        delivery_schedule: validLots,
         gst_type: poForm.gst_type,
         gst_rate: totals.effectiveRate,
         subtotal: totals.subtotal,
@@ -765,12 +917,11 @@ export default function PurchaseOrderApprovalPage() {
         module: 'PURCHASE_ORDERS',
         recordId: cleanPONumber,
         details: {
+          po_type: poForm.po_type,
           vendor_name: poForm.vendor_name.trim(),
           project_name: poForm.project_name.trim(),
           grand_total: totals.grandTotal,
           revision_no: Number(poForm.revision_no || 0),
-          freight_charges: Number(poForm.freight_charges || 0),
-          mtc_required: Boolean(poForm.mtc_required),
           created_by_email: loggedInEmail,
           created_by_role: currentRole,
           required_approver_role: totals.policy.requiredRole,
@@ -778,7 +929,7 @@ export default function PurchaseOrderApprovalPage() {
       });
       setShowCreateModal(false);
       showToast(
-        `${cleanPONumber} (Rev ${poForm.revision_no}, Total ₹${totals.grandTotal.toLocaleString('en-IN')}) create ho gaya aur ${totals.policy.requiredRole} approval queue mein chala gaya.`
+        `${cleanPONumber} (${poForm.po_type}, Rev ${poForm.revision_no}) approval queue mein bhej diya gaya.`
       );
       fetchAllData();
     }
@@ -794,7 +945,6 @@ export default function PurchaseOrderApprovalPage() {
 
     setSubmitting(true);
     setErrorMsg(null);
-
     const remarksText = approvalRemarks.trim() || 'Approved per Procurement Policy';
 
     const { error } = await supabase
@@ -847,7 +997,6 @@ export default function PurchaseOrderApprovalPage() {
 
     setSubmitting(true);
     setErrorMsg(null);
-
     const remarksText = approvalRemarks.trim();
 
     const { error } = await supabase
@@ -886,15 +1035,59 @@ export default function PurchaseOrderApprovalPage() {
     }
   };
 
+  const handleShortClosePO = async () => {
+    if (!shortClosePO || !currentRole) return;
+    if (!shortCloseReason.trim()) {
+      setErrorMsg('Short-Close karne ka reason likhna zaroori hai.');
+      return;
+    }
+    setSubmitting(true);
+    setErrorMsg(null);
+
+    const { error } = await supabase
+      .from('purchase_orders')
+      .update({
+        status: 'SHORT_CLOSED',
+        short_close_reason: shortCloseReason.trim(),
+        short_closed_at: new Date().toISOString(),
+        short_closed_by: `${loggedInName} (${currentRole})`,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', shortClosePO.id);
+
+    setSubmitting(false);
+
+    if (error) {
+      setErrorMsg(`Short-Close failed: ${error.message}`);
+    } else {
+      await logAuditEvent({
+        action: 'SHORT_CLOSE_PO',
+        module: 'PURCHASE_ORDERS',
+        recordId: shortClosePO.po_number,
+        details: {
+          reason: shortCloseReason.trim(),
+          closed_by_email: loggedInEmail,
+          closed_by_role: currentRole,
+        },
+      });
+      setShortClosePO(null);
+      setShortCloseReason('');
+      showToast(`${shortClosePO.po_number} short-close kar diya gaya (balance budget released).`);
+      fetchAllData();
+    }
+  };
+
   const stats = useMemo(() => {
     const pendingList = orders.filter((o) => o.status === 'PENDING_APPROVAL');
     const approvedList = orders.filter((o) => o.status === 'APPROVED');
+    const shortClosedList = orders.filter((o) => o.status === 'SHORT_CLOSED');
     const rejectedList = orders.filter((o) => o.status === 'REJECTED');
     return {
       pendingCount: pendingList.length,
       pendingValue: pendingList.reduce((s, o) => s + o.grand_total, 0),
       approvedCount: approvedList.length,
       approvedValue: approvedList.reduce((s, o) => s + o.grand_total, 0),
+      shortClosedCount: shortClosedList.length,
       rejectedCount: rejectedList.length,
     };
   }, [orders]);
@@ -906,6 +1099,7 @@ export default function PurchaseOrderApprovalPage() {
       const matchesSearch =
         !q ||
         po.po_number.toLowerCase().includes(q) ||
+        po.po_type.toLowerCase().includes(q) ||
         po.vendor_name.toLowerCase().includes(q) ||
         po.project_name.toLowerCase().includes(q) ||
         po.required_approver_role.toLowerCase().includes(q);
@@ -933,7 +1127,7 @@ export default function PurchaseOrderApprovalPage() {
               Purchase Orders &amp; Tiered Approval Center
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Maker: Purchase Officer / Manager | Approvers: Officer (≤₹20k) → Manager (₹20k–₹5L) → VP / MD (&gt;₹5L)
+              UNIVERSAL ENGICON PVT LTD • Material / Service / Rental / ARC • Split Delivery • Short-Close • Advance BG
             </p>
           </div>
         </div>
@@ -972,10 +1166,7 @@ export default function PurchaseOrderApprovalPage() {
           <Lock className="w-5 h-5 text-amber-600 shrink-0" />
           <div>
             <strong>Maker-Checker Policy ({currentRole}):</strong> Purchase Order sirf{' '}
-            <strong>Purchase Officer</strong> ya <strong>Purchase Manager</strong> hi apne login se create kar sakte hain.{' '}
-            {currentRole === 'MD' || currentRole === 'VP_PROCUREMENT'
-              ? 'Aapke paas Approval Authority hai — neeche Pending Approval queue se PO approve/reject karein.'
-              : 'Material requirement ke liye Material Indent (MR) raise karein.'}
+            <strong>Purchase Officer</strong> ya <strong>Purchase Manager</strong> hi create kar sakte hain.
           </div>
         </div>
       )}
@@ -1016,19 +1207,16 @@ export default function PurchaseOrderApprovalPage() {
           </p>
         </div>
 
+        <div className="bg-white p-4 rounded-xl border border-slate-300 shadow-sm">
+          <p className="text-xs font-bold uppercase text-slate-700">Short-Closed POs</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{stats.shortClosedCount} POs</p>
+          <p className="text-xs text-slate-500 mt-0.5">Balance qty closed</p>
+        </div>
+
         <div className="bg-white p-4 rounded-xl border border-rose-200 shadow-sm">
           <p className="text-xs font-bold uppercase text-rose-700">Rejected POs</p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{stats.rejectedCount} POs</p>
           <p className="text-xs text-slate-500 mt-0.5">Requires revision</p>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-indigo-200 shadow-sm">
-          <p className="text-xs font-bold uppercase text-indigo-700">Auto GST Slabs</p>
-          <div className="text-xs text-slate-700 mt-1.5 space-y-0.5 font-medium">
-            <div>Cement: 28% • Steel/Pipes: 18%</div>
-            <div>Sand/Bricks/Agg: 5%</div>
-            <div>Auto CGST+SGST / IGST Split</div>
-          </div>
         </div>
       </div>
 
@@ -1036,15 +1224,16 @@ export default function PurchaseOrderApprovalPage() {
         <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex flex-wrap gap-2">
             {[
-              { key: 'PENDING_APPROVAL', label: `Pending Approval (${stats.pendingCount})` },
+              { key: 'PENDING_APPROVAL', label: `Pending (${stats.pendingCount})` },
               { key: 'APPROVED', label: `Approved (${stats.approvedCount})` },
+              { key: 'SHORT_CLOSED', label: `Short-Closed (${stats.shortClosedCount})` },
               { key: 'REJECTED', label: `Rejected (${stats.rejectedCount})` },
-              { key: 'ALL', label: `All POs (${orders.length})` },
+              { key: 'ALL', label: `All (${orders.length})` },
             ].map((t) => (
               <button
                 key={t.key}
                 onClick={() => setActiveTab(t.key as any)}
-                className={`px-3.5 py-2 rounded-lg text-xs md:text-sm font-semibold transition-all ${
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all ${
                   activeTab === t.key
                     ? 'bg-indigo-600 text-white shadow-[0_2px_0_0_#3730a3]'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -1061,7 +1250,7 @@ export default function PurchaseOrderApprovalPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search PO no, vendor, project, approver..."
+              placeholder="Search PO no, type, vendor, project..."
               className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -1081,9 +1270,9 @@ export default function PurchaseOrderApprovalPage() {
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
-                  <th className="py-3.5 px-4">PO Details</th>
+                  <th className="py-3.5 px-4">PO Details &amp; Type</th>
                   <th className="py-3.5 px-4">Project &amp; Vendor</th>
-                  <th className="py-3.5 px-4 text-right">Grand Total (Incl. GST + Freight)</th>
+                  <th className="py-3.5 px-4 text-right">Grand Total</th>
                   <th className="py-3.5 px-4">Required Authority</th>
                   <th className="py-3.5 px-4">Status</th>
                   <th className="py-3.5 px-4 text-right">Action</th>
@@ -1100,6 +1289,9 @@ export default function PurchaseOrderApprovalPage() {
                           <span className="px-1.5 py-0.5 text-[10px] font-bold bg-slate-200 text-slate-700 rounded">
                             Rev {po.revision_no || 0}
                           </span>
+                        </div>
+                        <div className="text-[11px] font-semibold text-teal-700 mt-0.5">
+                          {po.po_type}
                         </div>
                         <div className="text-xs text-slate-500">
                           Date: {po.po_date} {po.mr_reference ? `• Ref: ${po.mr_reference}` : ''}
@@ -1119,9 +1311,6 @@ export default function PurchaseOrderApprovalPage() {
                         <div className="text-[11px] text-slate-500">
                           Base ₹{po.subtotal.toLocaleString('en-IN')} + GST ₹
                           {po.gst_amount.toLocaleString('en-IN')}
-                          {po.freight_charges > 0
-                            ? ` + Freight ₹${po.freight_charges.toLocaleString('en-IN')}`
-                            : ''}
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
@@ -1139,6 +1328,11 @@ export default function PurchaseOrderApprovalPage() {
                         {po.status === 'APPROVED' && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-full bg-emerald-100 text-emerald-800">
                             <CheckCircle2 className="w-3 h-3" /> Approved
+                          </span>
+                        )}
+                        {po.status === 'SHORT_CLOSED' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-full bg-slate-200 text-slate-800">
+                            <Ban className="w-3 h-3" /> Short-Closed
                           </span>
                         )}
                         {po.status === 'REJECTED' && (
@@ -1164,13 +1358,26 @@ export default function PurchaseOrderApprovalPage() {
                               {authCheck.allowed ? 'Review & Approve' : 'View / Locked'}
                             </button>
                           ) : (
-                            <button
-                              onClick={() => setPrintPO(po)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              A4 PO Print
-                            </button>
+                            <>
+                              {po.status === 'APPROVED' && authCheck.allowed && (
+                                <button
+                                  onClick={() => {
+                                    setShortClosePO(po);
+                                    setShortCloseReason('');
+                                  }}
+                                  className="px-2.5 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-300 rounded-lg hover:bg-amber-100"
+                                >
+                                  Short-Close
+                                </button>
+                              )}
+                              <button
+                                onClick={() => setPrintPO(po)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                A4 PO Print
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -1193,7 +1400,7 @@ export default function PurchaseOrderApprovalPage() {
                   Issue New Purchase Order — UNIVERSAL ENGICON PVT LTD
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Material-Wise Automatic GST &amp; HSN Detection + Tiered Approval Routing
+                  Auto GST/HSN + Freight/Loading GST + Payment Split + Advance BG + Split Delivery Lots
                 </p>
               </div>
               <button
@@ -1215,7 +1422,7 @@ export default function PurchaseOrderApprovalPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
                     PO Number (Auto)
@@ -1227,6 +1434,24 @@ export default function PurchaseOrderApprovalPage() {
                     onChange={(e) => setPoForm({ ...poForm, po_number: e.target.value })}
                     className="w-full px-3 py-2 text-sm font-bold text-indigo-700 bg-slate-50 border border-slate-300 rounded-lg"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    PO Type *
+                  </label>
+                  <select
+                    value={poForm.po_type}
+                    onChange={(e) =>
+                      setPoForm({ ...poForm, po_type: e.target.value as PoTypeOption })
+                    }
+                    className="w-full px-3 py-2 text-sm font-semibold border border-slate-300 rounded-lg bg-white"
+                  >
+                    {PO_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
@@ -1264,7 +1489,7 @@ export default function PurchaseOrderApprovalPage() {
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
                     Project / Site *
                   </label>
-                  {projects.length > 0 ? (
+                  {projects.length > 0 && (
                     <select
                       value={poForm.project_id}
                       onChange={(e) => handleProjectSelect(e.target.value)}
@@ -1277,7 +1502,7 @@ export default function PurchaseOrderApprovalPage() {
                         </option>
                       ))}
                     </select>
-                  ) : null}
+                  )}
                   <input
                     required
                     type="text"
@@ -1292,7 +1517,7 @@ export default function PurchaseOrderApprovalPage() {
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
                     Vendor / Supplier *
                   </label>
-                  {vendors.length > 0 ? (
+                  {vendors.length > 0 && (
                     <select
                       value={poForm.vendor_id}
                       onChange={(e) => handleVendorSelect(e.target.value)}
@@ -1305,7 +1530,7 @@ export default function PurchaseOrderApprovalPage() {
                         </option>
                       ))}
                     </select>
-                  ) : null}
+                  )}
                   <input
                     required
                     type="text"
@@ -1355,17 +1580,15 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
               </div>
 
-              {/* COMMERCIAL TERMS, REVISION & TECHNICAL SPECS */}
+              {/* COMMERCIAL, FREIGHT GST, PAYMENT SPLIT & ADVANCE BG */}
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-4 text-xs">
                 <div className="font-extrabold uppercase text-slate-800">
-                  Commercial Terms, Revision &amp; Technical Specs
+                  Commercial Terms, Separate GST Charges, Payment Split &amp; Advance BG
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      Freight / Cartage (₹)
-                    </label>
+                    <label className="block font-bold text-slate-700 mb-1">Freight / Cartage (₹)</label>
                     <input
                       type="number"
                       min={0}
@@ -1378,9 +1601,126 @@ export default function PurchaseOrderApprovalPage() {
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      Tolerance (± %)
+                    <label className="block font-bold text-slate-700 mb-1">Freight GST %</label>
+                    <select
+                      value={poForm.freight_gst_rate}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, freight_gst_rate: Number(e.target.value) })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-bold"
+                    >
+                      {GST_SLABS.map((s) => (
+                        <option key={s} value={s}>{s}%</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Loading / Packaging (₹)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={poForm.loading_packaging_charges}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, loading_packaging_charges: Number(e.target.value) })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Loading GST %</label>
+                    <select
+                      value={poForm.loading_gst_rate}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, loading_gst_rate: Number(e.target.value) })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-bold"
+                    >
+                      {GST_SLABS.map((s) => (
+                        <option key={s} value={s}>{s}%</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Payment Milestone Split & Advance BG */}
+                <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Advance %</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={poForm.payment_advance_pct}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, payment_advance_pct: Number(e.target.value) })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">On GRN %</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={poForm.payment_delivery_pct}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, payment_delivery_pct: Number(e.target.value) })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Final %</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={poForm.payment_final_pct}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, payment_final_pct: Number(e.target.value) })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono"
+                    />
+                  </div>
+                  <div className="sm:col-span-1 pb-2">
+                    <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={poForm.advance_bg_required}
+                        onChange={(e) =>
+                          setPoForm({ ...poForm, advance_bg_required: e.target.checked })
+                        }
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                      />
+                      <span>Adv. BG Req.</span>
                     </label>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Advance BG Ref / Expiry Details
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. SBI BG #12345 valid till Mar 2027"
+                      value={poForm.advance_bg_details}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, advance_bg_details: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    />
+                  </div>
+                </div>
+                {totals.paymentPctSum !== 100 && (
+                  <p className="text-[11px] font-bold text-rose-600">
+                    Warning: Payment split total abhi {totals.paymentPctSum}% hai (100% hona chahiye).
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Tolerance (± %)</label>
                     <input
                       type="number"
                       min={0}
@@ -1394,16 +1734,11 @@ export default function PurchaseOrderApprovalPage() {
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      IS Code / Make Spec
-                    </label>
+                    <label className="block font-bold text-slate-700 mb-1">IS Code / Make Spec</label>
                     <input
                       type="text"
-                      placeholder="e.g. IS 1786 Fe-500D"
                       value={poForm.is_code_spec}
-                      onChange={(e) =>
-                        setPoForm({ ...poForm, is_code_spec: e.target.value })
-                      }
+                      onChange={(e) => setPoForm({ ...poForm, is_code_spec: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
                     />
                   </div>
@@ -1420,42 +1755,8 @@ export default function PurchaseOrderApprovalPage() {
                       <span>MTC &amp; Lab Test Mandatory</span>
                     </label>
                   </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      Payment Terms
-                    </label>
-                    <input
-                      type="text"
-                      value={poForm.payment_terms}
-                      onChange={(e) =>
-                        setPoForm({ ...poForm, payment_terms: e.target.value })
-                      }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      LD (Late Delivery) Clause
-                    </label>
-                    <input
-                      type="text"
-                      value={poForm.ld_clause}
-                      onChange={(e) =>
-                        setPoForm({ ...poForm, ld_clause: e.target.value })
-                      }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      Revision No. (Rev)
-                    </label>
+                    <label className="block font-bold text-slate-700 mb-1">Revision No. (Rev)</label>
                     <input
                       type="number"
                       min={0}
@@ -1466,23 +1767,89 @@ export default function PurchaseOrderApprovalPage() {
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono font-bold"
                     />
                   </div>
-                  <div className="sm:col-span-3">
-                    <label className="block font-bold text-slate-700 mb-1">
-                      Amendment / Revision Reason (agar Rev &gt; 0 hai)
-                    </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">LD (Late Delivery) Clause</label>
                     <input
                       type="text"
-                      placeholder="e.g. Qty increased due to revised BBS / freight updated"
+                      value={poForm.ld_clause}
+                      onChange={(e) => setPoForm({ ...poForm, ld_clause: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Amendment / Revision Reason</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Qty updated per revised BBS"
                       value={poForm.revision_reason}
-                      onChange={(e) =>
-                        setPoForm({ ...poForm, revision_reason: e.target.value })
-                      }
+                      onChange={(e) => setPoForm({ ...poForm, revision_reason: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
                     />
                   </div>
                 </div>
               </div>
 
+              {/* DELIVERY SCHEDULE (SPLIT DELIVERY / LOTS) */}
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <div className="bg-slate-100 px-4 py-2.5 flex items-center justify-between border-b border-slate-200">
+                  <span className="text-xs font-bold uppercase text-slate-700">
+                    Delivery Schedule (Split Delivery / Lots)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={addDeliveryLot}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-indigo-700 hover:underline"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Lot
+                  </button>
+                </div>
+                <div className="p-3 space-y-2">
+                  {deliveryLots.map((lot) => (
+                    <div key={lot.id} className="grid grid-cols-12 gap-2 items-center text-xs">
+                      <input
+                        type="text"
+                        placeholder="Lot 1"
+                        value={lot.lot_label}
+                        onChange={(e) => updateDeliveryLot(lot.id, 'lot_label', e.target.value)}
+                        className="col-span-3 sm:col-span-2 px-2.5 py-1.5 border border-slate-300 rounded-lg font-semibold"
+                      />
+                      <input
+                        type="date"
+                        value={lot.delivery_date}
+                        onChange={(e) => updateDeliveryLot(lot.id, 'delivery_date', e.target.value)}
+                        className="col-span-9 sm:col-span-3 px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Qty / Desc (e.g. 50 MT)"
+                        value={lot.quantity_desc}
+                        onChange={(e) => updateDeliveryLot(lot.id, 'quantity_desc', e.target.value)}
+                        className="col-span-6 sm:col-span-3 px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Site remark"
+                        value={lot.remarks}
+                        onChange={(e) => updateDeliveryLot(lot.id, 'remarks', e.target.value)}
+                        className="col-span-5 sm:col-span-3 px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeDeliveryLot(lot.id)}
+                        disabled={deliveryLots.length === 1}
+                        className="col-span-1 p-1 text-rose-600 hover:bg-rose-50 rounded disabled:opacity-30 flex justify-center"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* LINE ITEMS */}
               <datalist id="erp-materials-list">
                 {materialsMaster.map((m) => (
                   <option key={m.id} value={m.name}>
@@ -1503,16 +1870,6 @@ export default function PurchaseOrderApprovalPage() {
                   >
                     <Plus className="w-3.5 h-3.5" /> Add Item Row
                   </button>
-                </div>
-
-                <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-3 pt-2.5 text-[10px] font-bold uppercase text-slate-500">
-                  <div className="col-span-4">Material Description</div>
-                  <div className="col-span-1">HSN</div>
-                  <div className="col-span-1">Unit</div>
-                  <div className="col-span-1 text-right">Qty</div>
-                  <div className="col-span-2 text-right">Rate (₹)</div>
-                  <div className="col-span-1 text-center">GST %</div>
-                  <div className="col-span-2 text-right">Total (Incl. GST)</div>
                 </div>
 
                 <div className="p-3 space-y-2.5">
@@ -1540,9 +1897,7 @@ export default function PurchaseOrderApprovalPage() {
                         className="col-span-3 sm:col-span-1 px-1.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
                       >
                         {UNITS.map((u) => (
-                          <option key={u} value={u}>
-                            {u}
-                          </option>
+                          <option key={u} value={u}>{u}</option>
                         ))}
                       </select>
                       <input
@@ -1577,9 +1932,7 @@ export default function PurchaseOrderApprovalPage() {
                         className="col-span-5 sm:col-span-1 px-1 py-1.5 text-xs font-bold text-indigo-800 border border-indigo-200 rounded-lg bg-indigo-50"
                       >
                         {GST_SLABS.map((slab) => (
-                          <option key={slab} value={slab}>
-                            {slab}%
-                          </option>
+                          <option key={slab} value={slab}>{slab}%</option>
                         ))}
                       </select>
                       <div className="col-span-7 sm:col-span-2 flex items-center justify-end gap-1.5">
@@ -1605,34 +1958,12 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
 
                 <div className="bg-slate-50 p-4 border-t border-slate-200 flex flex-col items-end text-xs space-y-1">
-                  <div>
-                    Taxable Base Value:{' '}
-                    <strong>₹{totals.subtotal.toLocaleString('en-IN')}</strong>
-                  </div>
-                  {poForm.gst_type === 'CGST_SGST' ? (
-                    <>
-                      <div>
-                        CGST (Auto Item-Wise):{' '}
-                        <strong>₹{totals.cgstAmount.toLocaleString('en-IN')}</strong>
-                      </div>
-                      <div>
-                        SGST (Auto Item-Wise):{' '}
-                        <strong>₹{totals.sgstAmount.toLocaleString('en-IN')}</strong>
-                      </div>
-                    </>
-                  ) : (
-                    <div>
-                      IGST (Auto Item-Wise):{' '}
-                      <strong>₹{totals.igstAmount.toLocaleString('en-IN')}</strong>
-                    </div>
-                  )}
-                  <div>
-                    Freight / Cartage Charges:{' '}
-                    <strong>₹{totals.freightCharges.toLocaleString('en-IN')}</strong>
-                  </div>
+                  <div>Material Taxable Base: <strong>₹{totals.subtotal.toLocaleString('en-IN')}</strong></div>
+                  <div>Freight ({poForm.freight_gst_rate}% GST): <strong>₹{totals.freightCharges.toLocaleString('en-IN')} (+₹{totals.freightGst.toLocaleString('en-IN')})</strong></div>
+                  <div>Loading/Packaging ({poForm.loading_gst_rate}% GST): <strong>₹{totals.loadingCharges.toLocaleString('en-IN')} (+₹{totals.loadingGst.toLocaleString('en-IN')})</strong></div>
+                  <div>Total GST ({poForm.gst_type === 'CGST_SGST' ? 'CGST + SGST' : 'IGST'}): <strong>₹{totals.gstAmount.toLocaleString('en-IN')}</strong></div>
                   <div className="text-base font-extrabold text-indigo-800 pt-1 border-t border-slate-300 mt-1">
-                    Total PO Value (Incl. GST + Freight): ₹
-                    {totals.grandTotal.toLocaleString('en-IN')}
+                    Grand Total: ₹{totals.grandTotal.toLocaleString('en-IN')}
                   </div>
                 </div>
               </div>
@@ -1665,166 +1996,102 @@ export default function PurchaseOrderApprovalPage() {
             <div className="flex items-center justify-between p-5 border-b border-slate-200 bg-slate-50">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
-                  PO Approval Review — {reviewPO.po_number}{' '}
-                  <span className="text-sm font-semibold text-slate-500">
-                    (Rev {reviewPO.revision_no || 0})
-                  </span>
+                  PO Review — {reviewPO.po_number} ({reviewPO.po_type}, Rev {reviewPO.revision_no || 0})
                 </h2>
                 <p className="text-xs text-slate-500">
                   {reviewPO.vendor_name} • {reviewPO.project_name}
                 </p>
               </div>
-              <button
-                onClick={() => setReviewPO(null)}
-                className="p-1.5 text-slate-500 hover:text-slate-800 rounded-lg"
-              >
-                <X className="w-5 h-5" />
+              <button onClick={() => setReviewPO(null)}>
+                <X className="w-5 h-5 text-slate-500" />
               </button>
             </div>
-
-            <div className="p-5 space-y-4">
-              {(() => {
-                const check = canRoleApprovePO(currentRole, reviewPO.grand_total);
-                return check.allowed ? (
-                  <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 p-3.5 rounded-lg text-xs flex items-center gap-2.5">
-                    <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
-                    <div>
-                      <strong>Authorized Signatory Verified:</strong> Aapka logged-in role ({currentRole}) is{' '}
-                      <strong>₹{reviewPO.grand_total.toLocaleString('en-IN')}</strong> ke PO ko approve karne ke liye authorized hai.
-                    </div>
-                  </div>
-                ) : (
-                  <div className="bg-rose-50 border border-rose-200 text-rose-900 p-3.5 rounded-lg text-xs flex items-center gap-2.5">
-                    <Lock className="w-5 h-5 text-rose-600 shrink-0" />
-                    <div>
-                      <strong>Approval Locked by Policy:</strong> {check.reason}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Technical & Commercial Summary */}
-              <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-700">
-                <div><strong>Payment:</strong> {reviewPO.payment_terms}</div>
+            <div className="p-5 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div><strong>Payment Split:</strong> {reviewPO.payment_advance_pct}% / {reviewPO.payment_delivery_pct}% / {reviewPO.payment_final_pct}%</div>
+                <div><strong>Advance BG:</strong> {reviewPO.advance_bg_required ? reviewPO.advance_bg_details || 'Required' : 'Not Required'}</div>
                 <div><strong>LD Clause:</strong> {reviewPO.ld_clause}</div>
-                <div><strong>IS Code / Spec:</strong> {reviewPO.is_code_spec || '-'}</div>
-                <div>
-                  <strong>QC / Tolerance:</strong>{' '}
-                  {reviewPO.mtc_required ? 'MTC Mandatory' : 'Standard'} • ±{reviewPO.tolerance_pct}%
-                </div>
-                {reviewPO.revision_reason && (
-                  <div className="col-span-2">
-                    <strong>Revision Reason:</strong> {reviewPO.revision_reason}
-                  </div>
-                )}
+                <div><strong>QC / Tolerance:</strong> {reviewPO.mtc_required ? 'MTC Mandatory' : 'Standard'} • ±{reviewPO.tolerance_pct}%</div>
               </div>
-
-              <div className="border border-slate-200 rounded-lg overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-100 border-b border-slate-200 font-bold text-slate-600">
-                    <tr>
-                      <th className="py-2 px-3">Material (HSN)</th>
-                      <th className="py-2 px-3 text-right">Qty</th>
-                      <th className="py-2 px-3 text-right">Base (₹)</th>
-                      <th className="py-2 px-3 text-right">GST</th>
-                      <th className="py-2 px-3 text-right">Total (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {reviewPO.items.map((it, idx) => (
-                      <tr key={it.id || idx}>
-                        <td className="py-2 px-3 font-medium">
-                          {it.material_name}{' '}
-                          {it.hsn_code ? (
-                            <span className="text-[10px] text-slate-500">({it.hsn_code})</span>
-                          ) : null}
-                        </td>
-                        <td className="py-2 px-3 text-right">
-                          {it.quantity} {it.unit}
-                        </td>
-                        <td className="py-2 px-3 text-right">
-                          {Number(it.amount).toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-2 px-3 text-right text-indigo-700 font-semibold">
-                          {it.gst_rate}% (₹{Number(it.gst_amount || 0).toLocaleString('en-IN')})
-                        </td>
-                        <td className="py-2 px-3 text-right font-bold">
-                          {Number(it.total_with_gst || it.amount).toLocaleString('en-IN')}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="bg-slate-50 p-3 border-t border-slate-200 text-right text-xs space-y-1">
-                  <div>Taxable Subtotal: ₹{reviewPO.subtotal.toLocaleString('en-IN')}</div>
-                  <div>
-                    Total GST ({reviewPO.gst_type === 'IGST' ? 'IGST' : 'CGST + SGST'}): ₹
-                    {reviewPO.gst_amount.toLocaleString('en-IN')}
-                  </div>
-                  <div>
-                    Freight / Cartage: ₹{Number(reviewPO.freight_charges || 0).toLocaleString('en-IN')}
-                  </div>
-                  <div className="text-sm font-bold text-indigo-800">
-                    Grand Total: ₹{reviewPO.grand_total.toLocaleString('en-IN')}
-                  </div>
-                </div>
-              </div>
-
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Approver Remarks / Audit Note
-                </label>
+                <label className="block font-bold text-slate-700 uppercase mb-1">Approver Remarks</label>
                 <textarea
                   rows={2}
                   value={approvalRemarks}
                   onChange={(e) => setApprovalRemarks(e.target.value)}
-                  placeholder="Rate verified against BOQ / rejection reason..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
             </div>
-
             <div className="p-5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
               <button
                 type="button"
-                disabled={
-                  submitting || !canRoleApprovePO(currentRole, reviewPO.grand_total).allowed
-                }
+                disabled={submitting || !canRoleApprovePO(currentRole, reviewPO.grand_total).allowed}
                 onClick={handleRejectPO}
-                className="px-4 py-2 text-sm font-semibold text-rose-700 bg-rose-50 border border-rose-300 rounded-lg hover:bg-rose-100 disabled:opacity-40"
+                className="px-4 py-2 text-sm font-semibold text-rose-700 bg-rose-50 border border-rose-300 rounded-lg disabled:opacity-40"
               >
                 Reject PO
               </button>
-
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setReviewPO(null)}
-                  className="px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    submitting || !canRoleApprovePO(currentRole, reviewPO.grand_total).allowed
-                  }
-                  onClick={handleApprovePO}
-                  className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-lg shadow-[0_3px_0_0_#065f46] hover:bg-emerald-700 disabled:opacity-40"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  {submitting ? 'Processing...' : 'Approve & Issue PO'}
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={submitting || !canRoleApprovePO(currentRole, reviewPO.grand_total).allowed}
+                onClick={handleApprovePO}
+                className="px-5 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-lg disabled:opacity-40"
+              >
+                Approve &amp; Issue PO
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* A4 PRINTABLE COMPANY LETTERHEAD PO MODAL */}
+      {/* SHORT-CLOSE MODAL */}
+      {shortClosePO && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-md">
+            <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-amber-50">
+              <h2 className="text-base font-bold text-amber-950">
+                Short-Close PO — {shortClosePO.po_number}
+              </h2>
+              <button onClick={() => setShortClosePO(null)}>
+                <X className="w-5 h-5 text-slate-600" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3 text-xs">
+              <p className="text-slate-600">
+                Is action se remaining un-delivered quantity cancel ho jayegi aur PO status <strong>SHORT_CLOSED</strong> mark ho jayega.
+              </p>
+              <textarea
+                rows={3}
+                placeholder="Reason (e.g. 80% material received, balance 20% no longer required at site)"
+                value={shortCloseReason}
+                onChange={(e) => setShortCloseReason(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+              />
+            </div>
+            <div className="p-4 border-t border-slate-200 flex justify-end gap-2">
+              <button
+                onClick={() => setShortClosePO(null)}
+                className="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={submitting}
+                onClick={handleShortClosePO}
+                className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg"
+              >
+                {submitting ? 'Closing...' : 'Confirm Short-Close'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* A4 PRINTABLE PO WITH FULL STANDARD EPC TERMS & CONDITIONS */}
       {printPO && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden my-6">
             <div className="p-4 bg-slate-100 border-b border-slate-200 flex items-center justify-between print:hidden">
               <span className="text-sm font-bold text-slate-800">
                 A4 Corporate Purchase Order Preview
@@ -1832,188 +2099,113 @@ export default function PurchaseOrderApprovalPage() {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-indigo-600 rounded-lg"
                 >
                   <Printer className="w-4 h-4" /> Print / Save A4 PDF
                 </button>
-                <button
-                  onClick={() => setPrintPO(null)}
-                  className="p-1.5 text-slate-600 hover:bg-slate-200 rounded-lg"
-                >
-                  <X className="w-5 h-5" />
+                <button onClick={() => setPrintPO(null)}>
+                  <X className="w-5 h-5 text-slate-600" />
                 </button>
               </div>
             </div>
 
-            <div className="p-8 space-y-6 text-slate-900 text-xs">
-              <div className="border-b-2 border-slate-900 pb-4 flex items-start justify-between">
+            <div className="p-8 space-y-5 text-slate-900 text-xs">
+              <div className="border-b-2 border-slate-900 pb-3 flex items-start justify-between">
                 <div>
-                  <h1 className="text-xl font-extrabold tracking-wide text-slate-900">
-                    UNIVERSAL ENGICON PVT LTD
-                  </h1>
-                  <p className="text-[11px] text-slate-600 font-medium">
-                    Civil Construction, Infrastructure &amp; Real Estate Developers
+                  <h1 className="text-xl font-extrabold tracking-wide">UNIVERSAL ENGICON PVT LTD</h1>
+                  <p className="text-[11px] text-slate-600">
+                    Civil Construction, Infrastructure &amp; Real Estate Developers • Patna, Bihar
                   </p>
-                  <p className="text-[11px] text-slate-600">Head Office: Patna, Bihar, India</p>
                 </div>
                 <div className="text-right">
-                  <div className="text-base font-extrabold uppercase text-indigo-800">
-                    PURCHASE ORDER
-                  </div>
-                  <div className="font-bold mt-1">
-                    PO No: {printPO.po_number} (Rev {printPO.revision_no || 0})
-                  </div>
+                  <div className="text-sm font-extrabold uppercase text-indigo-800">{printPO.po_type}</div>
+                  <div className="font-bold">PO No: {printPO.po_number} (Rev {printPO.revision_no || 0})</div>
                   <div>Date: {printPO.po_date}</div>
-                  {printPO.mr_reference && <div>Indent Ref: {printPO.mr_reference}</div>}
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4 border border-slate-300 rounded p-3">
                 <div>
-                  <div className="font-bold uppercase text-slate-500 text-[10px] mb-1">
-                    Supplier / Vendor Details
-                  </div>
+                  <div className="font-bold uppercase text-slate-500 text-[10px]">Supplier / Vendor</div>
                   <div className="font-bold text-sm">{printPO.vendor_name}</div>
                   {printPO.vendor_gstin && <div>GSTIN: {printPO.vendor_gstin}</div>}
-                  {printPO.vendor_address && <div>{printPO.vendor_address}</div>}
                 </div>
                 <div className="border-l border-slate-300 pl-4">
-                  <div className="font-bold uppercase text-slate-500 text-[10px] mb-1">
-                    Project &amp; Delivery Destination
-                  </div>
+                  <div className="font-bold uppercase text-slate-500 text-[10px]">Project &amp; Delivery</div>
                   <div className="font-bold text-sm">{printPO.project_name}</div>
                   <div>{printPO.delivery_address}</div>
-                  <div className="mt-1 text-[11px] text-slate-600">
-                    Terms: {printPO.payment_terms}
-                  </div>
                 </div>
               </div>
 
               <table className="w-full border-collapse border border-slate-400">
                 <thead>
                   <tr className="bg-slate-100 font-bold">
-                    <th className="border border-slate-400 py-2 px-2 text-center">#</th>
-                    <th className="border border-slate-400 py-2 px-2 text-left">
-                      Material Description
-                    </th>
-                    <th className="border border-slate-400 py-2 px-2 text-center">HSN</th>
-                    <th className="border border-slate-400 py-2 px-2 text-right">Qty</th>
-                    <th className="border border-slate-400 py-2 px-2 text-right">Rate (₹)</th>
-                    <th className="border border-slate-400 py-2 px-2 text-center">GST %</th>
-                    <th className="border border-slate-400 py-2 px-2 text-right">
-                      Total (₹)
-                    </th>
+                    <th className="border border-slate-400 py-1.5 px-2">#</th>
+                    <th className="border border-slate-400 py-1.5 px-2 text-left">Material Description</th>
+                    <th className="border border-slate-400 py-1.5 px-2">HSN</th>
+                    <th className="border border-slate-400 py-1.5 px-2 text-right">Qty</th>
+                    <th className="border border-slate-400 py-1.5 px-2 text-right">Rate (₹)</th>
+                    <th className="border border-slate-400 py-1.5 px-2">GST %</th>
+                    <th className="border border-slate-400 py-1.5 px-2 text-right">Total (₹)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {printPO.items.map((item, idx) => (
                     <tr key={item.id || idx}>
-                      <td className="border border-slate-400 py-1.5 px-2 text-center">
-                        {idx + 1}
-                      </td>
-                      <td className="border border-slate-400 py-1.5 px-2">
-                        {item.material_name}
-                      </td>
-                      <td className="border border-slate-400 py-1.5 px-2 text-center">
-                        {item.hsn_code || '-'}
-                      </td>
-                      <td className="border border-slate-400 py-1.5 px-2 text-right">
-                        {item.quantity} {item.unit}
-                      </td>
-                      <td className="border border-slate-400 py-1.5 px-2 text-right">
-                        {Number(item.unit_rate).toLocaleString('en-IN', {
-                          minimumFractionDigits: 2,
-                        })}
-                      </td>
-                      <td className="border border-slate-400 py-1.5 px-2 text-center font-semibold">
-                        {item.gst_rate}%
-                      </td>
-                      <td className="border border-slate-400 py-1.5 px-2 text-right font-semibold">
-                        {Number(item.total_with_gst || item.amount).toLocaleString('en-IN', {
-                          minimumFractionDigits: 2,
-                        })}
-                      </td>
+                      <td className="border border-slate-400 py-1.5 px-2 text-center">{idx + 1}</td>
+                      <td className="border border-slate-400 py-1.5 px-2">{item.material_name}</td>
+                      <td className="border border-slate-400 py-1.5 px-2 text-center">{item.hsn_code || '-'}</td>
+                      <td className="border border-slate-400 py-1.5 px-2 text-right">{item.quantity} {item.unit}</td>
+                      <td className="border border-slate-400 py-1.5 px-2 text-right">{Number(item.unit_rate).toLocaleString('en-IN')}</td>
+                      <td className="border border-slate-400 py-1.5 px-2 text-center">{item.gst_rate}%</td>
+                      <td className="border border-slate-400 py-1.5 px-2 text-right font-semibold">{Number(item.total_with_gst).toLocaleString('en-IN')}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
 
-              <div className="flex flex-col sm:flex-row justify-between gap-4">
-                <div className="flex-1 border border-slate-300 rounded p-3 text-[11px] space-y-1">
-                  <div className="font-bold uppercase text-slate-600 text-[10px]">
-                    Commercial &amp; Technical Terms
-                  </div>
-                  <div><strong>LD Clause:</strong> {printPO.ld_clause}</div>
-                  <div><strong>IS Code / Make:</strong> {printPO.is_code_spec || 'As per Approved Make'}</div>
-                  <div><strong>Qty Tolerance:</strong> ±{printPO.tolerance_pct}%</div>
-                  <div>
-                    <strong>Quality / MTC:</strong>{' '}
-                    {printPO.mtc_required
-                      ? 'Mill Test Certificate (MTC) & Lab Test Mandatory before GRN clearance'
-                      : 'Standard Visual Inspection'}
-                  </div>
-                  {printPO.revision_reason && (
-                    <div><strong>Amendment Note:</strong> {printPO.revision_reason}</div>
-                  )}
-                </div>
-
-                <div className="w-full sm:w-72 border border-slate-400 p-3 space-y-1">
-                  <div className="flex justify-between">
-                    <span>Taxable Subtotal:</span>
-                    <strong>₹{printPO.subtotal.toLocaleString('en-IN')}</strong>
-                  </div>
-                  {printPO.gst_type === 'CGST_SGST' ? (
-                    <>
-                      <div className="flex justify-between">
-                        <span>CGST (Item-Wise):</span>
-                        <strong>
-                          ₹{(printPO.gst_amount / 2).toLocaleString('en-IN', {
-                            minimumFractionDigits: 2,
-                          })}
-                        </strong>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>SGST (Item-Wise):</span>
-                        <strong>
-                          ₹{(printPO.gst_amount / 2).toLocaleString('en-IN', {
-                            minimumFractionDigits: 2,
-                          })}
-                        </strong>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="flex justify-between">
-                      <span>IGST (Item-Wise):</span>
-                      <strong>₹{printPO.gst_amount.toLocaleString('en-IN')}</strong>
+              {printPO.delivery_schedule?.length > 0 && (
+                <div className="border border-slate-300 rounded p-2.5 text-[11px]">
+                  <div className="font-bold uppercase text-slate-600 text-[10px] mb-1">Delivery Schedule (Lots)</div>
+                  {printPO.delivery_schedule.map((lot, i) => (
+                    <div key={lot.id || i}>
+                      <strong>{lot.lot_label}:</strong> {lot.delivery_date} — {lot.quantity_desc} {lot.remarks ? `(${lot.remarks})` : ''}
                     </div>
-                  )}
-                  <div className="flex justify-between">
-                    <span>Freight / Cartage:</span>
-                    <strong>₹{Number(printPO.freight_charges || 0).toLocaleString('en-IN')}</strong>
-                  </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <div className="w-72 border border-slate-400 p-3 space-y-1 text-[11px]">
+                  <div className="flex justify-between"><span>Material Subtotal:</span><strong>₹{printPO.subtotal.toLocaleString('en-IN')}</strong></div>
+                  <div className="flex justify-between"><span>Freight ({printPO.freight_gst_rate}% GST):</span><strong>₹{printPO.freight_charges.toLocaleString('en-IN')}</strong></div>
+                  <div className="flex justify-between"><span>Loading/Pkg ({printPO.loading_gst_rate}% GST):</span><strong>₹{printPO.loading_packaging_charges.toLocaleString('en-IN')}</strong></div>
+                  <div className="flex justify-between"><span>Total GST:</span><strong>₹{printPO.gst_amount.toLocaleString('en-IN')}</strong></div>
                   <div className="flex justify-between border-t border-slate-400 pt-1 text-sm font-extrabold">
-                    <span>Grand Total (Incl. GST):</span>
-                    <span>₹{printPO.grand_total.toLocaleString('en-IN')}</span>
+                    <span>Grand Total:</span><span>₹{printPO.grand_total.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
               </div>
 
-              <div className="pt-8 border-t border-slate-300 flex items-end justify-between">
-                <div className="text-[11px] text-slate-600">
-                  <div>
-                    <strong>Approval Status:</strong> {printPO.status}
-                  </div>
-                  {printPO.approved_by && (
-                    <div>
-                      <strong>Digitally Approved By:</strong> {printPO.approved_by}
-                    </div>
-                  )}
+              {/* FULL STANDARD EPC TERMS & CONDITIONS BLOCK */}
+              <div className="border border-slate-300 rounded p-3 text-[10px] leading-relaxed text-slate-700 space-y-1">
+                <div className="font-extrabold uppercase text-slate-900">Standard EPC Terms &amp; Conditions</div>
+                <p><strong>1. Quality &amp; Inspection:</strong> All supplies must conform to {printPO.is_code_spec || 'applicable IS Codes'}. {printPO.mtc_required ? 'Valid Mill Test Certificate (MTC) and third-party lab clearance are mandatory prior to GRN acceptance.' : 'Material is subject to site inspection.'} Quantity tolerance: ±{printPO.tolerance_pct}%.</p>
+                <p><strong>2. Payment &amp; Advance BG:</strong> {printPO.payment_advance_pct}% Advance / {printPO.payment_delivery_pct}% on GRN / {printPO.payment_final_pct}% Final. {printPO.advance_bg_required ? `Advance Bank Guarantee mandatory (${printPO.advance_bg_details || 'to be submitted prior to release'}).` : ''}</p>
+                <p><strong>3. Liquidated Damages (LD):</strong> Delay beyond the committed delivery schedule attracts LD of {printPO.ld_clause}. Time is of the essence of this Purchase Order.</p>
+                <p><strong>4. Indemnity &amp; Statutory Compliance:</strong> The Supplier shall indemnify Universal Engicon Pvt. Ltd. against all third-party claims, statutory defaults (GST, E-Way Bill, PF/ESIC), and defective material losses during transit and warranty period.</p>
+                <p><strong>5. Arbitration &amp; Jurisdiction:</strong> Any dispute arising out of this PO shall be referred to a sole arbitrator appointed in accordance with the Arbitration and Conciliation Act, 1996. Subject strictly to the exclusive jurisdiction of the courts at <strong>Patna, Bihar</strong>.</p>
+              </div>
+
+              <div className="pt-6 border-t border-slate-300 flex items-end justify-between text-[11px]">
+                <div>
+                  <div><strong>Status:</strong> {printPO.status}</div>
+                  {printPO.approved_by && <div><strong>Approved By:</strong> {printPO.approved_by}</div>}
+                  {printPO.short_close_reason && <div><strong>Short-Close Reason:</strong> {printPO.short_close_reason}</div>}
                 </div>
                 <div className="text-right">
                   <div className="font-bold">For UNIVERSAL ENGICON PVT LTD</div>
-                  <div className="mt-8 border-t border-slate-700 pt-1 text-[11px]">
-                    Authorized Signatory
-                  </div>
+                  <div className="mt-7 border-t border-slate-700 pt-1">Authorized Signatory</div>
                 </div>
               </div>
             </div>
