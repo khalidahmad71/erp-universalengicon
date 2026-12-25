@@ -63,6 +63,13 @@ interface PurchaseOrderRecord {
   vendor_address: string;
   delivery_address: string;
   payment_terms: string;
+  ld_clause: string;
+  freight_charges: number;
+  revision_no: number;
+  revision_reason: string;
+  mtc_required: boolean;
+  is_code_spec: string;
+  tolerance_pct: number;
   gst_type: 'CGST_SGST' | 'IGST';
   gst_rate: number;
   subtotal: number;
@@ -269,7 +276,6 @@ export default function PurchaseOrderApprovalPage() {
   const [materialsMaster, setMaterialsMaster] = useState<MaterialMasterOption[]>([]);
   const [approvedMRs, setApprovedMRs] = useState<any[]>([]);
 
-  // Authenticated User State (No Fake Dropdown)
   const [currentRole, setCurrentRole] = useState<ErpRole | null>(null);
   const [loggedInEmail, setLoggedInEmail] = useState<string>('');
   const [loggedInName, setLoggedInName] = useState<string>('');
@@ -297,6 +303,13 @@ export default function PurchaseOrderApprovalPage() {
     vendor_address: '',
     delivery_address: 'Site Store - Patna, Bihar',
     payment_terms: '30 Days after GRN & QC Verification',
+    ld_clause: '0.5% per week of delay, max 5%',
+    freight_charges: 0,
+    revision_no: 0,
+    revision_reason: '',
+    mtc_required: true,
+    is_code_spec: 'IS 1786 Fe-500D',
+    tolerance_pct: 2,
     gst_type: 'CGST_SGST' as 'CGST_SGST' | 'IGST',
   });
 
@@ -324,7 +337,6 @@ export default function PurchaseOrderApprovalPage() {
     setTimeout(() => setSuccessMsg(null), 4500);
   };
 
-  // Resolve real authenticated user role from Supabase Auth + profiles table
   useEffect(() => {
     const resolveAuthenticatedUser = async () => {
       try {
@@ -420,6 +432,13 @@ export default function PurchaseOrderApprovalPage() {
           vendor_address: String(row.vendor_address || ''),
           delivery_address: String(row.delivery_address || 'Site Store - Patna, Bihar'),
           payment_terms: String(row.payment_terms || '30 Days after GRN & QC Verification'),
+          ld_clause: String(row.ld_clause || '0.5% per week of delay, max 5%'),
+          freight_charges: Number(row.freight_charges ?? 0),
+          revision_no: Number(row.revision_no ?? 0),
+          revision_reason: String(row.revision_reason || ''),
+          mtc_required: Boolean(row.mtc_required ?? true),
+          is_code_spec: String(row.is_code_spec || ''),
+          tolerance_pct: Number(row.tolerance_pct ?? 2),
           gst_type: (row.gst_type === 'IGST' ? 'IGST' : 'CGST_SGST') as 'CGST_SGST' | 'IGST',
           gst_rate: fallbackRate,
           subtotal: Number(row.subtotal ?? 0),
@@ -512,6 +531,13 @@ export default function PurchaseOrderApprovalPage() {
       vendor_address: '',
       delivery_address: 'Site Store - Patna, Bihar',
       payment_terms: '30 Days after GRN & QC Verification',
+      ld_clause: '0.5% per week of delay, max 5%',
+      freight_charges: 0,
+      revision_no: 0,
+      revision_reason: '',
+      mtc_required: true,
+      is_code_spec: 'IS 1786 Fe-500D',
+      tolerance_pct: 2,
       gst_type: 'CGST_SGST',
     });
     setLineItems([
@@ -651,12 +677,13 @@ export default function PurchaseOrderApprovalPage() {
     const gstAmount = Number(
       lineItems.reduce((sum, item) => sum + (Number(item.gst_amount) || 0), 0).toFixed(2)
     );
+    const freightCharges = Number(Number(poForm.freight_charges || 0).toFixed(2));
     const cgstAmount =
       poForm.gst_type === 'CGST_SGST' ? Number((gstAmount / 2).toFixed(2)) : 0;
     const sgstAmount =
       poForm.gst_type === 'CGST_SGST' ? Number((gstAmount - cgstAmount).toFixed(2)) : 0;
     const igstAmount = poForm.gst_type === 'IGST' ? gstAmount : 0;
-    const grandTotal = Number((subtotal + gstAmount).toFixed(2));
+    const grandTotal = Number((subtotal + gstAmount + freightCharges).toFixed(2));
     const effectiveRate =
       subtotal > 0 ? Number(((gstAmount / subtotal) * 100).toFixed(2)) : 0;
     const policy = evaluateApprovalPolicy(grandTotal);
@@ -664,6 +691,7 @@ export default function PurchaseOrderApprovalPage() {
     return {
       subtotal,
       gstAmount,
+      freightCharges,
       cgstAmount,
       sgstAmount,
       igstAmount,
@@ -671,7 +699,7 @@ export default function PurchaseOrderApprovalPage() {
       effectiveRate,
       policy,
     };
-  }, [lineItems, poForm.gst_type]);
+  }, [lineItems, poForm.gst_type, poForm.freight_charges]);
 
   const handleCreatePO = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -707,6 +735,13 @@ export default function PurchaseOrderApprovalPage() {
         vendor_address: poForm.vendor_address.trim(),
         delivery_address: poForm.delivery_address.trim(),
         payment_terms: poForm.payment_terms.trim(),
+        ld_clause: poForm.ld_clause.trim(),
+        freight_charges: Number(poForm.freight_charges || 0),
+        revision_no: Number(poForm.revision_no || 0),
+        revision_reason: poForm.revision_reason.trim(),
+        mtc_required: Boolean(poForm.mtc_required),
+        is_code_spec: poForm.is_code_spec.trim(),
+        tolerance_pct: Number(poForm.tolerance_pct ?? 2),
         gst_type: poForm.gst_type,
         gst_rate: totals.effectiveRate,
         subtotal: totals.subtotal,
@@ -733,6 +768,9 @@ export default function PurchaseOrderApprovalPage() {
           vendor_name: poForm.vendor_name.trim(),
           project_name: poForm.project_name.trim(),
           grand_total: totals.grandTotal,
+          revision_no: Number(poForm.revision_no || 0),
+          freight_charges: Number(poForm.freight_charges || 0),
+          mtc_required: Boolean(poForm.mtc_required),
           created_by_email: loggedInEmail,
           created_by_role: currentRole,
           required_approver_role: totals.policy.requiredRole,
@@ -740,7 +778,7 @@ export default function PurchaseOrderApprovalPage() {
       });
       setShowCreateModal(false);
       showToast(
-        `${cleanPONumber} (Total ₹${totals.grandTotal.toLocaleString('en-IN')}) create ho gaya aur ${totals.policy.requiredRole} approval queue mein chala gaya.`
+        `${cleanPONumber} (Rev ${poForm.revision_no}, Total ₹${totals.grandTotal.toLocaleString('en-IN')}) create ho gaya aur ${totals.policy.requiredRole} approval queue mein chala gaya.`
       );
       fetchAllData();
     }
@@ -901,7 +939,6 @@ export default function PurchaseOrderApprovalPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Read-Only Authenticated User & Role Badge */}
           <div className="flex items-center gap-2 bg-slate-100 border border-slate-300 px-3.5 py-2 rounded-lg">
             <UserCheck className="w-4 h-4 text-indigo-700 shrink-0" />
             <div className="text-xs">
@@ -1046,7 +1083,7 @@ export default function PurchaseOrderApprovalPage() {
                 <tr className="bg-slate-100 border-b border-slate-200 text-xs font-bold uppercase text-slate-600">
                   <th className="py-3.5 px-4">PO Details</th>
                   <th className="py-3.5 px-4">Project &amp; Vendor</th>
-                  <th className="py-3.5 px-4 text-right">Grand Total (Incl. GST)</th>
+                  <th className="py-3.5 px-4 text-right">Grand Total (Incl. GST + Freight)</th>
                   <th className="py-3.5 px-4">Required Authority</th>
                   <th className="py-3.5 px-4">Status</th>
                   <th className="py-3.5 px-4 text-right">Action</th>
@@ -1058,7 +1095,12 @@ export default function PurchaseOrderApprovalPage() {
                   return (
                     <tr key={po.id} className="hover:bg-slate-50 transition-colors">
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-indigo-700">{po.po_number}</div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-indigo-700">{po.po_number}</span>
+                          <span className="px-1.5 py-0.5 text-[10px] font-bold bg-slate-200 text-slate-700 rounded">
+                            Rev {po.revision_no || 0}
+                          </span>
+                        </div>
                         <div className="text-xs text-slate-500">
                           Date: {po.po_date} {po.mr_reference ? `• Ref: ${po.mr_reference}` : ''}
                         </div>
@@ -1077,6 +1119,9 @@ export default function PurchaseOrderApprovalPage() {
                         <div className="text-[11px] text-slate-500">
                           Base ₹{po.subtotal.toLocaleString('en-IN')} + GST ₹
                           {po.gst_amount.toLocaleString('en-IN')}
+                          {po.freight_charges > 0
+                            ? ` + Freight ₹${po.freight_charges.toLocaleString('en-IN')}`
+                            : ''}
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
@@ -1310,6 +1355,134 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
               </div>
 
+              {/* COMMERCIAL TERMS, REVISION & TECHNICAL SPECS */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-4 text-xs">
+                <div className="font-extrabold uppercase text-slate-800">
+                  Commercial Terms, Revision &amp; Technical Specs
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Freight / Cartage (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={poForm.freight_charges}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, freight_charges: Number(e.target.value) })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Tolerance (± %)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10}
+                      step="0.5"
+                      value={poForm.tolerance_pct}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, tolerance_pct: Number(e.target.value) })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      IS Code / Make Spec
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. IS 1786 Fe-500D"
+                      value={poForm.is_code_spec}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, is_code_spec: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    />
+                  </div>
+                  <div className="flex items-end pb-2">
+                    <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={poForm.mtc_required}
+                        onChange={(e) =>
+                          setPoForm({ ...poForm, mtc_required: e.target.checked })
+                        }
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                      />
+                      <span>MTC &amp; Lab Test Mandatory</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Payment Terms
+                    </label>
+                    <input
+                      type="text"
+                      value={poForm.payment_terms}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, payment_terms: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      LD (Late Delivery) Clause
+                    </label>
+                    <input
+                      type="text"
+                      value={poForm.ld_clause}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, ld_clause: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Revision No. (Rev)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={poForm.revision_no}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, revision_no: Number(e.target.value) })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Amendment / Revision Reason (agar Rev &gt; 0 hai)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Qty increased due to revised BBS / freight updated"
+                      value={poForm.revision_reason}
+                      onChange={(e) =>
+                        setPoForm({ ...poForm, revision_reason: e.target.value })
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <datalist id="erp-materials-list">
                 {materialsMaster.map((m) => (
                   <option key={m.id} value={m.name}>
@@ -1453,8 +1626,13 @@ export default function PurchaseOrderApprovalPage() {
                       <strong>₹{totals.igstAmount.toLocaleString('en-IN')}</strong>
                     </div>
                   )}
+                  <div>
+                    Freight / Cartage Charges:{' '}
+                    <strong>₹{totals.freightCharges.toLocaleString('en-IN')}</strong>
+                  </div>
                   <div className="text-base font-extrabold text-indigo-800 pt-1 border-t border-slate-300 mt-1">
-                    Total PO Value (Incl. GST): ₹{totals.grandTotal.toLocaleString('en-IN')}
+                    Total PO Value (Incl. GST + Freight): ₹
+                    {totals.grandTotal.toLocaleString('en-IN')}
                   </div>
                 </div>
               </div>
@@ -1487,7 +1665,10 @@ export default function PurchaseOrderApprovalPage() {
             <div className="flex items-center justify-between p-5 border-b border-slate-200 bg-slate-50">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
-                  PO Approval Review — {reviewPO.po_number}
+                  PO Approval Review — {reviewPO.po_number}{' '}
+                  <span className="text-sm font-semibold text-slate-500">
+                    (Rev {reviewPO.revision_no || 0})
+                  </span>
                 </h2>
                 <p className="text-xs text-slate-500">
                   {reviewPO.vendor_name} • {reviewPO.project_name}
@@ -1521,6 +1702,22 @@ export default function PurchaseOrderApprovalPage() {
                   </div>
                 );
               })()}
+
+              {/* Technical & Commercial Summary */}
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-700">
+                <div><strong>Payment:</strong> {reviewPO.payment_terms}</div>
+                <div><strong>LD Clause:</strong> {reviewPO.ld_clause}</div>
+                <div><strong>IS Code / Spec:</strong> {reviewPO.is_code_spec || '-'}</div>
+                <div>
+                  <strong>QC / Tolerance:</strong>{' '}
+                  {reviewPO.mtc_required ? 'MTC Mandatory' : 'Standard'} • ±{reviewPO.tolerance_pct}%
+                </div>
+                {reviewPO.revision_reason && (
+                  <div className="col-span-2">
+                    <strong>Revision Reason:</strong> {reviewPO.revision_reason}
+                  </div>
+                )}
+              </div>
 
               <div className="border border-slate-200 rounded-lg overflow-hidden">
                 <table className="w-full text-left text-xs">
@@ -1563,6 +1760,9 @@ export default function PurchaseOrderApprovalPage() {
                   <div>
                     Total GST ({reviewPO.gst_type === 'IGST' ? 'IGST' : 'CGST + SGST'}): ₹
                     {reviewPO.gst_amount.toLocaleString('en-IN')}
+                  </div>
+                  <div>
+                    Freight / Cartage: ₹{Number(reviewPO.freight_charges || 0).toLocaleString('en-IN')}
                   </div>
                   <div className="text-sm font-bold text-indigo-800">
                     Grand Total: ₹{reviewPO.grand_total.toLocaleString('en-IN')}
@@ -1660,7 +1860,9 @@ export default function PurchaseOrderApprovalPage() {
                   <div className="text-base font-extrabold uppercase text-indigo-800">
                     PURCHASE ORDER
                   </div>
-                  <div className="font-bold mt-1">PO No: {printPO.po_number}</div>
+                  <div className="font-bold mt-1">
+                    PO No: {printPO.po_number} (Rev {printPO.revision_no || 0})
+                  </div>
                   <div>Date: {printPO.po_date}</div>
                   {printPO.mr_reference && <div>Indent Ref: {printPO.mr_reference}</div>}
                 </div>
@@ -1736,8 +1938,26 @@ export default function PurchaseOrderApprovalPage() {
                 </tbody>
               </table>
 
-              <div className="flex justify-end">
-                <div className="w-72 border border-slate-400 p-3 space-y-1">
+              <div className="flex flex-col sm:flex-row justify-between gap-4">
+                <div className="flex-1 border border-slate-300 rounded p-3 text-[11px] space-y-1">
+                  <div className="font-bold uppercase text-slate-600 text-[10px]">
+                    Commercial &amp; Technical Terms
+                  </div>
+                  <div><strong>LD Clause:</strong> {printPO.ld_clause}</div>
+                  <div><strong>IS Code / Make:</strong> {printPO.is_code_spec || 'As per Approved Make'}</div>
+                  <div><strong>Qty Tolerance:</strong> ±{printPO.tolerance_pct}%</div>
+                  <div>
+                    <strong>Quality / MTC:</strong>{' '}
+                    {printPO.mtc_required
+                      ? 'Mill Test Certificate (MTC) & Lab Test Mandatory before GRN clearance'
+                      : 'Standard Visual Inspection'}
+                  </div>
+                  {printPO.revision_reason && (
+                    <div><strong>Amendment Note:</strong> {printPO.revision_reason}</div>
+                  )}
+                </div>
+
+                <div className="w-full sm:w-72 border border-slate-400 p-3 space-y-1">
                   <div className="flex justify-between">
                     <span>Taxable Subtotal:</span>
                     <strong>₹{printPO.subtotal.toLocaleString('en-IN')}</strong>
@@ -1767,6 +1987,10 @@ export default function PurchaseOrderApprovalPage() {
                       <strong>₹{printPO.gst_amount.toLocaleString('en-IN')}</strong>
                     </div>
                   )}
+                  <div className="flex justify-between">
+                    <span>Freight / Cartage:</span>
+                    <strong>₹{Number(printPO.freight_charges || 0).toLocaleString('en-IN')}</strong>
+                  </div>
                   <div className="flex justify-between border-t border-slate-400 pt-1 text-sm font-extrabold">
                     <span>Grand Total (Incl. GST):</span>
                     <span>₹{printPO.grand_total.toLocaleString('en-IN')}</span>
