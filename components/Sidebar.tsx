@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import {
+  Activity,
   LayoutDashboard,
   Building2,
   ShieldCheck,
@@ -183,6 +184,7 @@ const HR_SUB_ITEMS: NavItem[] = [
 ];
 
 const IT_AND_AUDIT_ITEMS: NavItem[] = [
+  { label: 'ERP Dev & QA Tracker', href: '/dev-tracker', icon: Activity, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'IT_ADMIN', 'IT_HEAD'] },
   { label: 'IT Governance & Login Provisioning', href: '/hr-provisioning', icon: KeyRound, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
   { label: 'IT Assets & Support Helpdesk', href: '/it-desk', icon: Laptop, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
   { label: 'Licenses & Subscriptions', href: '/it-licenses', icon: KeyRound, roles: ['MD', 'ADMIN', 'IT_ADMIN', 'IT_HEAD', 'FINANCE_HEAD'] },
@@ -225,6 +227,7 @@ export default function Sidebar() {
       setHrOpen(true);
     }
     if (
+      pathname.startsWith('/dev-tracker') ||
       pathname.startsWith('/hr-provisioning') ||
       pathname.startsWith('/it-desk') ||
       pathname.startsWith('/it-licenses') ||
@@ -309,6 +312,7 @@ export default function Sidebar() {
     pathname.startsWith('/hr-appraisal');
 
   const isItSectionActive =
+    pathname.startsWith('/dev-tracker') ||
     pathname.startsWith('/hr-provisioning') ||
     pathname.startsWith('/it-desk') ||
     pathname.startsWith('/it-licenses') ||
