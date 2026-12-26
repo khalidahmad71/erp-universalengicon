@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { logAuditEvent } from '@/lib/auditLogger';
 import { normalizeErpRole, setErpRoleCookieClient, clearErpRoleCookieClient } from '@/lib/rbac';
+import PoExtrasPanel, { PoExtrasData, PoQrVerificationStamp } from '@/components/PoExtrasPanel';
 import {
   FileCheck2,
   Plus,
@@ -113,6 +114,26 @@ interface PurchaseOrderRecord {
   short_closed_at?: string | null;
   short_closed_by?: string | null;
   created_at: string;
+  // PO Extras fields
+  cs_ref_no?: string | null;
+  cs_l1_vendor?: string | null;
+  cs_l1_amount?: number | null;
+  cs_l2_vendor?: string | null;
+  cs_l2_amount?: number | null;
+  cs_l3_vendor?: string | null;
+  cs_l3_amount?: number | null;
+  non_l1_justification?: string | null;
+  billing_gstin?: string | null;
+  shipping_gstin?: string | null;
+  shipping_pincode?: string | null;
+  transporter_name?: string | null;
+  site_contact_name?: string | null;
+  site_contact_phone?: string | null;
+  eway_bill_required?: boolean | null;
+  qr_verify_code?: string | null;
+  vendor_ack_status?: 'PENDING_SEND' | 'SENT' | 'ACCEPTED' | 'DISPATCHED' | null;
+  vendor_ack_date?: string | null;
+  vendor_ack_remarks?: string | null;
 }
 
 interface MasterOption {
@@ -386,6 +407,7 @@ export default function PurchaseOrderApprovalPage() {
   const [shortClosePO, setShortClosePO] = useState<PurchaseOrderRecord | null>(null);
   const [shortCloseReason, setShortCloseReason] = useState<string>('');
   const [printPO, setPrintPO] = useState<PurchaseOrderRecord | null>(null);
+  const [extrasPO, setExtrasPO] = useState<PoExtrasData | null>(null);
 
   const showToast = (msg: string) => {
     setSuccessMsg(msg);
@@ -515,6 +537,26 @@ export default function PurchaseOrderApprovalPage() {
               evaluateApprovalPolicy(Number(row.grand_total ?? 0)).requiredRole
           ),
           status: (row.status || 'PENDING_APPROVAL') as PurchaseOrderRecord['status'],
+          // Extras
+          cs_ref_no: row.cs_ref_no ? String(row.cs_ref_no) : null,
+          cs_l1_vendor: row.cs_l1_vendor ? String(row.cs_l1_vendor) : null,
+          cs_l1_amount: row.cs_l1_amount != null ? Number(row.cs_l1_amount) : null,
+          cs_l2_vendor: row.cs_l2_vendor ? String(row.cs_l2_vendor) : null,
+          cs_l2_amount: row.cs_l2_amount != null ? Number(row.cs_l2_amount) : null,
+          cs_l3_vendor: row.cs_l3_vendor ? String(row.cs_l3_vendor) : null,
+          cs_l3_amount: row.cs_l3_amount != null ? Number(row.cs_l3_amount) : null,
+          non_l1_justification: row.non_l1_justification ? String(row.non_l1_justification) : null,
+          billing_gstin: row.billing_gstin ? String(row.billing_gstin) : null,
+          shipping_gstin: row.shipping_gstin ? String(row.shipping_gstin) : null,
+          shipping_pincode: row.shipping_pincode ? String(row.shipping_pincode) : null,
+          transporter_name: row.transporter_name ? String(row.transporter_name) : null,
+          site_contact_name: row.site_contact_name ? String(row.site_contact_name) : null,
+          site_contact_phone: row.site_contact_phone ? String(row.site_contact_phone) : null,
+          eway_bill_required: Boolean(row.eway_bill_required),
+          qr_verify_code: row.qr_verify_code ? String(row.qr_verify_code) : null,
+          vendor_ack_status: (row.vendor_ack_status as PurchaseOrderRecord['vendor_ack_status']) || 'PENDING_SEND',
+          vendor_ack_date: row.vendor_ack_date ? String(row.vendor_ack_date) : null,
+          vendor_ack_remarks: row.vendor_ack_remarks ? String(row.vendor_ack_remarks) : null,
         };
       });
       setOrders(normalized);
@@ -863,6 +905,7 @@ export default function PurchaseOrderApprovalPage() {
 
     const cleanPONumber = poForm.po_number.trim();
     const structuredPaymentSummary = `${poForm.payment_advance_pct}% Advance, ${poForm.payment_delivery_pct}% on GRN, ${poForm.payment_final_pct}% Final`;
+    const qrToken = `UEPL-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
     const { error } = await supabase.from('purchase_orders').insert([
       {
@@ -904,6 +947,7 @@ export default function PurchaseOrderApprovalPage() {
         required_approver_role: totals.policy.requiredRole,
         status: 'PENDING_APPROVAL',
         created_by_role: currentRole,
+        qr_verify_code: qrToken,
       },
     ]);
 
@@ -1127,7 +1171,7 @@ export default function PurchaseOrderApprovalPage() {
               Purchase Orders &amp; Tiered Approval Center
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Material / Service / Rental / ARC • Split Delivery • Short-Close • Advance BG
+              UNIVERSAL ENGICON PVT LTD • Material / Service / Rental / ARC • Split Delivery • Short-Close • CS &amp; QR Verification
             </p>
           </div>
         </div>
@@ -1303,6 +1347,11 @@ export default function PurchaseOrderApprovalPage() {
                           <Building2 className="w-3 h-3" />
                           {po.project_name}
                         </div>
+                        {po.vendor_ack_status && po.vendor_ack_status !== 'PENDING_SEND' && (
+                          <div className="text-[10px] font-bold text-indigo-700 mt-0.5">
+                            Vendor: {po.vendor_ack_status}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         <div className="font-bold text-slate-900">
@@ -1342,7 +1391,14 @@ export default function PurchaseOrderApprovalPage() {
                         )}
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <div className="inline-flex items-center gap-2">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                          <button
+                            onClick={() => setExtrasPO(po)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-300 rounded-lg hover:bg-teal-100"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            Extras
+                          </button>
                           {po.status === 'PENDING_APPROVAL' ? (
                             <button
                               onClick={() => {
@@ -2088,7 +2144,32 @@ export default function PurchaseOrderApprovalPage() {
         </div>
       )}
 
-      {/* A4 PRINTABLE PO WITH FULL STANDARD EPC TERMS & CONDITIONS */}
+      {/* PO EXTRAS MODAL (CS, E-Way/GSTIN, Vendor Ack, QR) */}
+      {extrasPO && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-slate-100 rounded-xl shadow-2xl w-full max-w-4xl p-4 my-6">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-base font-extrabold text-slate-900">
+                PO Extras &amp; Compliance — {extrasPO.po_number}
+              </h2>
+              <button
+                onClick={() => setExtrasPO(null)}
+                className="p-1.5 bg-white border border-slate-300 rounded-lg hover:bg-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <PoExtrasPanel
+              po={extrasPO}
+              onUpdated={() => {
+                fetchAllData();
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* A4 PRINTABLE PO WITH QR VERIFICATION & FULL EPC TERMS */}
       {printPO && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden my-6">
@@ -2116,6 +2197,11 @@ export default function PurchaseOrderApprovalPage() {
                   <p className="text-[11px] text-slate-600">
                     Civil Construction, Infrastructure &amp; Real Estate Developers • Patna, Bihar
                   </p>
+                  {printPO.billing_gstin && (
+                    <p className="text-[10px] font-mono text-slate-700 mt-0.5">
+                      Billing GSTIN: <strong>{printPO.billing_gstin}</strong>
+                    </p>
+                  )}
                 </div>
                 <div className="text-right">
                   <div className="text-sm font-extrabold uppercase text-indigo-800">{printPO.po_type}</div>
@@ -2133,7 +2219,12 @@ export default function PurchaseOrderApprovalPage() {
                 <div className="border-l border-slate-300 pl-4">
                   <div className="font-bold uppercase text-slate-500 text-[10px]">Project &amp; Delivery</div>
                   <div className="font-bold text-sm">{printPO.project_name}</div>
-                  <div>{printPO.delivery_address}</div>
+                  <div>{printPO.delivery_address} {printPO.shipping_pincode ? `- ${printPO.shipping_pincode}` : ''}</div>
+                  {printPO.shipping_gstin && <div>Site GSTIN: {printPO.shipping_gstin}</div>}
+                  {printPO.transporter_name && <div>Transporter: {printPO.transporter_name}</div>}
+                  {(printPO.site_contact_name || printPO.site_contact_phone) && (
+                    <div>Contact: {printPO.site_contact_name} {printPO.site_contact_phone}</div>
+                  )}
                 </div>
               </div>
 
@@ -2197,12 +2288,20 @@ export default function PurchaseOrderApprovalPage() {
                 <p><strong>5. Arbitration &amp; Jurisdiction:</strong> Any dispute arising out of this PO shall be referred to a sole arbitrator appointed in accordance with the Arbitration and Conciliation Act, 1996. Subject strictly to the exclusive jurisdiction of the courts at <strong>Patna, Bihar</strong>.</p>
               </div>
 
-              <div className="pt-6 border-t border-slate-300 flex items-end justify-between text-[11px]">
-                <div>
+              <div className="pt-4 border-t border-slate-300 flex items-end justify-between gap-4 text-[11px]">
+                <div className="space-y-1">
                   <div><strong>Status:</strong> {printPO.status}</div>
                   {printPO.approved_by && <div><strong>Approved By:</strong> {printPO.approved_by}</div>}
+                  {printPO.cs_ref_no && <div><strong>CS Ref:</strong> {printPO.cs_ref_no}</div>}
+                  {printPO.eway_bill_required && <div><strong>E-Way Bill:</strong> Mandatory</div>}
                   {printPO.short_close_reason && <div><strong>Short-Close Reason:</strong> {printPO.short_close_reason}</div>}
                 </div>
+
+                <PoQrVerificationStamp
+                  poNumber={printPO.po_number}
+                  verifyCode={printPO.qr_verify_code}
+                />
+
                 <div className="text-right">
                   <div className="font-bold">For UNIVERSAL ENGICON PVT LTD</div>
                   <div className="mt-7 border-t border-slate-700 pt-1">Authorized Signatory</div>
