@@ -470,7 +470,11 @@ export default function PurchaseOrderApprovalPage() {
       supabase.from('purchase_orders').select('*').order('created_at', { ascending: false }),
       supabase.from('projects').select('id, name').order('name', { ascending: true }),
       supabase.from('vendors').select('*').order('name', { ascending: true }),
-      supabase.from('material_requests').select('*').order('created_at', { ascending: false }),
+      supabase
+        .from('material_requests')
+        .select('*')
+        .eq('status', 'APPROVED')
+        .order('created_at', { ascending: false }),
       supabase.from('materials').select('*').order('name', { ascending: true }),
     ]);
 
@@ -883,6 +887,12 @@ export default function PurchaseOrderApprovalPage() {
       setErrorMsg(`Maker-Checker Policy: ${currentRole} ko PO issue karne ka adhikar nahi hai.`);
       return;
     }
+    if (!poForm.mr_reference.trim()) {
+      setErrorMsg(
+        'Strict Procurement Policy: Approved Material Request (MR / Indent) select kiye bina Purchase Order create nahi ho sakta.'
+      );
+      return;
+    }
     if (!poForm.project_name.trim() || !poForm.vendor_name.trim()) {
       setErrorMsg('Project / Site aur Vendor ka naam zaroori hai.');
       return;
@@ -961,6 +971,7 @@ export default function PurchaseOrderApprovalPage() {
         module: 'PURCHASE_ORDERS',
         recordId: cleanPONumber,
         details: {
+          mr_reference: poForm.mr_reference.trim(),
           po_type: poForm.po_type,
           vendor_name: poForm.vendor_name.trim(),
           project_name: poForm.project_name.trim(),
@@ -973,7 +984,7 @@ export default function PurchaseOrderApprovalPage() {
       });
       setShowCreateModal(false);
       showToast(
-        `${cleanPONumber} (${poForm.po_type}, Rev ${poForm.revision_no}) approval queue mein bhej diya gaya.`
+        `${cleanPONumber} (MR: ${poForm.mr_reference.trim()}, Rev ${poForm.revision_no}) approval queue mein bhej diya gaya.`
       );
       fetchAllData();
     }
@@ -1171,7 +1182,7 @@ export default function PurchaseOrderApprovalPage() {
               Purchase Orders &amp; Tiered Approval Center
             </h1>
             <p className="text-xs md:text-sm text-slate-500">
-              UNIVERSAL ENGICON PVT LTD • Material / Service / Rental / ARC • Split Delivery • Short-Close • CS &amp; QR Verification
+              UNIVERSAL ENGICON PVT LTD • Mandatory Approved MR/Indent • Split Delivery • Short-Close • CS &amp; QR Verification
             </p>
           </div>
         </div>
@@ -1456,7 +1467,7 @@ export default function PurchaseOrderApprovalPage() {
                   Issue New Purchase Order — UNIVERSAL ENGICON PVT LTD
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Auto GST/HSN + Freight/Loading GST + Payment Split + Advance BG + Split Delivery Lots
+                  Mandatory Approved MR/Indent + Auto GST/HSN + Freight/Loading GST + Payment Split + Advance BG + Split Delivery Lots
                 </p>
               </div>
               <button
@@ -1523,13 +1534,18 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Link Material Indent (MR)
+                    Approved Material Indent (MR) *
                   </label>
                   <select
+                    required
                     onChange={(e) => handleMRSelect(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                    className={`w-full px-3 py-2 text-sm border rounded-lg bg-white ${
+                      !poForm.mr_reference.trim()
+                        ? 'border-amber-400 ring-1 ring-amber-200'
+                        : 'border-emerald-400'
+                    }`}
                   >
-                    <option value="">-- Direct PO / Optional MR --</option>
+                    <option value="">-- Select Approved MR (Mandatory) --</option>
                     {approvedMRs.map((mr) => (
                       <option key={mr.id} value={mr.id}>
                         {mr.mr_number || `MR-${String(mr.id).slice(0, 6)}`} —{' '}
@@ -1537,6 +1553,11 @@ export default function PurchaseOrderApprovalPage() {
                       </option>
                     ))}
                   </select>
+                  {approvedMRs.length === 0 && (
+                    <p className="mt-1 text-[11px] font-semibold text-rose-600">
+                      Abhi koi APPROVED MR available nahi hai. Pehle MR module mein indent approve karwayein.
+                    </p>
+                  )}
                 </div>
               </div>
 
