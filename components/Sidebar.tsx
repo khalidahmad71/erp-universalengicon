@@ -51,6 +51,7 @@ import {
   Camera,
   FileDiff,
   ShieldAlert,
+  FileText,
 } from 'lucide-react';
 
 type RoleKey =
@@ -123,6 +124,7 @@ const EPC_INFRA_NAV: NavItem[] = [
   { label: 'RFQ & Comparative Statement', href: '/rfq', icon: FileSpreadsheet, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'PURCHASE_OFFICER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER'] },
   { label: 'Purchase Orders (PO)', href: '/po', icon: ShoppingCart, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'PURCHASE_OFFICER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'STORE_MANAGER'] },
   { label: 'Central Store GRN (against PO)', href: '/store', icon: Warehouse, roles: ['MD', 'ADMIN', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER', 'STORE_MANAGER', 'ACCOUNTANT'] },
+  { label: 'Advanced Store & Inventory', href: '/store-advanced', icon: Warehouse, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'STORE_MANAGER', 'EPC_PROJECT_MANAGER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER', 'SITE_ENGINEER', 'FINANCE_HEAD'] },
   { label: 'Delivery Challan (Print)', href: '/grn', icon: Receipt, roles: ['MD', 'ADMIN', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER', 'STORE_MANAGER', 'ACCOUNTANT'] },
   { label: 'Return to Vendor / DN (122)', href: '/grn-returns', icon: Undo2, roles: ['MD', 'ADMIN', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'STORE_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Material Issue (201/221)', href: '/material-issue', icon: Boxes, roles: ['MD', 'ADMIN', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER', 'STORE_MANAGER'] },
@@ -137,6 +139,7 @@ const EPC_INFRA_NAV: NavItem[] = [
   { label: 'Bin Location & Scrap', href: '/scrap-register', icon: Boxes, roles: ['MD', 'ADMIN', 'STORE_MANAGER', 'EPC_PROJECT_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Material Valuation (MAP)', href: '/valuation', icon: Scale, roles: ['MD', 'ADMIN', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'STORE_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Material Reconciliation & Wastage', href: '/reconciliation', icon: Scale, roles: ['MD', 'ADMIN', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'STORE_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
+  { label: 'BOQ vs Store Wastage Recon', href: '/material-reconciliation', icon: Scale, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'MATERIAL_ENGINEER', 'EPC_PROJECT_MANAGER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER', 'SITE_ENGINEER', 'STORE_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Contractor RA Billing', href: '/contractor-billing', icon: HardHat, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Client / Govt EPC RA Invoicing', href: '/client-billing', icon: Receipt, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Site Daily Payments', href: '/site-payments', icon: Wallet, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
@@ -154,6 +157,7 @@ const EPC_INFRA_NAV: NavItem[] = [
 const REAL_ESTATE_NAV: NavItem[] = [
   { label: 'Leads & CRM', href: '/leads', icon: Users, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER'] },
   { label: 'Unit Matrix & CLP Sales', href: '/sales', icon: Home, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
+  { label: 'Broker Commission (194H)', href: '/broker-commission', icon: BadgeIndianRupee, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Cost Sheet Generator', href: '/cost-sheet', icon: Calculator, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'RERA Escrow & Finance Ledger', href: '/finance', icon: BadgeIndianRupee, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Customer Receipts (70/30)', href: '/customer-payments', icon: Receipt, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
@@ -192,6 +196,7 @@ const HR_SUB_ITEMS: NavItem[] = [
 
 const IT_AND_AUDIT_ITEMS: NavItem[] = [
   { label: 'ERP Dev & QA Tracker', href: '/dev-tracker', icon: Activity, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'IT_ADMIN', 'IT_HEAD'] },
+  { label: 'Document Center (PO/WO/Rcpt)', href: '/documents', icon: FileText, roles: ALL_ROLES },
   { label: 'DMS & Compliance Vault', href: '/dms', icon: FileCheck2, roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'EPC_PROJECT_MANAGER', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
   { label: 'IT Governance & Login Provisioning', href: '/hr-provisioning', icon: KeyRound, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
   { label: 'IT Assets & Support Helpdesk', href: '/it-desk', icon: Laptop, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'IT_ADMIN', 'IT_HEAD'] },
@@ -236,6 +241,7 @@ export default function Sidebar() {
     }
     if (
       pathname.startsWith('/dev-tracker') ||
+      pathname.startsWith('/documents') ||
       pathname.startsWith('/dms') ||
       pathname.startsWith('/hr-provisioning') ||
       pathname.startsWith('/it-desk') ||
@@ -322,6 +328,7 @@ export default function Sidebar() {
 
   const isItSectionActive =
     pathname.startsWith('/dev-tracker') ||
+    pathname.startsWith('/documents') ||
     pathname.startsWith('/dms') ||
     pathname.startsWith('/hr-provisioning') ||
     pathname.startsWith('/it-desk') ||
