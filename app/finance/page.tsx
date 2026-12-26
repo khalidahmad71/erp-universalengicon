@@ -5,17 +5,21 @@ import { createClient } from '@supabase/supabase-js';
 import {
   BadgeIndianRupee,
   Building2,
+  Calculator,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
   HardHat,
   Home,
   Landmark,
+  Percent,
   Plus,
   Printer,
   RefreshCw,
   Scale,
   Search,
   ShieldCheck,
+  TrendingUp,
 } from 'lucide-react';
 
 interface LedgerRow {
@@ -60,19 +64,21 @@ const formatDateIN = (raw: string | null | undefined): string => {
   });
 };
 
+const round2 = (val: number): number => Number((Number(val || 0)).toFixed(2));
+
 function classifyDivision(row: LedgerRow): 'EPC_INFRA' | 'REAL_ESTATE' {
   const explicit = String(row.division || '').toUpperCase();
   if (explicit === 'REAL_ESTATE') return 'REAL_ESTATE';
   if (explicit === 'EPC_INFRA') return 'EPC_INFRA';
 
-  const proj = String(row.project_name || '').toLowerCase();
   const head = String(row.account_head || '').toLowerCase();
   if (
-    proj.includes('sahar') ||
     head.includes('rera') ||
     head.includes('escrow') ||
     head.includes('allottee') ||
-    head.includes('clp')
+    head.includes('clp') ||
+    head.includes('70%') ||
+    head.includes('30%')
   ) {
     return 'REAL_ESTATE';
   }
@@ -110,9 +116,9 @@ export default function MasterFinanceDashboardPage() {
   const [advLabourCess, setAdvLabourCess] = useState<string>('0');
   const [advRoyaltyDeducted, setAdvRoyaltyDeducted] = useState<string>('0');
 
-  // Modal 2: RERA 70% Escrow Withdrawal Entry (Engineer/Architect/CA Certified)
+  // Modal 2: RERA 70% Escrow Certified Withdrawal
   const [reraModalOpen, setReraModalOpen] = useState<boolean>(false);
-  const [reraProject, setReraProject] = useState<string>('Sahar Apartment');
+  const [reraProject, setReraProject] = useState<string>('');
   const [reraDate, setReraDate] = useState<string>(
     new Date().toISOString().split('T')[0]
   );
@@ -122,10 +128,67 @@ export default function MasterFinanceDashboardPage() {
     'Construction & Site Development Reimbursement (Architect/Eng/CA Certified)'
   );
 
-  // Modal 3: Manual Journal Voucher (JV)
+  // Modal 3: RERA 70:30 Customer Receipt Split
+  const [reraReceiptOpen, setReraReceiptOpen] = useState<boolean>(false);
+  const [rrProject, setRrProject] = useState<string>('');
+  const [rrAllottee, setRrAllottee] = useState<string>('');
+  const [rrUnit, setRrUnit] = useState<string>('');
+  const [rrDate, setRrDate] = useState<string>(
+    new Date().toISOString().split('T')[0]
+  );
+  const [rrAmount, setRrAmount] = useState<string>('');
+  const [rrRef, setRrRef] = useState<string>('');
+
+  // Modal 4: Subcontractor RA Bill Auto-Deductions
+  const [raModalOpen, setRaModalOpen] = useState<boolean>(false);
+  const [raProject, setRaProject] = useState<string>('');
+  const [raContractor, setRaContractor] = useState<string>('');
+  const [raBillNo, setRaBillNo] = useState<string>('');
+  const [raDate, setRaDate] = useState<string>(
+    new Date().toISOString().split('T')[0]
+  );
+  const [raGrossWork, setRaGrossWork] = useState<string>('');
+  const [raRetentionPct, setRaRetentionPct] = useState<string>('5');
+  const [raTdsPct, setRaTdsPct] = useState<string>('2');
+  const [raGstTdsPct, setRaGstTdsPct] = useState<string>('0');
+  const [raCessPct, setRaCessPct] = useState<string>('1');
+  const [raMobRecovery, setRaMobRecovery] = useState<string>('0');
+  const [raMatRecovery, setRaMatRecovery] = useState<string>('0');
+  const [raLdPenalty, setRaLdPenalty] = useState<string>('0');
+
+  // Modal 5: Ind AS 115 POCM Revenue Recognition
+  const [pocmModalOpen, setPocmModalOpen] = useState<boolean>(false);
+  const [pocmProject, setPocmProject] = useState<string>('');
+  const [pocmDate, setPocmDate] = useState<string>(
+    new Date().toISOString().split('T')[0]
+  );
+  const [pocmContractVal, setPocmContractVal] = useState<string>('');
+  const [pocmEstCost, setPocmEstCost] = useState<string>('');
+  const [pocmCostIncurred, setPocmCostIncurred] = useState<string>('');
+  const [pocmBilledToDate, setPocmBilledToDate] = useState<string>('0');
+
+  // Modal 6: GST / Sec 17(5) Blocked ITC / RCM Entry
+  const [gstModalOpen, setGstModalOpen] = useState<boolean>(false);
+  const [gstMode, setGstMode] = useState<'RCM' | 'ITC_BLOCKED_17_5'>('RCM');
+  const [gstDivision, setGstDivision] = useState<'EPC_INFRA' | 'REAL_ESTATE'>(
+    'EPC_INFRA'
+  );
+  const [gstProject, setGstProject] = useState<string>('');
+  const [gstVendor, setGstVendor] = useState<string>('');
+  const [gstDate, setGstDate] = useState<string>(
+    new Date().toISOString().split('T')[0]
+  );
+  const [gstTaxableVal, setGstTaxableVal] = useState<string>('');
+  const [gstRatePct, setGstRatePct] = useState<string>('5');
+  const [gstRefNo, setGstRefNo] = useState<string>('');
+
+  // Modal 7: Manual Balanced Journal Voucher (JV)
   const [jvModalOpen, setJvModalOpen] = useState<boolean>(false);
   const [jvDivision, setJvDivision] = useState<'EPC_INFRA' | 'REAL_ESTATE'>(
     'EPC_INFRA'
+  );
+  const [jvCostType, setJvCostType] = useState<'WIP_DIRECT' | 'HO_OVERHEAD'>(
+    'WIP_DIRECT'
   );
   const [jvProject, setJvProject] = useState<string>('');
   const [jvDate, setJvDate] = useState<string>(
@@ -136,10 +199,19 @@ export default function MasterFinanceDashboardPage() {
   const [jvAmount, setJvAmount] = useState<string>('');
   const [jvNarration, setJvNarration] = useState<string>('');
 
+  // Modal 8: 3-Way Match Verification (PO = GRN/SES = Vendor Bill)
+  const [matchModalOpen, setMatchModalOpen] = useState<boolean>(false);
+  const [mPoNo, setMPoNo] = useState<string>('');
+  const [mPoQty, setMPoQty] = useState<string>('');
+  const [mPoRate, setMPoRate] = useState<string>('');
+  const [mGrnQty, setMGrnQty] = useState<string>('');
+  const [mBillQty, setMBillQty] = useState<string>('');
+  const [mBillRate, setMBillRate] = useState<string>('');
+
   const showToast = useCallback(
     (type: 'success' | 'error', text: string) => {
       setToast({ type, text });
-      setTimeout(() => setToast(null), 5500);
+      setTimeout(() => setToast(null), 6000);
     },
     []
   );
@@ -228,20 +300,30 @@ export default function MasterFinanceDashboardPage() {
   // EPC Infra KPIs
   const epcMetrics = useMemo(() => {
     let epcRevenue = 0;
-    let subContractorCost = 0;
+    let projectWipCost = 0;
+    let hoOverheads = 0;
     let gstTdsSec51 = 0;
     let itTds194cReceivable = 0;
     let itTds194cPayable = 0;
     let retentionHeldPayable = 0;
     let clientDebtorsNet = 0;
+    let unbilledRevenue = 0;
+    let rcmPayable = 0;
 
     epcRows.forEach((r) => {
       const h = r.account_head.toLowerCase();
       if (h.includes('epc') && h.includes('revenue')) {
         epcRevenue += r.credit_amount - r.debit_amount;
       }
-      if (h.includes('sub-contractor direct') || h.includes('site daily')) {
-        subContractorCost += r.debit_amount - r.credit_amount;
+      if (
+        h.includes('wip') ||
+        h.includes('sub-contractor direct') ||
+        h.includes('site daily')
+      ) {
+        projectWipCost += r.debit_amount - r.credit_amount;
+      }
+      if (h.includes('ho overhead') || h.includes('head office')) {
+        hoOverheads += r.debit_amount - r.credit_amount;
       }
       if (h.includes('u/s 51') || h.includes('gst tds')) {
         gstTdsSec51 += r.debit_amount - r.credit_amount;
@@ -258,16 +340,25 @@ export default function MasterFinanceDashboardPage() {
       if (h.startsWith('sundry debtors')) {
         clientDebtorsNet += r.debit_amount - r.credit_amount;
       }
+      if (h.includes('unbilled revenue') || h.includes('contract asset')) {
+        unbilledRevenue += r.debit_amount - r.credit_amount;
+      }
+      if (h.includes('rcm')) {
+        rcmPayable += r.credit_amount - r.debit_amount;
+      }
     });
 
     return {
       epcRevenue,
-      subContractorCost,
+      projectWipCost,
+      hoOverheads,
       gstTdsSec51,
       itTds194cReceivable,
       itTds194cPayable,
       retentionHeldPayable,
       clientDebtorsNet,
+      unbilledRevenue,
+      rcmPayable,
     };
   }, [epcRows]);
 
@@ -279,13 +370,15 @@ export default function MasterFinanceDashboardPage() {
 
     realEstateRows.forEach((r) => {
       const h = r.account_head.toLowerCase();
-      if (h.includes('70%') || h.includes('rera') || h.includes('escrow')) {
+      if (h.includes('70%') && h.includes('escrow')) {
         reraEscrow70 += r.debit_amount - r.credit_amount;
-      }
-      if (h.includes('30%') || h.includes('operating')) {
+      } else if (h.includes('30%') && h.includes('operating')) {
         operating30 += r.debit_amount - r.credit_amount;
-      }
-      if (h.includes('customer') || h.includes('allottee') || h.includes('clp')) {
+      } else if (
+        h.includes('customer') ||
+        h.includes('allottee') ||
+        h.includes('clp')
+      ) {
         customerCollections += r.credit_amount - r.debit_amount;
       }
     });
@@ -327,13 +420,95 @@ export default function MasterFinanceDashboardPage() {
     return { list, sumDr, sumCr, diff: Math.abs(sumDr - sumCr) };
   }, [visibleRows]);
 
-  // Submit Govt Client Payment Advice Settlement
+  // Live RA Bill Auto-Deduction Preview
+  const raCalc = useMemo(() => {
+    const gross = Number(raGrossWork || 0);
+    const retention = round2((gross * Number(raRetentionPct || 0)) / 100);
+    const tds194c = round2((gross * Number(raTdsPct || 0)) / 100);
+    const gstTds = round2((gross * Number(raGstTdsPct || 0)) / 100);
+    const cess = round2((gross * Number(raCessPct || 0)) / 100);
+    const mob = round2(Number(raMobRecovery || 0));
+    const mat = round2(Number(raMatRecovery || 0));
+    const ld = round2(Number(raLdPenalty || 0));
+    const totalDed = round2(retention + tds194c + gstTds + cess + mob + mat + ld);
+    const netPayable = round2(gross - totalDed);
+    return { gross, retention, tds194c, gstTds, cess, mob, mat, ld, totalDed, netPayable };
+  }, [raGrossWork, raRetentionPct, raTdsPct, raGstTdsPct, raCessPct, raMobRecovery, raMatRecovery, raLdPenalty]);
+
+  // Live POCM Calculation
+  const pocmCalc = useMemo(() => {
+    const cv = Number(pocmContractVal || 0);
+    const ec = Number(pocmEstCost || 0);
+    const ci = Number(pocmCostIncurred || 0);
+    const billed = Number(pocmBilledToDate || 0);
+    const pct = ec > 0 ? Math.min(100, (ci / ec) * 100) : 0;
+    const revToRecognize = round2((pct / 100) * cv);
+    const contractDiff = round2(revToRecognize - billed);
+    const isOnerous = ec > cv && cv > 0;
+    const onerousLoss = isOnerous ? round2(ec - cv) : 0;
+    return { cv, ec, ci, billed, pct, revToRecognize, contractDiff, isOnerous, onerousLoss };
+  }, [pocmContractVal, pocmEstCost, pocmCostIncurred, pocmBilledToDate]);
+
+  // Live 3-Way Match Status
+  const matchStatus = useMemo(() => {
+    const pq = Number(mPoQty || 0);
+    const pr = Number(mPoRate || 0);
+    const gq = Number(mGrnQty || 0);
+    const bq = Number(mBillQty || 0);
+    const br = Number(mBillRate || 0);
+    if (!pq || !pr || !gq || !bq || !br) return { state: 'PENDING', text: 'Enter all quantities & rates' };
+    const qtyOk = bq <= gq && gq <= pq;
+    const rateOk = br <= pr;
+    const approvalLevel =
+      pq * pr <= 20000
+        ? 'Purchase Officer'
+        : pq * pr <= 500000
+        ? 'Purchase Manager'
+        : 'VP Procurement (MD Visibility)';
+    if (qtyOk && rateOk) {
+      return {
+        state: 'MATCHED',
+        text: `3-Way Match OK • Total PO Value: ${formatINR(pq * pr)} • Approver: ${approvalLevel}`,
+      };
+    }
+    return {
+      state: 'MISMATCH',
+      text: `Blocked: ${!qtyOk ? 'Bill Qty > GRN/PO Qty. ' : ''}${!rateOk ? 'Bill Rate > PO Rate.' : ''}`,
+    };
+  }, [mPoQty, mPoRate, mGrnQty, mBillQty, mBillRate]);
+
+  // Export CSV
+  const handleExportCSV = () => {
+    const headers = ['Date', 'Voucher No', 'Division', 'Project', 'Account Head', 'Debit', 'Credit', 'Narration'];
+    const lines = visibleRows.map((r) =>
+      [
+        r.entry_date,
+        r.voucher_no,
+        classifyDivision(r),
+        `"${(r.project_name || '').replace(/"/g, '""')}"`,
+        `"${(r.account_head || '').replace(/"/g, '""')}"`,
+        r.debit_amount,
+        r.credit_amount,
+        `"${(r.narration || '').replace(/"/g, '""')}"`,
+      ].join(',')
+    );
+    const csv = [headers.join(','), ...lines].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `UEPL_Finance_Ledger_${activeDivision}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Submit 1: Govt Client Payment Advice Settlement
   const handlePostClientAdvice = async (e: React.FormEvent) => {
     e.preventDefault();
-    const bankAmt = Number(advBankReceived || 0);
-    const cessAmt = Number(advLabourCess || 0);
-    const royaltyAmt = Number(advRoyaltyDeducted || 0);
-    const totalSettled = Math.round((bankAmt + cessAmt + royaltyAmt) * 100) / 100;
+    const bankAmt = round2(Number(advBankReceived || 0));
+    const cessAmt = round2(Number(advLabourCess || 0));
+    const royaltyAmt = round2(Number(advRoyaltyDeducted || 0));
+    const totalSettled = round2(bankAmt + cessAmt + royaltyAmt);
 
     if (!advProject.trim() || !advClientName.trim() || totalSettled <= 0) {
       showToast('error', 'Project, Client Name aur Bank Receipt amount bharna zaroori hai.');
@@ -341,10 +516,7 @@ export default function MasterFinanceDashboardPage() {
     }
 
     setSaving(true);
-    const voucherNo = `UEPL-RCP-${new Date().getFullYear()}-${Math.floor(
-      100 + Math.random() * 900
-    )}`;
-
+    const voucherNo = `UEPL-RCP-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
     const entries: Array<Record<string, unknown>> = [];
 
     if (bankAmt > 0) {
@@ -359,7 +531,6 @@ export default function MasterFinanceDashboardPage() {
         narration: `Govt Payment Advice UTR ${advRefNo} | Net Bank Credit from ${advClientName.trim()}`,
       });
     }
-
     if (cessAmt > 0) {
       entries.push({
         voucher_no: voucherNo,
@@ -372,7 +543,6 @@ export default function MasterFinanceDashboardPage() {
         narration: `1% BOCW Labour Cess deducted in Payment Advice ${advRefNo} | ${advClientName.trim()}`,
       });
     }
-
     if (royaltyAmt > 0) {
       entries.push({
         voucher_no: voucherNo,
@@ -385,7 +555,6 @@ export default function MasterFinanceDashboardPage() {
         narration: `Royalty deducted in Payment Advice ${advRefNo} | ${advClientName.trim()}`,
       });
     }
-
     entries.push({
       voucher_no: voucherNo,
       entry_date: advDate,
@@ -399,16 +568,11 @@ export default function MasterFinanceDashboardPage() {
 
     const { error } = await supabase.from('finance_ledger').insert(entries);
     setSaving(false);
-
     if (error) {
       showToast('error', `Payment Advice Error: ${error.message}`);
       return;
     }
-
-    showToast(
-      'success',
-      `Payment Advice ${voucherNo} (${formatINR(totalSettled)}) EPC Ledger mein settle ho gaya.`
-    );
+    showToast('success', `Payment Advice ${voucherNo} (${formatINR(totalSettled)}) EPC Ledger mein settle ho gaya.`);
     setAdviceModalOpen(false);
     setAdvBankReceived('');
     setAdvLabourCess('0');
@@ -417,23 +581,17 @@ export default function MasterFinanceDashboardPage() {
     await fetchLedger();
   };
 
-  // Submit RERA 70% Escrow Certified Withdrawal
+  // Submit 2: RERA 70% Escrow Certified Withdrawal
   const handlePostReraWithdrawal = async (e: React.FormEvent) => {
     e.preventDefault();
-    const amt = Number(reraAmount || 0);
+    const amt = round2(Number(reraAmount || 0));
     if (!reraProject.trim() || !reraCertRef.trim() || amt <= 0) {
-      showToast(
-        'error',
-        'Project Name, Architect/Engineer/CA Certificate Ref aur Amount zaroori hai.'
-      );
+      showToast('error', 'Project Name, Architect/Engineer/CA Certificate Ref aur Amount zaroori hai.');
       return;
     }
 
     setSaving(true);
-    const voucherNo = `RERA-WD-${new Date().getFullYear()}-${Math.floor(
-      100 + Math.random() * 900
-    )}`;
-
+    const voucherNo = `RERA-WD-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
     const entries = [
       {
         voucher_no: voucherNo,
@@ -459,40 +617,398 @@ export default function MasterFinanceDashboardPage() {
 
     const { error } = await supabase.from('finance_ledger').insert(entries);
     setSaving(false);
-
     if (error) {
       showToast('error', `RERA Withdrawal Error: ${error.message}`);
       return;
     }
-
-    showToast(
-      'success',
-      `RERA Certified Withdrawal ${voucherNo} (${formatINR(amt)}) post ho gaya.`
-    );
+    showToast('success', `RERA Certified Withdrawal ${voucherNo} (${formatINR(amt)}) post ho gaya.`);
     setReraModalOpen(false);
     setReraAmount('');
     setReraCertRef('');
     await fetchLedger();
   };
 
-  // Submit Manual Balanced Journal Voucher
-  const handlePostManualJV = async (e: React.FormEvent) => {
+  // Submit 3: RERA 70:30 Customer Receipt Split
+  const handlePostReraReceiptSplit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const amt = Number(jvAmount || 0);
-    if (
-      !jvProject.trim() ||
-      !jvDebitHead.trim() ||
-      !jvCreditHead.trim() ||
-      amt <= 0
-    ) {
-      showToast('error', 'Sabhi required fields aur valid amount bharein.');
+    const total = round2(Number(rrAmount || 0));
+    if (!rrProject.trim() || !rrAllottee.trim() || total <= 0) {
+      showToast('error', 'Project, Allottee Name aur valid Receipt Amount zaroori hai.');
+      return;
+    }
+    const escrow70 = round2(total * 0.7);
+    const operating30 = round2(total - escrow70);
+
+    setSaving(true);
+    const voucherNo = `RERA-RCP-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
+    const entries = [
+      {
+        voucher_no: voucherNo,
+        entry_date: rrDate,
+        project_name: rrProject.trim(),
+        division: 'REAL_ESTATE',
+        account_head: 'Bank - 70% RERA Designated Escrow A/c',
+        debit_amount: escrow70,
+        credit_amount: 0,
+        narration: `70% RERA Escrow Split | Allottee: ${rrAllottee.trim()} ${rrUnit ? `(${rrUnit})` : ''} | Ref: ${rrRef}`,
+      },
+      {
+        voucher_no: voucherNo,
+        entry_date: rrDate,
+        project_name: rrProject.trim(),
+        division: 'REAL_ESTATE',
+        account_head: 'Bank - 30% Operating & Construction A/c',
+        debit_amount: operating30,
+        credit_amount: 0,
+        narration: `30% Operating Split | Allottee: ${rrAllottee.trim()} ${rrUnit ? `(${rrUnit})` : ''} | Ref: ${rrRef}`,
+      },
+      {
+        voucher_no: voucherNo,
+        entry_date: rrDate,
+        project_name: rrProject.trim(),
+        division: 'REAL_ESTATE',
+        account_head: `Customer / Allottee CLP Advance - ${rrAllottee.trim()}`,
+        debit_amount: 0,
+        credit_amount: total,
+        narration: `RERA 70:30 Customer Collection (${rrRef}) | Unit: ${rrUnit || 'N/A'}`,
+      },
+    ];
+
+    const { error } = await supabase.from('finance_ledger').insert(entries);
+    setSaving(false);
+    if (error) {
+      showToast('error', `RERA Receipt Split Error: ${error.message}`);
+      return;
+    }
+    showToast('success', `RERA 70:30 Split posted: 70% (${formatINR(escrow70)}) + 30% (${formatINR(operating30)})`);
+    setReraReceiptOpen(false);
+    setRrAmount('');
+    setRrRef('');
+    await fetchLedger();
+  };
+
+  // Submit 4: Subcontractor RA Bill Auto-Deductions
+  const handlePostRaBill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!raProject.trim() || !raContractor.trim() || raCalc.gross <= 0 || raCalc.netPayable < 0) {
+      showToast('error', 'Project, Contractor Name aur valid Gross Work amount bharein (Net negative nahi hona chahiye).');
       return;
     }
 
     setSaving(true);
-    const voucherNo = `UEPL-JV-${new Date().getFullYear()}-${Math.floor(
-      100 + Math.random() * 900
-    )}`;
+    const voucherNo = `UEPL-RA-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
+    const entries: Array<Record<string, unknown>> = [
+      {
+        voucher_no: voucherNo,
+        entry_date: raDate,
+        project_name: raProject.trim(),
+        division: 'EPC_INFRA',
+        account_head: 'Sub-Contractor Direct WIP Expense',
+        debit_amount: raCalc.gross,
+        credit_amount: 0,
+        narration: `RA Bill ${raBillNo} Gross Certified Work | ${raContractor.trim()}`,
+      },
+    ];
+    if (raCalc.retention > 0) {
+      entries.push({
+        voucher_no: voucherNo,
+        entry_date: raDate,
+        project_name: raProject.trim(),
+        division: 'EPC_INFRA',
+        account_head: `Retention Money Payable - ${raContractor.trim()}`,
+        debit_amount: 0,
+        credit_amount: raCalc.retention,
+        narration: `Retention (${raRetentionPct}%) held on RA Bill ${raBillNo}`,
+      });
+    }
+    if (raCalc.tds194c > 0) {
+      entries.push({
+        voucher_no: voucherNo,
+        entry_date: raDate,
+        project_name: raProject.trim(),
+        division: 'EPC_INFRA',
+        account_head: 'TDS Payable u/s 194C',
+        debit_amount: 0,
+        credit_amount: raCalc.tds194c,
+        narration: `IT TDS (${raTdsPct}%) u/s 194C on RA Bill ${raBillNo} | ${raContractor.trim()}`,
+      });
+    }
+    if (raCalc.gstTds > 0) {
+      entries.push({
+        voucher_no: voucherNo,
+        entry_date: raDate,
+        project_name: raProject.trim(),
+        division: 'EPC_INFRA',
+        account_head: 'GST TDS Payable u/s 51 (2%)',
+        debit_amount: 0,
+        credit_amount: raCalc.gstTds,
+        narration: `GST TDS (${raGstTdsPct}%) on RA Bill ${raBillNo}`,
+      });
+    }
+    if (raCalc.cess > 0) {
+      entries.push({
+        voucher_no: voucherNo,
+        entry_date: raDate,
+        project_name: raProject.trim(),
+        division: 'EPC_INFRA',
+        account_head: 'BOCW Labour Cess Payable',
+        debit_amount: 0,
+        credit_amount: raCalc.cess,
+        narration: `Labour Cess (${raCessPct}%) on RA Bill ${raBillNo}`,
+      });
+    }
+    if (raCalc.mob > 0) {
+      entries.push({
+        voucher_no: voucherNo,
+        entry_date: raDate,
+        project_name: raProject.trim(),
+        division: 'EPC_INFRA',
+        account_head: `Mobilization Advance Recovery - ${raContractor.trim()}`,
+        debit_amount: 0,
+        credit_amount: raCalc.mob,
+        narration: `Mobilization Advance recovery on RA Bill ${raBillNo}`,
+      });
+    }
+    if (raCalc.mat > 0) {
+      entries.push({
+        voucher_no: voucherNo,
+        entry_date: raDate,
+        project_name: raProject.trim(),
+        division: 'EPC_INFRA',
+        account_head: 'Free-Issue Material Recovery (WIP Credit)',
+        debit_amount: 0,
+        credit_amount: raCalc.mat,
+        narration: `Material recovery on RA Bill ${raBillNo} | ${raContractor.trim()}`,
+      });
+    }
+    if (raCalc.ld > 0) {
+      entries.push({
+        voucher_no: voucherNo,
+        entry_date: raDate,
+        project_name: raProject.trim(),
+        division: 'EPC_INFRA',
+        account_head: 'Liquidated Damages (LD) Recovery Income',
+        debit_amount: 0,
+        credit_amount: raCalc.ld,
+        narration: `Delay LD penalty deducted on RA Bill ${raBillNo}`,
+      });
+    }
+    if (raCalc.netPayable > 0) {
+      entries.push({
+        voucher_no: voucherNo,
+        entry_date: raDate,
+        project_name: raProject.trim(),
+        division: 'EPC_INFRA',
+        account_head: `Sundry Creditors - ${raContractor.trim()}`,
+        debit_amount: 0,
+        credit_amount: raCalc.netPayable,
+        narration: `Net Payable after deductions on RA Bill ${raBillNo}`,
+      });
+    }
+
+    const { error } = await supabase.from('finance_ledger').insert(entries);
+    setSaving(false);
+    if (error) {
+      showToast('error', `RA Bill Error: ${error.message}`);
+      return;
+    }
+    showToast('success', `RA Bill ${voucherNo} posted (Gross: ${formatINR(raCalc.gross)}, Net Payable: ${formatINR(raCalc.netPayable)})`);
+    setRaModalOpen(false);
+    setRaGrossWork('');
+    setRaBillNo('');
+    await fetchLedger();
+  };
+
+  // Submit 5: Ind AS 115 POCM Revenue Recognition
+  const handlePostPocm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pocmProject.trim() || pocmCalc.cv <= 0 || pocmCalc.ec <= 0) {
+      showToast('error', 'Project, Contract Value aur Estimated Cost zaroori hai.');
+      return;
+    }
+
+    setSaving(true);
+    const voucherNo = `UEPL-POCM-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
+    const entries: Array<Record<string, unknown>> = [];
+
+    if (pocmCalc.contractDiff > 0) {
+      entries.push(
+        {
+          voucher_no: voucherNo,
+          entry_date: pocmDate,
+          project_name: pocmProject.trim(),
+          division: 'EPC_INFRA',
+          account_head: 'Unbilled Revenue (Contract Asset - Ind AS 115)',
+          debit_amount: pocmCalc.contractDiff,
+          credit_amount: 0,
+          narration: `POCM ${pocmCalc.pct.toFixed(2)}% | Earned: ${pocmCalc.revToRecognize} vs Billed: ${pocmCalc.billed}`,
+        },
+        {
+          voucher_no: voucherNo,
+          entry_date: pocmDate,
+          project_name: pocmProject.trim(),
+          division: 'EPC_INFRA',
+          account_head: 'EPC Contract Revenue (Ind AS 115)',
+          debit_amount: 0,
+          credit_amount: pocmCalc.contractDiff,
+          narration: `POCM Revenue Recognized @ ${pocmCalc.pct.toFixed(2)}%`,
+        }
+      );
+    } else if (pocmCalc.contractDiff < 0) {
+      const amt = Math.abs(pocmCalc.contractDiff);
+      entries.push(
+        {
+          voucher_no: voucherNo,
+          entry_date: pocmDate,
+          project_name: pocmProject.trim(),
+          division: 'EPC_INFRA',
+          account_head: 'EPC Contract Revenue (Adjustment)',
+          debit_amount: amt,
+          credit_amount: 0,
+          narration: `Unearned excess billing adjustment | POCM ${pocmCalc.pct.toFixed(2)}%`,
+        },
+        {
+          voucher_no: voucherNo,
+          entry_date: pocmDate,
+          project_name: pocmProject.trim(),
+          division: 'EPC_INFRA',
+          account_head: 'Unearned Revenue (Contract Liability)',
+          debit_amount: 0,
+          credit_amount: amt,
+          narration: `Over-billed liability u/s Ind AS 115`,
+        }
+      );
+    }
+
+    if (pocmCalc.isOnerous && pocmCalc.onerousLoss > 0) {
+      entries.push(
+        {
+          voucher_no: voucherNo,
+          entry_date: pocmDate,
+          project_name: pocmProject.trim(),
+          division: 'EPC_INFRA',
+          account_head: 'Onerous Contract Loss Expense (P&L)',
+          debit_amount: pocmCalc.onerousLoss,
+          credit_amount: 0,
+          narration: `Expected Loss Provision (Est Cost > Contract Value)`,
+        },
+        {
+          voucher_no: voucherNo,
+          entry_date: pocmDate,
+          project_name: pocmProject.trim(),
+          division: 'EPC_INFRA',
+          account_head: 'Provision for Onerous Contracts',
+          debit_amount: 0,
+          credit_amount: pocmCalc.onerousLoss,
+          narration: `Ind AS 115/37 Loss Provision`,
+        }
+      );
+    }
+
+    if (entries.length === 0) {
+      setSaving(false);
+      showToast('error', 'No adjustment difference to post.');
+      return;
+    }
+
+    const { error } = await supabase.from('finance_ledger').insert(entries);
+    setSaving(false);
+    if (error) {
+      showToast('error', `POCM Error: ${error.message}`);
+      return;
+    }
+    showToast('success', `Ind AS 115 POCM entry ${voucherNo} posted successfully.`);
+    setPocmModalOpen(false);
+    await fetchLedger();
+  };
+
+  // Submit 6: GST / Sec 17(5) Blocked ITC / RCM Entry
+  const handlePostGstRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const taxable = round2(Number(gstTaxableVal || 0));
+    const taxAmt = round2((taxable * Number(gstRatePct || 0)) / 100);
+    if (!gstProject.trim() || !gstVendor.trim() || taxable <= 0 || taxAmt <= 0) {
+      showToast('error', 'Project, Vendor, Taxable Value aur GST % zaroori hai.');
+      return;
+    }
+
+    setSaving(true);
+    const voucherNo = `UEPL-GST-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
+    const entries =
+      gstMode === 'RCM'
+        ? [
+            {
+              voucher_no: voucherNo,
+              entry_date: gstDate,
+              project_name: gstProject.trim(),
+              division: gstDivision,
+              account_head:
+                gstDivision === 'REAL_ESTATE'
+                  ? 'Project WIP Cost (RCM GST Capitalized)'
+                  : 'Input GST Credit Receivable (RCM)',
+              debit_amount: taxAmt,
+              credit_amount: 0,
+              narration: `RCM ${gstRatePct}% on ${gstVendor.trim()} | Ref: ${gstRefNo}`,
+            },
+            {
+              voucher_no: voucherNo,
+              entry_date: gstDate,
+              project_name: gstProject.trim(),
+              division: gstDivision,
+              account_head: 'RCM GST Liability Payable',
+              debit_amount: 0,
+              credit_amount: taxAmt,
+              narration: `Reverse Charge Liability (${gstVendor.trim()}) | Ref: ${gstRefNo}`,
+            },
+          ]
+        : [
+            {
+              voucher_no: voucherNo,
+              entry_date: gstDate,
+              project_name: gstProject.trim(),
+              division: gstDivision,
+              account_head: 'Project WIP Cost (Sec 17(5) Blocked ITC)',
+              debit_amount: taxAmt,
+              credit_amount: 0,
+              narration: `Blocked ITC u/s 17(5) capitalized to project cost | ${gstVendor.trim()} | Ref: ${gstRefNo}`,
+            },
+            {
+              voucher_no: voucherNo,
+              entry_date: gstDate,
+              project_name: gstProject.trim(),
+              division: gstDivision,
+              account_head: `Sundry Creditors - ${gstVendor.trim()}`,
+              debit_amount: 0,
+              credit_amount: taxAmt,
+              narration: `GST portion of invoice capitalized (${gstRefNo})`,
+            },
+          ];
+
+    const { error } = await supabase.from('finance_ledger').insert(entries);
+    setSaving(false);
+    if (error) {
+      showToast('error', `GST/RCM Error: ${error.message}`);
+      return;
+    }
+    showToast('success', `${gstMode === 'RCM' ? 'RCM' : 'Sec 17(5) Blocked ITC'} entry ${voucherNo} posted.`);
+    setGstModalOpen(false);
+    setGstTaxableVal('');
+    setGstRefNo('');
+    await fetchLedger();
+  };
+
+  // Submit 7: Manual Balanced Journal Voucher
+  const handlePostManualJV = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = round2(Number(jvAmount || 0));
+    if (!jvProject.trim() || !jvDebitHead.trim() || !jvCreditHead.trim() || amt <= 0) {
+      showToast('error', 'Sabhi required fields aur valid amount bharein.');
+      return;
+    }
+
+    const prefix = jvCostType === 'HO_OVERHEAD' ? '[HO Overhead] ' : '[WIP Direct] ';
+    setSaving(true);
+    const voucherNo = `UEPL-JV-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
 
     const entries = [
       {
@@ -500,7 +1016,7 @@ export default function MasterFinanceDashboardPage() {
         entry_date: jvDate,
         project_name: jvProject.trim(),
         division: jvDivision,
-        account_head: jvDebitHead.trim(),
+        account_head: `${prefix}${jvDebitHead.trim()}`,
         debit_amount: amt,
         credit_amount: 0,
         narration: jvNarration.trim() || `Manual Journal Entry (${voucherNo})`,
@@ -519,12 +1035,10 @@ export default function MasterFinanceDashboardPage() {
 
     const { error } = await supabase.from('finance_ledger').insert(entries);
     setSaving(false);
-
     if (error) {
       showToast('error', `JV Error: ${error.message}`);
       return;
     }
-
     showToast('success', `Balanced Journal Voucher ${voucherNo} post ho gaya.`);
     setJvModalOpen(false);
     setJvAmount('');
@@ -540,59 +1054,103 @@ export default function MasterFinanceDashboardPage() {
           <div>
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-400">
               <Landmark className="h-4 w-4" />
-              UNIVERSAL ENGICON PVT LTD • DIVISIONAL FINANCE &amp; GENERAL LEDGER
+              UNIVERSAL ENGICON PVT LTD • FULL EPC &amp; REAL ESTATE ACCOUNTING
             </div>
             <h1 className="mt-1 text-2xl font-extrabold">
               EPC Infra Finance, RERA Escrow &amp; Consolidated Trial Balance
             </h1>
             <p className="mt-1 text-xs text-slate-300">
-              Vertical-separated accounting: EPC Govt Contracts (Sec 51 GST TDS, 194C, Retention) vs Real Estate (RERA 70:30 Escrow).
+              Ind AS 115 POCM • WIP vs HO Overheads • 3-Way Match • RA Bill Auto-Deductions • GST Sec 17(5)/RCM • RERA 70:30
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setAdviceModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow transition hover:bg-amber-400"
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950 shadow hover:bg-amber-400"
             >
-              <Plus className="h-4 w-4" />
-              Govt Payment Advice
+              <Plus className="h-3.5 w-3.5" />
+              Payment Advice
             </button>
-
+            <button
+              type="button"
+              onClick={() => setRaModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-3 py-2 text-xs font-extrabold text-slate-950 shadow hover:bg-sky-400"
+            >
+              <Calculator className="h-3.5 w-3.5" />
+              RA Bill Deductions
+            </button>
+            <button
+              type="button"
+              onClick={() => setPocmModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg bg-violet-500 px-3 py-2 text-xs font-extrabold text-white shadow hover:bg-violet-400"
+            >
+              <TrendingUp className="h-3.5 w-3.5" />
+              Ind AS 115 POCM
+            </button>
+            <button
+              type="button"
+              onClick={() => setGstModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg bg-orange-500 px-3 py-2 text-xs font-extrabold text-slate-950 shadow hover:bg-orange-400"
+            >
+              <Percent className="h-3.5 w-3.5" />
+              GST / RCM / 17(5)
+            </button>
+            <button
+              type="button"
+              onClick={() => setMatchModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+              3-Way Match
+            </button>
+            <button
+              type="button"
+              onClick={() => setReraReceiptOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-extrabold text-slate-950 shadow hover:bg-emerald-400"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              RERA 70:30 Receipt
+            </button>
             <button
               type="button"
               onClick={() => setReraModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow transition hover:bg-emerald-400"
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-extrabold text-white shadow hover:bg-emerald-600"
             >
-              <ShieldCheck className="h-4 w-4" />
+              <ShieldCheck className="h-3.5 w-3.5" />
               RERA 70% Withdrawal
             </button>
-
             <button
               type="button"
               onClick={() => setJvModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-slate-700"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700"
             >
-              <FileSpreadsheet className="h-4 w-4 text-amber-400" />
-              + Journal Voucher
+              <FileSpreadsheet className="h-3.5 w-3.5 text-amber-400" />
+              + JV
             </button>
-
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 print:hidden"
+            >
+              <Download className="h-3.5 w-3.5" />
+              CSV
+            </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-bold text-white transition hover:bg-slate-700 print:hidden"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 print:hidden"
             >
-              <Printer className="h-4 w-4" />
-              Print A4
+              <Printer className="h-3.5 w-3.5" />
+              Print
             </button>
-
             <button
               type="button"
               onClick={fetchLedger}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-bold text-white transition hover:bg-slate-700 print:hidden"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 print:hidden"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
@@ -625,7 +1183,6 @@ export default function MasterFinanceDashboardPage() {
               <HardHat className="h-4 w-4" />
               1. EPC &amp; Infra Finance ({epcRows.length})
             </button>
-
             <button
               type="button"
               onClick={() => setActiveDivision('REAL_ESTATE')}
@@ -638,7 +1195,6 @@ export default function MasterFinanceDashboardPage() {
               <Home className="h-4 w-4" />
               2. Real Estate &amp; RERA Escrow ({realEstateRows.length})
             </button>
-
             <button
               type="button"
               onClick={() => setActiveDivision('CONSOLIDATED')}
@@ -649,7 +1205,7 @@ export default function MasterFinanceDashboardPage() {
               }`}
             >
               <Scale className="h-4 w-4" />
-              3. Consolidated Company Trial Balance ({ledgerRows.length})
+              3. Consolidated Trial Balance ({ledgerRows.length})
             </button>
           </div>
 
@@ -670,49 +1226,50 @@ export default function MasterFinanceDashboardPage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border-2 border-slate-300 bg-white p-4 shadow-sm">
               <div className="text-[11px] font-extrabold uppercase text-slate-500">
-                Certified EPC Contract Revenue
+                Certified EPC Revenue (Ind AS 115)
               </div>
               <div className="mt-1.5 text-xl font-black font-mono text-slate-900">
                 {formatINR(epcMetrics.epcRevenue)}
               </div>
               <div className="mt-1 text-[11px] text-slate-500">
-                Client Debtors Net: <strong>{formatINR(epcMetrics.clientDebtorsNet)}</strong>
+                Unbilled Revenue: <strong>{formatINR(epcMetrics.unbilledRevenue)}</strong>
               </div>
             </div>
 
             <div className="rounded-xl border-2 border-blue-200 bg-blue-50/50 p-4 shadow-sm">
               <div className="text-[11px] font-extrabold uppercase text-blue-900">
-                GST TDS Credit u/s 51 (2%)
+                Project WIP vs HO Overheads
               </div>
               <div className="mt-1.5 text-xl font-black font-mono text-blue-800">
-                {formatINR(epcMetrics.gstTdsSec51)}
+                {formatINR(epcMetrics.projectWipCost)}
               </div>
               <div className="mt-1 text-[11px] text-blue-700">
-                Electronic Cash Ledger (GSTR-7 Match)
+                HO Overheads (P&amp;L): <strong>{formatINR(epcMetrics.hoOverheads)}</strong>
               </div>
             </div>
 
             <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50/50 p-4 shadow-sm">
               <div className="text-[11px] font-extrabold uppercase text-emerald-900">
-                IT TDS Credit (Form 26AS)
+                GST TDS u/s 51 &amp; IT TDS 26AS
               </div>
               <div className="mt-1.5 text-xl font-black font-mono text-emerald-800">
-                {formatINR(epcMetrics.itTds194cReceivable)}
+                {formatINR(epcMetrics.gstTdsSec51)}
               </div>
               <div className="mt-1 text-[11px] text-emerald-700">
-                Deducted by Govt/PSU Clients
+                26AS Credit: <strong>{formatINR(epcMetrics.itTds194cReceivable)}</strong>
               </div>
             </div>
 
             <div className="rounded-xl border-2 border-amber-300 bg-amber-50/60 p-4 shadow-sm">
               <div className="text-[11px] font-extrabold uppercase text-amber-900">
-                Sub-Contractor Retention &amp; 194C
+                Retention, 194C &amp; RCM Payable
               </div>
               <div className="mt-1.5 text-xl font-black font-mono text-amber-900">
                 {formatINR(epcMetrics.retentionHeldPayable)}
               </div>
               <div className="mt-1 text-[11px] text-amber-800">
-                194C TDS Payable: <strong>{formatINR(epcMetrics.itTds194cPayable)}</strong>
+                194C: <strong>{formatINR(epcMetrics.itTds194cPayable)}</strong> • RCM:{' '}
+                <strong>{formatINR(epcMetrics.rcmPayable)}</strong>
               </div>
             </div>
           </div>
@@ -762,7 +1319,7 @@ export default function MasterFinanceDashboardPage() {
                 {formatINR(reMetrics.customerCollections)}
               </div>
               <p className="mt-1 text-xs text-amber-800">
-                Sahar Apartment &amp; Real Estate Project Receipts
+                All Real Estate Project Collections
               </p>
             </div>
           </div>
@@ -779,7 +1336,6 @@ export default function MasterFinanceDashboardPage() {
                 {formatINR(trialBalance.sumDr)}
               </div>
             </div>
-
             <div className="rounded-xl border-2 border-slate-300 bg-white p-4 shadow-sm">
               <div className="text-xs font-extrabold uppercase text-slate-500">
                 Total Consolidated Credits (Cr)
@@ -788,7 +1344,6 @@ export default function MasterFinanceDashboardPage() {
                 {formatINR(trialBalance.sumCr)}
               </div>
             </div>
-
             <div
               className={`rounded-xl border-2 p-4 shadow-sm ${
                 trialBalance.diff < 1
@@ -849,10 +1404,7 @@ export default function MasterFinanceDashboardPage() {
                   </tr>
                 ) : (
                   trialBalance.list.map((item) => (
-                    <tr
-                      key={`${item.division}-${item.account_head}`}
-                      className="hover:bg-slate-50"
-                    >
+                    <tr key={`${item.division}-${item.account_head}`} className="hover:bg-slate-50">
                       <td className="border-r p-3">
                         <span
                           className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
@@ -861,25 +1413,15 @@ export default function MasterFinanceDashboardPage() {
                               : 'bg-amber-100 text-amber-900'
                           }`}
                         >
-                          {item.division === 'REAL_ESTATE'
-                            ? 'REAL ESTATE'
-                            : 'EPC INFRA'}
+                          {item.division === 'REAL_ESTATE' ? 'REAL ESTATE' : 'EPC INFRA'}
                         </span>
                       </td>
-                      <td className="border-r p-3 font-bold text-slate-900">
-                        {item.account_head}
-                      </td>
-                      <td className="border-r p-3 text-right font-mono">
-                        {formatINR(item.total_debit)}
-                      </td>
-                      <td className="border-r p-3 text-right font-mono">
-                        {formatINR(item.total_credit)}
-                      </td>
+                      <td className="border-r p-3 font-bold text-slate-900">{item.account_head}</td>
+                      <td className="border-r p-3 text-right font-mono">{formatINR(item.total_debit)}</td>
+                      <td className="border-r p-3 text-right font-mono">{formatINR(item.total_credit)}</td>
                       <td
                         className={`p-3 text-right font-mono font-extrabold ${
-                          item.balance_type === 'DR'
-                            ? 'text-blue-800'
-                            : 'text-emerald-800'
+                          item.balance_type === 'DR' ? 'text-blue-800' : 'text-emerald-800'
                         }`}
                       >
                         {formatINR(item.net_balance)} {item.balance_type}
@@ -921,16 +1463,10 @@ export default function MasterFinanceDashboardPage() {
                   visibleRows.map((r, idx) => (
                     <tr key={r.id || `${r.voucher_no}-${idx}`} className="hover:bg-slate-50">
                       <td className="border-r p-3">
-                        <div className="font-mono font-extrabold text-slate-900">
-                          {r.voucher_no}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {formatDateIN(r.entry_date)}
-                        </div>
+                        <div className="font-mono font-extrabold text-slate-900">{r.voucher_no}</div>
+                        <div className="text-[11px] text-slate-500">{formatDateIN(r.entry_date)}</div>
                       </td>
-                      <td className="border-r p-3 font-semibold text-slate-800">
-                        {r.project_name}
-                      </td>
+                      <td className="border-r p-3 font-semibold text-slate-800">{r.project_name}</td>
                       <td className="border-r p-3">
                         <div className="font-bold text-slate-900">{r.account_head}</div>
                         <div className="text-[11px] text-slate-500">{r.narration}</div>
@@ -955,125 +1491,47 @@ export default function MasterFinanceDashboardPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-2xl border-2 border-slate-300 bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b pb-3">
-              <div>
-                <span className="text-[11px] font-extrabold uppercase text-amber-700">
-                  EPC Infra Division • Client Bank Receipt
-                </span>
-                <h2 className="text-lg font-extrabold text-slate-900">
-                  Govt Client Payment Advice Reconciliation
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAdviceModalOpen(false)}
-                className="rounded px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100"
-              >
-                ✕
-              </button>
+              <h2 className="text-lg font-extrabold text-slate-900">Govt Client Payment Advice Reconciliation</h2>
+              <button type="button" onClick={() => setAdviceModalOpen(false)} className="rounded px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100">✕</button>
             </div>
-
             <form onSubmit={handlePostClientAdvice} className="mt-4 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-bold uppercase">EPC Project *</label>
-                  <input
-                    type="text"
-                    required
-                    value={advProject}
-                    onChange={(e) => setAdvProject(e.target.value)}
-                    placeholder="Project / Package Name"
-                    className="w-full rounded border-2 border-slate-300 px-3 py-2"
-                  />
+                  <input type="text" required value={advProject} onChange={(e) => setAdvProject(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold uppercase">Receipt Date *</label>
-                  <input
-                    type="date"
-                    required
-                    value={advDate}
-                    onChange={(e) => setAdvDate(e.target.value)}
-                    className="w-full rounded border-2 border-slate-300 px-3 py-2"
-                  />
+                  <input type="date" required value={advDate} onChange={(e) => setAdvDate(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
                 </div>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-bold uppercase">Client / Dept Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={advClientName}
-                    onChange={(e) => setAdvClientName(e.target.value)}
-                    placeholder="Exact Debtor Name"
-                    className="w-full rounded border-2 border-slate-300 px-3 py-2"
-                  />
+                  <input type="text" required value={advClientName} onChange={(e) => setAdvClientName(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold uppercase">UTR / Advice Ref *</label>
-                  <input
-                    type="text"
-                    required
-                    value={advRefNo}
-                    onChange={(e) => setAdvRefNo(e.target.value)}
-                    placeholder="UTR / Treasury Ref"
-                    className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono"
-                  />
+                  <input type="text" required value={advRefNo} onChange={(e) => setAdvRefNo(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
                 </div>
               </div>
-
               <div className="grid grid-cols-3 gap-3 rounded-lg border border-slate-300 bg-slate-50 p-3">
                 <div>
-                  <label className="mb-1 block font-bold text-emerald-900">
-                    Net Bank Credit (₹) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    value={advBankReceived}
-                    onChange={(e) => setAdvBankReceived(e.target.value)}
-                    className="w-full rounded border-2 border-emerald-500 bg-white px-2.5 py-2 font-mono font-bold"
-                  />
+                  <label className="mb-1 block font-bold text-emerald-900">Net Bank Credit (₹) *</label>
+                  <input type="number" step="0.01" min="0" required value={advBankReceived} onChange={(e) => setAdvBankReceived(e.target.value)} className="w-full rounded border-2 border-emerald-500 bg-white px-2.5 py-2 font-mono font-bold" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-amber-900">
-                    1% BOCW Cess (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={advLabourCess}
-                    onChange={(e) => setAdvLabourCess(e.target.value)}
-                    className="w-full rounded border-2 border-slate-300 bg-white px-2.5 py-2 font-mono"
-                  />
+                  <label className="mb-1 block font-bold text-amber-900">1% BOCW Cess (₹)</label>
+                  <input type="number" step="0.01" min="0" value={advLabourCess} onChange={(e) => setAdvLabourCess(e.target.value)} className="w-full rounded border-2 border-slate-300 bg-white px-2.5 py-2 font-mono" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-amber-900">
-                    Royalty Deducted (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={advRoyaltyDeducted}
-                    onChange={(e) => setAdvRoyaltyDeducted(e.target.value)}
-                    className="w-full rounded border-2 border-slate-300 bg-white px-2.5 py-2 font-mono"
-                  />
+                  <label className="mb-1 block font-bold text-amber-900">Royalty (₹)</label>
+                  <input type="number" step="0.01" min="0" value={advRoyaltyDeducted} onChange={(e) => setAdvRoyaltyDeducted(e.target.value)} className="w-full rounded border-2 border-slate-300 bg-white px-2.5 py-2 font-mono" />
                 </div>
               </div>
-
               <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setAdviceModalOpen(false)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-slate-900 px-5 py-2 font-extrabold text-amber-400"
-                >
-                  {saving ? 'Posting...' : 'Post Payment Advice'}
-                </button>
+                <button type="button" onClick={() => setAdviceModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700">Cancel</button>
+                <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-5 py-2 font-extrabold text-amber-400">{saving ? 'Posting...' : 'Post Payment Advice'}</button>
               </div>
             </form>
           </div>
@@ -1085,228 +1543,382 @@ export default function MasterFinanceDashboardPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-2xl border-2 border-emerald-400 bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b pb-3">
-              <div>
-                <span className="text-[11px] font-extrabold uppercase text-emerald-700">
-                  Real Estate Division • RERA Sec 4(2)(l)(D) Compliance
-                </span>
-                <h2 className="text-lg font-extrabold text-slate-900">
-                  70% RERA Escrow Certified Withdrawal
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReraModalOpen(false)}
-                className="rounded px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100"
-              >
-                ✕
-              </button>
+              <h2 className="text-lg font-extrabold text-slate-900">70% RERA Escrow Certified Withdrawal</h2>
+              <button type="button" onClick={() => setReraModalOpen(false)} className="rounded px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100">✕</button>
             </div>
-
             <form onSubmit={handlePostReraWithdrawal} className="mt-4 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-bold uppercase">RERA Project *</label>
-                  <input
-                    type="text"
-                    required
-                    value={reraProject}
-                    onChange={(e) => setReraProject(e.target.value)}
-                    className="w-full rounded border-2 border-slate-300 px-3 py-2 font-bold"
-                  />
+                  <input type="text" required value={reraProject} onChange={(e) => setReraProject(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-bold" />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold uppercase">Withdrawal Date *</label>
-                  <input
-                    type="date"
-                    required
-                    value={reraDate}
-                    onChange={(e) => setReraDate(e.target.value)}
-                    className="w-full rounded border-2 border-slate-300 px-3 py-2"
-                  />
+                  <input type="date" required value={reraDate} onChange={(e) => setReraDate(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
                 </div>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold uppercase">
-                    Withdrawal Amount (₹) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    value={reraAmount}
-                    onChange={(e) => setReraAmount(e.target.value)}
-                    className="w-full rounded border-2 border-emerald-600 bg-emerald-50 px-3 py-2 font-mono font-bold"
-                  />
+                  <label className="mb-1 block font-bold uppercase">Withdrawal Amount (₹) *</label>
+                  <input type="number" step="0.01" min="0" required value={reraAmount} onChange={(e) => setReraAmount(e.target.value)} className="w-full rounded border-2 border-emerald-600 bg-emerald-50 px-3 py-2 font-mono font-bold" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold uppercase">
-                    Eng / Architect / CA Cert No *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={reraCertRef}
-                    onChange={(e) => setReraCertRef(e.target.value)}
-                    placeholder="Form-1 / Form-2 / Form-3 Ref"
-                    className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono"
-                  />
+                  <label className="mb-1 block font-bold uppercase">Eng / Architect / CA Cert No *</label>
+                  <input type="text" required value={reraCertRef} onChange={(e) => setReraCertRef(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
                 </div>
               </div>
-
               <div>
                 <label className="mb-1 block font-bold uppercase">Purpose / Stage</label>
-                <input
-                  type="text"
-                  value={reraPurpose}
-                  onChange={(e) => setReraPurpose(e.target.value)}
-                  className="w-full rounded border-2 border-slate-300 px-3 py-2"
-                />
+                <input type="text" value={reraPurpose} onChange={(e) => setReraPurpose(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
               </div>
-
               <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setReraModalOpen(false)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-emerald-800 px-5 py-2 font-extrabold text-white"
-                >
-                  {saving ? 'Posting...' : 'Post Certified Withdrawal'}
-                </button>
+                <button type="button" onClick={() => setReraModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700">Cancel</button>
+                <button type="submit" disabled={saving} className="rounded-lg bg-emerald-800 px-5 py-2 font-extrabold text-white">{saving ? 'Posting...' : 'Post Certified Withdrawal'}</button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* MODAL 3: MANUAL BALANCED JOURNAL VOUCHER */}
+      {/* MODAL 3: RERA 70:30 CUSTOMER RECEIPT SPLIT */}
+      {reraReceiptOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border-2 border-emerald-500 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h2 className="text-lg font-extrabold text-slate-900">Customer Receipt (Auto 70% Escrow / 30% Operating)</h2>
+              <button type="button" onClick={() => setReraReceiptOpen(false)} className="rounded px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100">✕</button>
+            </div>
+            <form onSubmit={handlePostReraReceiptSplit} className="mt-4 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold uppercase">RERA Project *</label>
+                  <input type="text" required value={rrProject} onChange={(e) => setRrProject(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Receipt Date *</label>
+                  <input type="date" required value={rrDate} onChange={(e) => setRrDate(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Allottee Name *</label>
+                  <input type="text" required value={rrAllottee} onChange={(e) => setRrAllottee(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Unit / Flat No</label>
+                  <input type="text" value={rrUnit} onChange={(e) => setRrUnit(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Total Receipt (₹) *</label>
+                  <input type="number" step="0.01" min="0" required value={rrAmount} onChange={(e) => setRrAmount(e.target.value)} className="w-full rounded border-2 border-emerald-600 px-3 py-2 font-mono font-bold" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">UTR / Cheque Ref *</label>
+                  <input type="text" required value={rrRef} onChange={(e) => setRrRef(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
+                </div>
+              </div>
+              {Number(rrAmount || 0) > 0 && (
+                <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 font-mono text-[11px] font-bold text-emerald-950">
+                  70% RERA Escrow: {formatINR(round2(Number(rrAmount) * 0.7))} | 30% Operating: {formatINR(round2(Number(rrAmount) - round2(Number(rrAmount) * 0.7)))}
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setReraReceiptOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700">Cancel</button>
+                <button type="submit" disabled={saving} className="rounded-lg bg-emerald-800 px-5 py-2 font-extrabold text-white">{saving ? 'Posting...' : 'Post 70:30 Split'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: SUBCONTRACTOR RA BILL AUTO-DEDUCTIONS */}
+      {raModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-2xl rounded-2xl border-2 border-sky-400 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h2 className="text-lg font-extrabold text-slate-900">Subcontractor RA Bill Auto-Deductions Poster</h2>
+              <button type="button" onClick={() => setRaModalOpen(false)} className="rounded px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100">✕</button>
+            </div>
+            <form onSubmit={handlePostRaBill} className="mt-4 space-y-3 text-xs">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Project *</label>
+                  <input type="text" required value={raProject} onChange={(e) => setRaProject(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Subcontractor *</label>
+                  <input type="text" required value={raContractor} onChange={(e) => setRaContractor(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">RA Bill No *</label>
+                  <input type="text" required value={raBillNo} onChange={(e) => setRaBillNo(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Gross Certified Work (₹) *</label>
+                  <input type="number" step="0.01" min="0" required value={raGrossWork} onChange={(e) => setRaGrossWork(e.target.value)} className="w-full rounded border-2 border-sky-500 px-3 py-2 font-mono font-bold" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Bill Date *</label>
+                  <input type="date" required value={raDate} onChange={(e) => setRaDate(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+              </div>
+              <div className="grid grid-cols-4 gap-2 rounded-lg border bg-slate-50 p-3">
+                <div>
+                  <label className="mb-1 block font-bold">Retention %</label>
+                  <input type="number" step="0.01" min="0" value={raRetentionPct} onChange={(e) => setRaRetentionPct(e.target.value)} className="w-full rounded border bg-white px-2 py-1.5 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">194C TDS %</label>
+                  <input type="number" step="0.01" min="0" value={raTdsPct} onChange={(e) => setRaTdsPct(e.target.value)} className="w-full rounded border bg-white px-2 py-1.5 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">GST TDS %</label>
+                  <input type="number" step="0.01" min="0" value={raGstTdsPct} onChange={(e) => setRaGstTdsPct(e.target.value)} className="w-full rounded border bg-white px-2 py-1.5 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">Labour Cess %</label>
+                  <input type="number" step="0.01" min="0" value={raCessPct} onChange={(e) => setRaCessPct(e.target.value)} className="w-full rounded border bg-white px-2 py-1.5 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">Mob. Adv Rec (₹)</label>
+                  <input type="number" step="0.01" min="0" value={raMobRecovery} onChange={(e) => setRaMobRecovery(e.target.value)} className="w-full rounded border bg-white px-2 py-1.5 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">Material Rec (₹)</label>
+                  <input type="number" step="0.01" min="0" value={raMatRecovery} onChange={(e) => setRaMatRecovery(e.target.value)} className="w-full rounded border bg-white px-2 py-1.5 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">LD Penalty (₹)</label>
+                  <input type="number" step="0.01" min="0" value={raLdPenalty} onChange={(e) => setRaLdPenalty(e.target.value)} className="w-full rounded border bg-white px-2 py-1.5 font-mono" />
+                </div>
+              </div>
+              <div className="rounded-lg border border-sky-300 bg-sky-50 p-3 font-mono text-[11px] font-bold text-sky-950">
+                Total Deductions: {formatINR(raCalc.totalDed)} | Net Payable: {formatINR(raCalc.netPayable)}
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setRaModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700">Cancel</button>
+                <button type="submit" disabled={saving} className="rounded-lg bg-sky-700 px-5 py-2 font-extrabold text-white">{saving ? 'Posting...' : 'Post Balanced RA Bill'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 5: IND AS 115 POCM REVENUE RECOGNITION */}
+      {pocmModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border-2 border-violet-400 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h2 className="text-lg font-extrabold text-slate-900">Ind AS 115 — POCM Revenue &amp; Unbilled Asset</h2>
+              <button type="button" onClick={() => setPocmModalOpen(false)} className="rounded px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100">✕</button>
+            </div>
+            <form onSubmit={handlePostPocm} className="mt-4 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Project *</label>
+                  <input type="text" required value={pocmProject} onChange={(e) => setPocmProject(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Date *</label>
+                  <input type="date" required value={pocmDate} onChange={(e) => setPocmDate(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Total Contract Value (₹) *</label>
+                  <input type="number" step="0.01" min="0" required value={pocmContractVal} onChange={(e) => setPocmContractVal(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Total Estimated Cost (₹) *</label>
+                  <input type="number" step="0.01" min="0" required value={pocmEstCost} onChange={(e) => setPocmEstCost(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Cost Incurred to Date (₹) *</label>
+                  <input type="number" step="0.01" min="0" required value={pocmCostIncurred} onChange={(e) => setPocmCostIncurred(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Already Billed to Date (₹)</label>
+                  <input type="number" step="0.01" min="0" value={pocmBilledToDate} onChange={(e) => setPocmBilledToDate(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
+                </div>
+              </div>
+              <div className="rounded-lg border border-violet-300 bg-violet-50 p-3 font-mono text-[11px] font-bold text-violet-950">
+                Completion: {pocmCalc.pct.toFixed(2)}% | Earned Rev: {formatINR(pocmCalc.revToRecognize)} |{' '}
+                {pocmCalc.contractDiff >= 0 ? 'Unbilled Asset' : 'Unearned Liability'}: {formatINR(Math.abs(pocmCalc.contractDiff))}
+                {pocmCalc.isOnerous ? ` | Onerous Loss Provision: ${formatINR(pocmCalc.onerousLoss)}` : ''}
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setPocmModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700">Cancel</button>
+                <button type="submit" disabled={saving} className="rounded-lg bg-violet-700 px-5 py-2 font-extrabold text-white">{saving ? 'Posting...' : 'Post POCM Entry'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 6: GST / RCM / SEC 17(5) BLOCKED ITC */}
+      {gstModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border-2 border-orange-400 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h2 className="text-lg font-extrabold text-slate-900">GST Rule Entry (RCM / Sec 17(5) Blocked ITC)</h2>
+              <button type="button" onClick={() => setGstModalOpen(false)} className="rounded px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100">✕</button>
+            </div>
+            <form onSubmit={handlePostGstRule} className="mt-4 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Rule Type *</label>
+                  <select value={gstMode} onChange={(e) => setGstMode(e.target.value as 'RCM' | 'ITC_BLOCKED_17_5')} className="w-full rounded border-2 border-slate-300 bg-white px-3 py-2 font-bold">
+                    <option value="RCM">RCM (GTA / Legal / Security)</option>
+                    <option value="ITC_BLOCKED_17_5">Sec 17(5) Blocked ITC (Capitalize)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Division *</label>
+                  <select value={gstDivision} onChange={(e) => setGstDivision(e.target.value as 'EPC_INFRA' | 'REAL_ESTATE')} className="w-full rounded border-2 border-slate-300 bg-white px-3 py-2 font-bold">
+                    <option value="EPC_INFRA">EPC &amp; Infra</option>
+                    <option value="REAL_ESTATE">Real Estate</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Project *</label>
+                  <input type="text" required value={gstProject} onChange={(e) => setGstProject(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Vendor *</label>
+                  <input type="text" required value={gstVendor} onChange={(e) => setGstVendor(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Taxable Value (₹) *</label>
+                  <input type="number" step="0.01" min="0" required value={gstTaxableVal} onChange={(e) => setGstTaxableVal(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">GST Rate % *</label>
+                  <input type="number" step="0.01" min="0" required value={gstRatePct} onChange={(e) => setGstRatePct(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Invoice / Ref No</label>
+                  <input type="text" value={gstRefNo} onChange={(e) => setGstRefNo(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold uppercase">Entry Date *</label>
+                  <input type="date" required value={gstDate} onChange={(e) => setGstDate(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setGstModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700">Cancel</button>
+                <button type="submit" disabled={saving} className="rounded-lg bg-orange-600 px-5 py-2 font-extrabold text-white">{saving ? 'Posting...' : 'Post GST Rule Entry'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 7: MANUAL BALANCED JOURNAL VOUCHER */}
       {jvModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-2xl border-2 border-slate-300 bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b pb-3">
-              <h2 className="text-lg font-extrabold text-slate-900">
-                Post Balanced Journal Voucher (JV)
-              </h2>
-              <button
-                type="button"
-                onClick={() => setJvModalOpen(false)}
-                className="rounded px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100"
-              >
-                ✕
-              </button>
+              <h2 className="text-lg font-extrabold text-slate-900">Post Balanced Journal Voucher (JV)</h2>
+              <button type="button" onClick={() => setJvModalOpen(false)} className="rounded px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100">✕</button>
             </div>
-
             <form onSubmit={handlePostManualJV} className="mt-4 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-bold uppercase">Division *</label>
-                  <select
-                    value={jvDivision}
-                    onChange={(e) =>
-                      setJvDivision(e.target.value as 'EPC_INFRA' | 'REAL_ESTATE')
-                    }
-                    className="w-full rounded border-2 border-slate-300 bg-white px-3 py-2 font-bold"
-                  >
+                  <select value={jvDivision} onChange={(e) => setJvDivision(e.target.value as 'EPC_INFRA' | 'REAL_ESTATE')} className="w-full rounded border-2 border-slate-300 bg-white px-3 py-2 font-bold">
                     <option value="EPC_INFRA">1. EPC &amp; Infrastructure</option>
                     <option value="REAL_ESTATE">2. Real Estate &amp; RERA</option>
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold uppercase">Voucher Date *</label>
-                  <input
-                    type="date"
-                    required
-                    value={jvDate}
-                    onChange={(e) => setJvDate(e.target.value)}
-                    className="w-full rounded border-2 border-slate-300 px-3 py-2"
-                  />
+                  <label className="mb-1 block font-bold uppercase">Cost Classification *</label>
+                  <select value={jvCostType} onChange={(e) => setJvCostType(e.target.value as 'WIP_DIRECT' | 'HO_OVERHEAD')} className="w-full rounded border-2 border-slate-300 bg-white px-3 py-2 font-bold">
+                    <option value="WIP_DIRECT">Direct Project WIP (Capitalize)</option>
+                    <option value="HO_OVERHEAD">HO Overhead (P&amp;L Expense)</option>
+                  </select>
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-bold uppercase">Project Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={jvProject}
-                    onChange={(e) => setJvProject(e.target.value)}
-                    className="w-full rounded border-2 border-slate-300 px-3 py-2"
-                  />
+                  <input type="text" required value={jvProject} onChange={(e) => setJvProject(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold uppercase">Amount (₹) *</label>
-                  <input
-                    type="number"
-                    required
-                    value={jvAmount}
-                    onChange={(e) => setJvAmount(e.target.value)}
-                    className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono font-bold"
-                  />
+                  <input type="number" step="0.01" min="0" required value={jvAmount} onChange={(e) => setJvAmount(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono font-bold" />
                 </div>
               </div>
-
               <div>
-                <label className="mb-1 block font-bold uppercase text-blue-900">
-                  Debit Account Head (Dr) *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={jvDebitHead}
-                  onChange={(e) => setJvDebitHead(e.target.value)}
-                  placeholder="e.g. Site Office Overhead Expense"
-                  className="w-full rounded border-2 border-slate-300 px-3 py-2"
-                />
+                <label className="mb-1 block font-bold uppercase text-blue-900">Debit Account Head (Dr) *</label>
+                <input type="text" required value={jvDebitHead} onChange={(e) => setJvDebitHead(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
               </div>
-
               <div>
-                <label className="mb-1 block font-bold uppercase text-emerald-900">
-                  Credit Account Head (Cr) *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={jvCreditHead}
-                  onChange={(e) => setJvCreditHead(e.target.value)}
-                  placeholder="e.g. Bank Account - EPC Current A/c"
-                  className="w-full rounded border-2 border-slate-300 px-3 py-2"
-                />
+                <label className="mb-1 block font-bold uppercase text-emerald-900">Credit Account Head (Cr) *</label>
+                <input type="text" required value={jvCreditHead} onChange={(e) => setJvCreditHead(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
               </div>
-
               <div>
                 <label className="mb-1 block font-bold uppercase">Narration</label>
-                <input
-                  type="text"
-                  value={jvNarration}
-                  onChange={(e) => setJvNarration(e.target.value)}
-                  className="w-full rounded border-2 border-slate-300 px-3 py-2"
-                />
+                <input type="text" value={jvNarration} onChange={(e) => setJvNarration(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2" />
               </div>
-
               <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setJvModalOpen(false)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-slate-900 px-5 py-2 font-extrabold text-amber-400"
-                >
-                  {saving ? 'Posting...' : 'Post Balanced JV'}
-                </button>
+                <button type="button" onClick={() => setJvModalOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700">Cancel</button>
+                <button type="submit" disabled={saving} className="rounded-lg bg-slate-900 px-5 py-2 font-extrabold text-amber-400">{saving ? 'Posting...' : 'Post Balanced JV'}</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 8: 3-WAY MATCH VERIFICATION */}
+      {matchModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border-2 border-slate-300 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h2 className="text-lg font-extrabold text-slate-900">3-Way Match Check (PO = GRN/SES = Invoice)</h2>
+              <button type="button" onClick={() => setMatchModalOpen(false)} className="rounded px-2 py-1 text-sm font-bold text-slate-500 hover:bg-slate-100">✕</button>
+            </div>
+            <div className="mt-4 space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-bold uppercase">PO Reference No</label>
+                <input type="text" value={mPoNo} onChange={(e) => setMPoNo(e.target.value)} className="w-full rounded border-2 border-slate-300 px-3 py-2 font-mono" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold">PO Ordered Qty</label>
+                  <input type="number" step="0.01" min="0" value={mPoQty} onChange={(e) => setMPoQty(e.target.value)} className="w-full rounded border px-3 py-2 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">PO Approved Rate (₹)</label>
+                  <input type="number" step="0.01" min="0" value={mPoRate} onChange={(e) => setMPoRate(e.target.value)} className="w-full rounded border px-3 py-2 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">GRN / SES Accepted Qty</label>
+                  <input type="number" step="0.01" min="0" value={mGrnQty} onChange={(e) => setMGrnQty(e.target.value)} className="w-full rounded border px-3 py-2 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">Vendor Bill Qty</label>
+                  <input type="number" step="0.01" min="0" value={mBillQty} onChange={(e) => setMBillQty(e.target.value)} className="w-full rounded border px-3 py-2 font-mono" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold">Vendor Bill Rate (₹)</label>
+                  <input type="number" step="0.01" min="0" value={mBillRate} onChange={(e) => setMBillRate(e.target.value)} className="w-full rounded border px-3 py-2 font-mono" />
+                </div>
+              </div>
+              <div
+                className={`rounded-lg border p-3 font-bold ${
+                  matchStatus.state === 'MATCHED'
+                    ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
+                    : matchStatus.state === 'MISMATCH'
+                    ? 'border-rose-400 bg-rose-50 text-rose-900'
+                    : 'border-slate-300 bg-slate-50 text-slate-700'
+                }`}
+              >
+                {matchStatus.text}
+              </div>
+              <div className="flex justify-end pt-2">
+                <button type="button" onClick={() => setMatchModalOpen(false)} className="rounded-lg bg-slate-900 px-5 py-2 font-extrabold text-amber-400">Close</button>
+              </div>
+            </div>
           </div>
         </div>
       )}
