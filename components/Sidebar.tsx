@@ -138,6 +138,7 @@ const PROCUREMENT_NAV: NavItem[] = [
   { label: 'Sub-Contractor Work Orders', href: '/subcontracts', icon: Briefcase, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Service Entry Sheet (SES)', href: '/ses', icon: FileCheck2, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Vendor Master', href: '/vendors', icon: Users, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'PURCHASE_OFFICER'] },
+  { label: 'Vendor Performance Rating', href: '/vendor-rating', icon: Award, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER'] },
 ];
 
 const STORE_INVENTORY_NAV: NavItem[] = [
@@ -185,6 +186,7 @@ const REAL_ESTATE_NAV: NavItem[] = [
   { label: 'Customer Receipts (70/30)', href: '/customer-payments', icon: Receipt, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Customer Ledger', href: '/customer-ledger', icon: FileSearch, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Demand Notes, Snag & Brokers', href: '/re-handover', icon: Home, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'RE_SITE_ENGINEER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
+  { label: 'Society & CAM Billing', href: '/facility-billing', icon: Building2, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Land Bank & PBG / EMD', href: '/contracts-epc', icon: Scale, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Ind AS 115 & RERA Gate', href: '/revenue-recognition', icon: BadgeIndianRupee, roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'RERA Compliance Calendar', href: '/compliance-calendar', icon: CalendarCheck, roles: ['MD', 'ADMIN', 'RE_SALES_MANAGER', 'FINANCE_HEAD', 'ACCOUNTANT', 'EPC_PROJECT_MANAGER'] },
@@ -198,6 +200,7 @@ const CORPORATE_FINANCE_NAV: NavItem[] = [
   { label: 'TDS & GST Reconciliation', href: '/tax-compliance', icon: Scale, roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Fixed Assets & Depreciation', href: '/fixed-assets', icon: Landmark, roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT', 'EPC_PROJECT_MANAGER'] },
   { label: 'Insurance & CAR/WC Register', href: '/insurance-register', icon: ShieldCheck, roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT', 'EPC_PROJECT_MANAGER'] },
+  { label: 'Legal & RERA Cases', href: '/legal-cases', icon: Scale, roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'EPC_PROJECT_MANAGER', 'RE_SALES_MANAGER'] },
   { label: 'Accounting Approval Hub', href: '/finance/approvals', icon: ShieldCheck, roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Bank & Treasury', href: '/bank', icon: Banknote, roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'] },
   { label: 'Loans, EMI & Credit Limits', href: '/loan-tracker', icon: Landmark, roles: ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'] },
