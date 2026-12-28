@@ -25,7 +25,7 @@ export interface AgingRow {
   bucket: '0-30 Days' | '31-60 Days' | '61-90 Days' | '90+ Days';
 }
 
-export function computePnL(rows: LedgerEntry[]): PnLSummary {
+function computePnL(rows: LedgerEntry[]): PnLSummary {
   let totalRevenue = 0;
   let directWipCost = 0;
   let hoOverheads = 0;
