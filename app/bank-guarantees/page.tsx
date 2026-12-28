@@ -1,683 +1,696 @@
-'use client';
+"use client";
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import React, { useEffect, useMemo, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
 import {
   ShieldCheck,
-  Plus,
   AlertTriangle,
-  Landmark,
+  Clock,
+  BadgeIndianRupee,
+  Plus,
   Printer,
-  CheckCircle2,
   RefreshCw,
   Search,
+  Trash2,
   X,
-} from 'lucide-react';
+} from "lucide-react";
 
-type InstrumentType =
-  | 'PERFORMANCE_BG'
-  | 'MOBILIZATION_BG'
-  | 'RETENTION_BG'
-  | 'EMD_BG'
-  | 'EMD_FDR_DD';
-
-type BgStatus = 'ACTIVE' | 'RENEWAL_DUE' | 'EXPIRED' | 'RELEASED' | 'INVOKED';
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
 
 interface ProjectOption {
-  id: string | number;
-  name: string;
-  code?: string;
+  id: number;
+  name?: string;
+  project_name?: string;
 }
 
-interface BankGuarantee {
+interface BankGuaranteeRecord {
   id: string;
-  project_id: string | null;
-  division: string;
-  instrument_type: InstrumentType;
+  project_id: number | null;
+  division: string | null;
+  instrument_type: string;
   bg_number: string;
   issuing_bank: string;
   beneficiary_name: string;
   amount: number;
   cash_margin_pct: number;
   cash_margin_amount: number;
-  issue_date: string;
-  expiry_date: string;
+  issue_date: string | null;
+  expiry_date: string | null;
   claim_expiry_date: string | null;
-  status: BgStatus;
+  status: string;
   remarks: string | null;
+  created_at?: string;
 }
 
-const INSTRUMENT_LABELS: Record<InstrumentType, string> = {
-  PERFORMANCE_BG: 'Performance BG (PBG)',
-  MOBILIZATION_BG: 'Mobilization Advance BG',
-  RETENTION_BG: 'Retention Release BG',
-  EMD_BG: 'Tender EMD (Bank Guarantee)',
-  EMD_FDR_DD: 'Tender EMD (FDR / DD)',
-};
-
 export default function BankGuaranteesPage() {
-  const supabase = createClient();
-
-  const [records, setRecords] = useState<BankGuarantee[]>([]);
+  const [records, setRecords] = useState<BankGuaranteeRecord[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [filterStatus, setFilterStatus] = useState<"ALL" | "ACTIVE" | "EXPIRING" | "EXPIRED" | "RELEASED">("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showModal, setShowModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [form, setForm] = useState({
-    project_id: '',
-    instrument_type: 'PERFORMANCE_BG' as InstrumentType,
-    bg_number: '',
-    issuing_bank: '',
-    beneficiary_name: '',
-    amount: '',
-    cash_margin_pct: '10',
-    issue_date: new Date().toISOString().slice(0, 10),
-    expiry_date: '',
-    claim_expiry_date: '',
-    status: 'ACTIVE' as BgStatus,
-    remarks: '',
+    project_id: "",
+    division: "EPC & Infra",
+    instrument_type: "PBG",
+    bg_number: "",
+    issuing_bank: "",
+    beneficiary_name: "",
+    amount: "",
+    cash_margin_pct: "10",
+    issue_date: new Date().toISOString().split("T")[0],
+    expiry_date: "",
+    claim_expiry_date: "",
+    remarks: "",
   });
 
-  const loadData = async () => {
+  const fetchData = async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [{ data: bgData, error: bgErr }, { data: projData }] = await Promise.all([
+      const [bgRes, projRes] = await Promise.all([
         supabase
-          .from('bank_guarantees')
-          .select('*')
-          .order('expiry_date', { ascending: true }),
-        supabase.from('projects').select('id, name').order('name', { ascending: true }),
+          .from("bank_guarantees")
+          .select("*")
+          .order("expiry_date", { ascending: true, nullsFirst: false })
+          .order("created_at", { ascending: false }),
+        supabase.from("projects").select("*").order("id", { ascending: true }),
       ]);
 
-      if (bgErr) throw bgErr;
-      setRecords((bgData as BankGuarantee[]) || []);
-      setProjects((projData as ProjectOption[]) || []);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to load Bank Guarantees');
+      if (bgRes.error) {
+        setErrorMsg(bgRes.error.message);
+      } else {
+        setRecords((bgRes.data as BankGuaranteeRecord[]) || []);
+      }
+
+      if (!projRes.error && projRes.data) {
+        setProjects(projRes.data as ProjectOption[]);
+      }
+    } catch (err) {
+      console.error(err);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    fetchData();
   }, []);
 
-  const projectNameMap = useMemo(() => {
-    const map = new Map<string, string>();
+  const projectMap = useMemo(() => {
+    const map = new Map<number, string>();
     projects.forEach((p) => {
-      map.set(String(p.id), p.name);
+      map.set(p.id, p.project_name || p.name || `Project #${p.id}`);
     });
     return map;
   }, [projects]);
 
-  const getProjectLabel = (projectId: string | null) => {
-    if (!projectId) return 'General / Pre-Award Tender';
-    return projectNameMap.get(String(projectId)) || projectId;
-  };
+  const today = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }, []);
 
-  const getDaysRemaining = (expiryDate: string) => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const exp = new Date(expiryDate);
-    exp.setHours(0, 0, 0, 0);
-    return Math.ceil((exp.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-  };
+  const enrichedRecords = useMemo(() => {
+    return records.map((r) => {
+      let computedStatus: "ACTIVE" | "EXPIRING" | "EXPIRED" | "RELEASED" = "ACTIVE";
 
-  const kpis = useMemo(() => {
-    const activeList = records.filter((r) => r.status === 'ACTIVE' || r.status === 'RENEWAL_DUE');
-    const totalActiveExposure = activeList.reduce((sum, r) => sum + Number(r.amount || 0), 0);
-    const totalMarginLocked = activeList.reduce(
-      (sum, r) => sum + Number(r.cash_margin_amount || 0),
-      0
-    );
-    const expiringSoon = activeList.filter((r) => {
-      const days = getDaysRemaining(r.expiry_date);
-      return days >= 0 && days <= 30;
-    }).length;
-    const expiredCount = activeList.filter((r) => getDaysRemaining(r.expiry_date) < 0).length;
+      if (r.status === "RELEASED" || r.status === "INVOKED") {
+        computedStatus = "RELEASED";
+      } else if (r.expiry_date) {
+        const exp = new Date(r.expiry_date);
+        exp.setHours(0, 0, 0, 0);
+        const diffDays = Math.ceil((exp.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+        if (diffDays < 0) {
+          computedStatus = "EXPIRED";
+        } else if (diffDays <= 30) {
+          computedStatus = "EXPIRING";
+        }
+      }
 
-    return { totalActiveExposure, totalMarginLocked, expiringSoon, expiredCount };
-  }, [records]);
+      return {
+        ...r,
+        project_label: r.project_id ? projectMap.get(r.project_id) || `Project #${r.project_id}` : "Corporate / General",
+        computedStatus,
+      };
+    });
+  }, [records, projectMap, today]);
 
   const filteredRecords = useMemo(() => {
-    return records.filter((item) => {
-      const projLabel = getProjectLabel(item.project_id).toLowerCase();
-      const q = searchTerm.toLowerCase();
-      const matchesSearch =
-        item.bg_number.toLowerCase().includes(q) ||
-        item.issuing_bank.toLowerCase().includes(q) ||
-        item.beneficiary_name.toLowerCase().includes(q) ||
-        projLabel.includes(q);
-
-      if (!matchesSearch) return false;
-      if (statusFilter === 'ALL') return true;
-      if (statusFilter === 'EXPIRING_30') {
-        const d = getDaysRemaining(item.expiry_date);
-        return (item.status === 'ACTIVE' || item.status === 'RENEWAL_DUE') && d <= 30;
-      }
-      return item.status === statusFilter;
+    return enrichedRecords.filter((r) => {
+      if (filterStatus !== "ALL" && r.computedStatus !== filterStatus) return false;
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        r.bg_number?.toLowerCase().includes(q) ||
+        r.issuing_bank?.toLowerCase().includes(q) ||
+        r.beneficiary_name?.toLowerCase().includes(q) ||
+        r.instrument_type?.toLowerCase().includes(q) ||
+        r.project_label?.toLowerCase().includes(q)
+      );
     });
-  }, [records, searchTerm, statusFilter, projectNameMap]);
+  }, [enrichedRecords, filterStatus, searchQuery]);
+
+  const computedMarginAmount = useMemo(() => {
+    const amt = Number(form.amount) || 0;
+    const pct = Number(form.cash_margin_pct) || 0;
+    return Number(((amt * pct) / 100).toFixed(2));
+  }, [form.amount, form.cash_margin_pct]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setErrorMsg(null);
 
-    try {
-      const payload = {
-        project_id: form.project_id || null,
-        division: 'EPC_INFRA',
+    const amtNum = Number(form.amount);
+    if (!form.bg_number.trim() || !form.issuing_bank.trim() || !form.beneficiary_name.trim() || !amtNum || amtNum <= 0) {
+      setErrorMsg("BG/EMD Number, Issuing Bank, Beneficiary Name aur valid Amount (> 0) zaroori hai.");
+      return;
+    }
+
+    setSubmitting(true);
+    const { error } = await supabase.from("bank_guarantees").insert([
+      {
+        project_id: form.project_id ? Number(form.project_id) : null,
+        division: form.division,
         instrument_type: form.instrument_type,
         bg_number: form.bg_number.trim().toUpperCase(),
         issuing_bank: form.issuing_bank.trim(),
         beneficiary_name: form.beneficiary_name.trim(),
-        amount: Number(form.amount),
-        cash_margin_pct: Number(form.cash_margin_pct || 0),
-        issue_date: form.issue_date,
-        expiry_date: form.expiry_date,
+        amount: amtNum,
+        cash_margin_pct: Number(form.cash_margin_pct) || 0,
+        cash_margin_amount: computedMarginAmount,
+        issue_date: form.issue_date || null,
+        expiry_date: form.expiry_date || null,
         claim_expiry_date: form.claim_expiry_date || null,
-        status: form.status,
+        status: "ACTIVE",
         remarks: form.remarks.trim() || null,
-      };
+      },
+    ]);
 
-      const { error } = await supabase.from('bank_guarantees').insert(payload);
-      if (error) throw error;
+    setSubmitting(false);
 
-      setModalOpen(false);
-      setForm({
-        project_id: '',
-        instrument_type: 'PERFORMANCE_BG',
-        bg_number: '',
-        issuing_bank: '',
-        beneficiary_name: '',
-        amount: '',
-        cash_margin_pct: '10',
-        issue_date: new Date().toISOString().slice(0, 10),
-        expiry_date: '',
-        claim_expiry_date: '',
-        status: 'ACTIVE',
-        remarks: '',
-      });
-      await loadData();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Error saving Bank Guarantee');
-    } finally {
-      setSaving(false);
+    if (error) {
+      setErrorMsg(error.message);
+      return;
     }
+
+    setShowModal(false);
+    setForm({
+      project_id: "",
+      division: "EPC & Infra",
+      instrument_type: "PBG",
+      bg_number: "",
+      issuing_bank: "",
+      beneficiary_name: "",
+      amount: "",
+      cash_margin_pct: "10",
+      issue_date: new Date().toISOString().split("T")[0],
+      expiry_date: "",
+      claim_expiry_date: "",
+      remarks: "",
+    });
+    fetchData();
   };
 
-  const handleStatusUpdate = async (id: string, nextStatus: BgStatus) => {
+  const handleStatusChange = async (id: string, nextStatus: string) => {
     const { error } = await supabase
-      .from('bank_guarantees')
+      .from("bank_guarantees")
       .update({ status: nextStatus })
-      .eq('id', id);
+      .eq("id", id);
     if (!error) {
-      loadData();
+      fetchData();
     }
   };
 
-  const formatINR = (val: number) =>
-    new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 2,
-    }).format(val || 0);
+  const handleDelete = async (id: string) => {
+    const { error } = await supabase
+      .from("bank_guarantees")
+      .delete()
+      .eq("id", id);
+    if (!error) {
+      fetchData();
+    }
+  };
+
+  const activeExposure = enrichedRecords
+    .filter((r) => r.computedStatus !== "RELEASED")
+    .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+
+  const totalMarginLocked = enrichedRecords
+    .filter((r) => r.computedStatus !== "RELEASED")
+    .reduce((sum, r) => sum + (Number(r.cash_margin_amount) || 0), 0);
+
+  const expiringCount = enrichedRecords.filter((r) => r.computedStatus === "EXPIRING").length;
+  const expiredCount = enrichedRecords.filter((r) => r.computedStatus === "EXPIRED").length;
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6 text-slate-900">
+    <div className="space-y-6">
+      {/* Print-Only Corporate Letterhead */}
+      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-6">
+        <h1 className="text-xl font-bold text-slate-900">UNIVERSAL ENGICON PVT LTD</h1>
+        <p className="text-xs text-slate-600">
+          Finance &amp; EPC Governance — Bank Guarantee (BG) &amp; Tender EMD Register
+        </p>
+        <p className="text-xs text-slate-500 mt-1">
+          Printed on: {new Date().toLocaleDateString("en-IN")}
+        </p>
+      </div>
+
       {/* Header */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-900 pb-4">
+      <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div>
-          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-700">
-            <ShieldCheck className="h-4 w-4" />
-            UNIVERSAL ENGICON PVT LTD • EPC INFRA DIVISION
-          </div>
-          <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950">
-            Bank Guarantee (BG) & Tender EMD Register
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            BG &amp; Tender EMD Register
           </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Performance BGs, Tender EMDs, Advance Guarantees, Cash Margin Lock &amp; Expiry Tracking
+          </p>
         </div>
 
-        <div className="flex items-center gap-2 print:hidden">
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            type="button"
+            onClick={fetchData}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+
+          <button
             onClick={() => window.print()}
-            className="inline-flex items-center gap-2 rounded-lg border-2 border-slate-900 bg-white px-4 py-2 text-sm font-bold text-slate-900 transition hover:bg-slate-100"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <Printer className="h-4 w-4" />
-            Print Register
+            Print A4
           </button>
+
           <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-extrabold text-white shadow-sm transition hover:bg-slate-800"
+            onClick={() => {
+              setErrorMsg(null);
+              setShowModal(true);
+            }}
+            className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-sky-800"
           >
             <Plus className="h-4 w-4" />
-            Register New BG / EMD
+            Add BG / EMD
           </button>
         </div>
       </div>
 
-      {errorMsg && (
-        <div className="mb-4 rounded-lg border-2 border-red-600 bg-red-50 p-3 text-sm font-bold text-red-800">
-          {errorMsg}
-        </div>
-      )}
-
-      {/* KPI Strip */}
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border-2 border-slate-900 bg-white p-4 shadow-sm">
-          <div className="text-xs font-extrabold uppercase text-slate-500">
-            Active BG / EMD Exposure
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold uppercase text-slate-500">
+            <span>Active BG / EMD Exposure</span>
+            <ShieldCheck className="h-4 w-4 text-sky-600" />
           </div>
-          <div className="mt-1 text-2xl font-black text-slate-950">
-            {formatINR(kpis.totalActiveExposure)}
-          </div>
+          <p className="mt-2 text-2xl font-bold text-slate-900">
+            ₹{activeExposure.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+          </p>
         </div>
 
-        <div className="rounded-xl border-2 border-slate-900 bg-white p-4 shadow-sm">
-          <div className="text-xs font-extrabold uppercase text-slate-500">
-            Locked Bank Cash Margin
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold uppercase text-slate-500">
+            <span>Cash Margin Locked</span>
+            <BadgeIndianRupee className="h-4 w-4 text-emerald-600" />
           </div>
-          <div className="mt-1 text-2xl font-black text-blue-900">
-            {formatINR(kpis.totalMarginLocked)}
-          </div>
+          <p className="mt-2 text-2xl font-bold text-emerald-700">
+            ₹{totalMarginLocked.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+          </p>
         </div>
 
-        <div className="rounded-xl border-2 border-amber-600 bg-amber-50 p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-extrabold uppercase text-amber-800">
-            <span>Expiring Within 30 Days</span>
-            <AlertTriangle className="h-4 w-4" />
+        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold uppercase text-amber-700">
+            <span>Expiring (&le;30 Days)</span>
+            <Clock className="h-4 w-4 text-amber-600" />
           </div>
-          <div className="mt-1 text-2xl font-black text-amber-950">{kpis.expiringSoon}</div>
+          <p className="mt-2 text-2xl font-bold text-amber-700">{expiringCount}</p>
         </div>
 
-        <div className="rounded-xl border-2 border-red-700 bg-red-50 p-4 shadow-sm">
-          <div className="text-xs font-extrabold uppercase text-red-800">
-            Overdue / Expired (Action Needed)
+        <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold uppercase text-rose-700">
+            <span>Expired / Overdue</span>
+            <AlertTriangle className="h-4 w-4 text-rose-600" />
           </div>
-          <div className="mt-1 text-2xl font-black text-red-950">{kpis.expiredCount}</div>
+          <p className="mt-2 text-2xl font-bold text-rose-700">{expiredCount}</p>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-slate-300 bg-white p-3 print:hidden">
-        <div className="relative min-w-[260px] flex-1">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
+        <div className="relative max-w-xs flex-1">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
             type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search BG No, Bank, Beneficiary, Project..."
-            className="w-full rounded-lg border-2 border-slate-300 py-1.5 pl-9 pr-3 text-sm font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-sky-500 focus:outline-none"
           />
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: 'ALL', label: 'All' },
-            { id: 'ACTIVE', label: 'Active' },
-            { id: 'EXPIRING_30', label: 'Renewal Alert (≤30d)' },
-            { id: 'RELEASED', label: 'Released' },
-          ].map((tab) => (
+        <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-white p-1">
+          {(["ALL", "ACTIVE", "EXPIRING", "EXPIRED", "RELEASED"] as const).map((st) => (
             <button
-              key={tab.id}
-              type="button"
-              onClick={() => setStatusFilter(tab.id)}
-              className={`rounded-lg border-2 px-3 py-1.5 text-xs font-extrabold transition ${
-                statusFilter === tab.id
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:border-slate-900'
+              key={st}
+              onClick={() => setFilterStatus(st)}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                filterStatus === st
+                  ? "bg-sky-700 text-white"
+                  : "text-slate-600 hover:bg-slate-50"
               }`}
             >
-              {tab.label}
+              {st}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Register Table */}
-      <div className="overflow-x-auto rounded-xl border-2 border-slate-900 bg-white shadow-sm">
-        <table className="w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b-2 border-slate-900 bg-slate-900 text-xs font-extrabold uppercase tracking-wider text-white">
-              <th className="p-3">BG / Instrument No.</th>
-              <th className="p-3">Type & Project</th>
-              <th className="p-3">Issuing Bank & Beneficiary</th>
-              <th className="p-3 text-right">Amount & Margin</th>
-              <th className="p-3">Validity / Expiry</th>
-              <th className="p-3">Status</th>
-              <th className="p-3 text-right print:hidden">Action</th>
+      {errorMsg && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 print:hidden">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* Table */}
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-600">
+            <tr>
+              <th className="px-4 py-3">BG / EMD No &amp; Type</th>
+              <th className="px-4 py-3">Project &amp; Division</th>
+              <th className="px-4 py-3">Issuing Bank &amp; Beneficiary</th>
+              <th className="px-4 py-3 text-right">Amount (₹)</th>
+              <th className="px-4 py-3 text-right">Cash Margin</th>
+              <th className="px-4 py-3">Expiry / Claim Date</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3 text-center print:hidden">Action</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200 font-medium">
+          <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={7} className="p-8 text-center font-bold text-slate-500">
-                  Loading Bank Guarantee Register...
+                <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                  Loading Bank Guarantees &amp; EMDs...
                 </td>
               </tr>
             ) : filteredRecords.length === 0 ? (
               <tr>
-                <td colSpan={7} className="p-8 text-center font-bold text-slate-500">
-                  No Bank Guarantees or EMD records found. Click &ldquo;Register New BG / EMD&rdquo; to add.
+                <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                  No Bank Guarantees or EMDs recorded yet.
                 </td>
               </tr>
             ) : (
-              filteredRecords.map((item) => {
-                const daysLeft = getDaysRemaining(item.expiry_date);
-                const isUrgent =
-                  (item.status === 'ACTIVE' || item.status === 'RENEWAL_DUE') && daysLeft <= 30;
-
-                return (
-                  <tr key={item.id} className="hover:bg-slate-50">
-                    <td className="p-3 align-top">
-                      <div className="font-mono font-black text-slate-950">{item.bg_number}</div>
-                      <div className="mt-0.5 text-xs text-slate-500">Issued: {item.issue_date}</div>
-                    </td>
-
-                    <td className="p-3 align-top">
-                      <span className="inline-block rounded border border-slate-300 bg-slate-100 px-2 py-0.5 text-xs font-extrabold text-slate-800">
-                        {INSTRUMENT_LABELS[item.instrument_type]}
-                      </span>
-                      <div className="mt-1 font-bold text-slate-900">
-                        {getProjectLabel(item.project_id)}
-                      </div>
-                    </td>
-
-                    <td className="p-3 align-top">
-                      <div className="flex items-center gap-1.5 font-extrabold text-slate-900">
-                        <Landmark className="h-3.5 w-3.5 text-slate-600" />
-                        {item.issuing_bank}
-                      </div>
-                      <div className="mt-0.5 text-xs text-slate-600">
-                        To: {item.beneficiary_name}
-                      </div>
-                    </td>
-
-                    <td className="p-3 text-right align-top">
-                      <div className="font-black text-slate-950">{formatINR(item.amount)}</div>
-                      <div className="text-xs text-slate-600">
-                        Margin ({item.cash_margin_pct}%): {formatINR(item.cash_margin_amount)}
-                      </div>
-                    </td>
-
-                    <td className="p-3 align-top">
-                      <div className="font-bold text-slate-900">Exp: {item.expiry_date}</div>
-                      {item.claim_expiry_date && (
-                        <div className="text-xs text-slate-500">
-                          Claim: {item.claim_expiry_date}
-                        </div>
-                      )}
-                      {item.status !== 'RELEASED' && (
-                        <div
-                          className={`mt-1 inline-block rounded px-2 py-0.5 text-xs font-extrabold ${
-                            daysLeft < 0
-                              ? 'bg-red-100 text-red-800'
-                              : isUrgent
-                              ? 'bg-amber-100 text-amber-900'
-                              : 'bg-emerald-100 text-emerald-800'
-                          }`}
-                        >
-                          {daysLeft < 0
-                            ? `Expired ${Math.abs(daysLeft)}d ago`
-                            : `${daysLeft} days left`}
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="p-3 align-top">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
-                          item.status === 'RELEASED'
-                            ? 'bg-slate-200 text-slate-800'
-                            : item.status === 'EXPIRED' || item.status === 'INVOKED'
-                            ? 'bg-red-100 text-red-800'
-                            : 'bg-emerald-100 text-emerald-900'
-                        }`}
-                      >
-                        {item.status}
-                      </span>
-                    </td>
-
-                    <td className="p-3 text-right align-top print:hidden">
-                      {item.status !== 'RELEASED' && (
-                        <div className="flex justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleStatusUpdate(item.id, 'RENEWAL_DUE')}
-                            title="Flag for Renewal"
-                            className="rounded border border-amber-600 px-2 py-1 text-xs font-bold text-amber-800 hover:bg-amber-50"
-                          >
-                            <RefreshCw className="inline h-3 w-3" /> Renew
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleStatusUpdate(item.id, 'RELEASED')}
-                            title="Mark BG Released by Client"
-                            className="rounded border border-emerald-700 px-2 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-50"
-                          >
-                            <CheckCircle2 className="inline h-3 w-3" /> Release
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
+              filteredRecords.map((row) => (
+                <tr key={row.id} className="hover:bg-slate-50/70">
+                  <td className="whitespace-nowrap px-4 py-3">
+                    <div className="font-mono text-xs font-bold text-sky-700">{row.bg_number}</div>
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      {row.instrument_type}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-medium text-slate-900">{row.project_label}</div>
+                    <div className="text-xs text-slate-500">{row.division || "EPC & Infra"}</div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-medium text-slate-800">{row.issuing_bank}</div>
+                    <div className="text-xs text-slate-500">To: {row.beneficiary_name}</div>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right font-bold text-slate-900">
+                    ₹{Number(row.amount || 0).toLocaleString("en-IN")}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right text-xs text-slate-700">
+                    <div className="font-semibold text-emerald-700">
+                      ₹{Number(row.cash_margin_amount || 0).toLocaleString("en-IN")}
+                    </div>
+                    <div className="text-slate-400">({row.cash_margin_pct || 0}%)</div>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600">
+                    <div className={row.computedStatus === "EXPIRED" ? "font-bold text-rose-700" : ""}>
+                      Exp: {row.expiry_date || "—"}
+                    </div>
+                    <div className="text-slate-400">Claim: {row.claim_expiry_date || "—"}</div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <select
+                      value={row.status}
+                      onChange={(e) => handleStatusChange(row.id, e.target.value)}
+                      className={`rounded-md border px-2 py-1 text-xs font-semibold print:border-0 print:bg-transparent ${
+                        row.computedStatus === "EXPIRED"
+                          ? "border-rose-200 bg-rose-50 text-rose-700"
+                          : row.computedStatus === "EXPIRING"
+                          ? "border-amber-200 bg-amber-50 text-amber-700"
+                          : row.computedStatus === "RELEASED"
+                          ? "border-slate-200 bg-slate-100 text-slate-700"
+                          : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
+                      <option value="ACTIVE">ACTIVE</option>
+                      <option value="RELEASED">RELEASED</option>
+                      <option value="INVOKED">INVOKED</option>
+                    </select>
+                  </td>
+                  <td className="px-4 py-3 text-center print:hidden">
+                    <button
+                      onClick={() => handleDelete(row.id)}
+                      className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </td>
+                </tr>
+              ))
             )}
           </tbody>
         </table>
       </div>
 
-      {/* A4 Print Approval Footer */}
-      <div className="mt-10 hidden grid-cols-3 gap-8 border-t-2 border-slate-900 pt-8 text-center text-xs font-extrabold uppercase print:grid">
-        <div>Prepared By (Accounts / Tender Cell)</div>
-        <div>Verified By (Finance Head)</div>
-        <div>Approved By (Managing Director)</div>
+      {/* Print-Only Signature Block */}
+      <div className="hidden print:grid mt-16 grid-cols-3 gap-8 text-center text-xs text-slate-800">
+        <div className="border-t border-slate-800 pt-2 font-semibold">Prepared By (Accounts)</div>
+        <div className="border-t border-slate-800 pt-2 font-semibold">Finance Head</div>
+        <div className="border-t border-slate-800 pt-2 font-semibold">Managing Director</div>
       </div>
 
-      {/* Add Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border-2 border-slate-900 bg-white p-6 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between border-b-2 border-slate-200 pb-3">
-              <h2 className="text-lg font-black text-slate-950">
-                Register Bank Guarantee / EMD Instrument
+      {/* Modal: Add BG / EMD */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 print:hidden">
+          <div className="w-full max-w-xl rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+              <h2 className="text-lg font-semibold text-slate-900">
+                Register Bank Guarantee / Tender EMD
               </h2>
               <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+                onClick={() => setShowModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <form onSubmit={handleSubmit} className="space-y-4 p-6">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Instrument Type *
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                    Instrument Type
                   </label>
                   <select
-                    required
                     value={form.instrument_type}
-                    onChange={(e) =>
-                      setForm({ ...form, instrument_type: e.target.value as InstrumentType })
-                    }
-                    className="w-full rounded-lg border-2 border-slate-400 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    onChange={(e) => setForm({ ...form, instrument_type: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
                   >
-                    {Object.entries(INSTRUMENT_LABELS).map(([k, label]) => (
-                      <option key={k} value={k}>
-                        {label}
-                      </option>
-                    ))}
+                    <option value="PBG">Performance BG (PBG)</option>
+                    <option value="EMD">Tender EMD</option>
+                    <option value="APG">Advance Payment BG</option>
+                    <option value="RETENTION_BG">Retention BG</option>
+                    <option value="FD_LIEN">FD / TDR Lien</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    EPC Project (Optional for Tender EMD)
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                    Division
+                  </label>
+                  <select
+                    value={form.division}
+                    onChange={(e) => setForm({ ...form, division: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
+                  >
+                    <option value="EPC & Infra">EPC &amp; Infra</option>
+                    <option value="Real Estate">Real Estate</option>
+                    <option value="Corporate">Corporate</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                    Linked Project
                   </label>
                   <select
                     value={form.project_id}
                     onChange={(e) => setForm({ ...form, project_id: e.target.value })}
-                    className="w-full rounded-lg border-2 border-slate-400 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
                   >
-                    <option value="">-- Pre-Award / General Tender --</option>
+                    <option value="">Corporate / General</option>
                     {projects.map((p) => (
-                      <option key={String(p.id)} value={String(p.id)}>
-                        {p.name}
+                      <option key={p.id} value={p.id}>
+                        {p.project_name || p.name || `Project #${p.id}`}
                       </option>
                     ))}
                   </select>
                 </div>
+              </div>
 
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    BG / FDR / DD Number *
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                    BG / EMD Number
                   </label>
                   <input
-                    required
                     type="text"
+                    required
+                    placeholder="e.g. SBI/BG/2026/00142"
                     value={form.bg_number}
                     onChange={(e) => setForm({ ...form, bg_number: e.target.value })}
-                    placeholder="e.g. 0042BG00091826"
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 font-mono text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase focus:border-sky-500 focus:outline-none"
                   />
                 </div>
-
                 <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Issuing Bank & Branch *
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                    Issuing Bank
                   </label>
                   <input
-                    required
                     type="text"
+                    required
+                    placeholder="e.g. State Bank of India, Patna"
                     value={form.issuing_bank}
                     onChange={(e) => setForm({ ...form, issuing_bank: e.target.value })}
-                    placeholder="e.g. SBI Commercial Branch, Patna"
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
                   />
                 </div>
+              </div>
 
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Beneficiary (Client / Department Name) *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={form.beneficiary_name}
-                    onChange={(e) => setForm({ ...form, beneficiary_name: e.target.value })}
-                    placeholder="e.g. Executive Engineer, RCD / NHAI / BUIDCo"
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                  Beneficiary / Authority Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Executive Engineer, RCD Bihar / NHAI"
+                  value={form.beneficiary_name}
+                  onChange={(e) => setForm({ ...form, beneficiary_name: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
+                />
+              </div>
 
+              <div className="grid grid-cols-3 gap-3 rounded-lg border border-sky-100 bg-sky-50/50 p-3">
                 <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    BG / EMD Amount (₹) *
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-600">
+                    BG Amount (₹)
                   </label>
                   <input
-                    required
                     type="number"
-                    step="0.01"
-                    min="1"
+                    step="any"
+                    required
                     value={form.amount}
                     onChange={(e) => setForm({ ...form, amount: e.target.value })}
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-sky-500 focus:outline-none"
                   />
                 </div>
-
                 <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Bank Cash Margin (%)
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-slate-600">
+                    Cash Margin %
                   </label>
                   <input
                     type="number"
-                    step="0.01"
-                    min="0"
-                    max="100"
+                    step="any"
                     value={form.cash_margin_pct}
                     onChange={(e) => setForm({ ...form, cash_margin_pct: e.target.value })}
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-sky-500 focus:outline-none"
                   />
                 </div>
-
                 <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Issue Date *
+                  <label className="mb-1 block text-[11px] font-semibold uppercase text-emerald-700">
+                    Margin Locked (Auto)
+                  </label>
+                  <div className="rounded-md border border-emerald-200 bg-white px-2.5 py-1.5 text-sm font-bold text-emerald-700">
+                    ₹{computedMarginAmount.toLocaleString("en-IN")}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                    Issue Date
                   </label>
                   <input
-                    required
                     type="date"
                     value={form.issue_date}
                     onChange={(e) => setForm({ ...form, issue_date: e.target.value })}
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
                   />
                 </div>
-
                 <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Expiry Date *
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                    Expiry Date
                   </label>
                   <input
-                    required
                     type="date"
+                    required
                     value={form.expiry_date}
                     onChange={(e) => setForm({ ...form, expiry_date: e.target.value })}
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
                   />
                 </div>
-
                 <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Claim Expiry Date (Optional)
+                  <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                    Claim Expiry Date
                   </label>
                   <input
                     type="date"
                     value={form.claim_expiry_date}
                     onChange={(e) => setForm({ ...form, claim_expiry_date: e.target.value })}
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-extrabold uppercase text-slate-700">
-                    Remarks
-                  </label>
-                  <input
-                    type="text"
-                    value={form.remarks}
-                    onChange={(e) => setForm({ ...form, remarks: e.target.value })}
-                    placeholder="Agreement No. / Tender Ref"
-                    className="w-full rounded-lg border-2 border-slate-400 px-3 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 border-t-2 border-slate-200 pt-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                  Remarks / Tender Ref
+                </label>
+                <input
+                  type="text"
+                  placeholder="Tender NIT No, Renewal notes, or Bank limit details"
+                  value={form.remarks}
+                  onChange={(e) => setForm({ ...form, remarks: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="rounded-lg border-2 border-slate-400 px-4 py-2 text-sm font-extrabold text-slate-700 hover:bg-slate-100"
+                  onClick={() => setShowModal(false)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-extrabold text-white hover:bg-slate-800 disabled:opacity-50"
+                  disabled={submitting}
+                  className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800 disabled:opacity-60"
                 >
-                  {saving ? 'Saving...' : 'Save BG / EMD Record'}
+                  {submitting ? "Saving..." : "Save BG / EMD"}
                 </button>
               </div>
             </form>
