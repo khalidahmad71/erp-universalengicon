@@ -55,7 +55,7 @@ function computePnL(rows: LedgerEntry[]): PnLSummary {
   };
 }
 
-export function computeAging(rows: LedgerEntry[]): AgingRow[] {
+function computeAging(rows: LedgerEntry[]): AgingRow[] {
   const map = new Map<string, { type: 'DEBTOR' | 'CREDITOR'; net: number; lastDate: string }>();
   const today = Date.now();
 
