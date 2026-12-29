@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { logAuditEvent } from '@/lib/auditLogger';
 import { normalizeErpRole, setErpRoleCookieClient, clearErpRoleCookieClient } from '@/lib/rbac';
 import PoExtrasPanel, { PoExtrasData, PoQrVerificationStamp } from '@/components/PoExtrasPanel';
+import PoTermsBuilder from '@/components/PoTermsBuilder';
 import {
   FileCheck2,
   Plus,
@@ -86,6 +87,7 @@ interface PurchaseOrderRecord {
   advance_bg_required: boolean;
   advance_bg_details: string;
   ld_clause: string;
+  terms_and_conditions?: string | null;
   freight_charges: number;
   freight_gst_rate: number;
   loading_packaging_charges: number;
@@ -365,6 +367,7 @@ export default function PurchaseOrderApprovalPage() {
     advance_bg_required: false,
     advance_bg_details: '',
     ld_clause: '0.5% per week of delay, max 5%',
+    terms_and_conditions: '',
     freight_charges: 0,
     freight_gst_rate: 18,
     loading_packaging_charges: 0,
@@ -520,6 +523,7 @@ export default function PurchaseOrderApprovalPage() {
           advance_bg_required: Boolean(row.advance_bg_required ?? false),
           advance_bg_details: String(row.advance_bg_details || ''),
           ld_clause: String(row.ld_clause || '0.5% per week of delay, max 5%'),
+          terms_and_conditions: row.terms_and_conditions ? String(row.terms_and_conditions) : null,
           freight_charges: Number(row.freight_charges ?? 0),
           freight_gst_rate: Number(row.freight_gst_rate ?? 18),
           loading_packaging_charges: Number(row.loading_packaging_charges ?? 0),
@@ -646,6 +650,7 @@ export default function PurchaseOrderApprovalPage() {
       advance_bg_required: false,
       advance_bg_details: '',
       ld_clause: '0.5% per week of delay, max 5%',
+      terms_and_conditions: '',
       freight_charges: 0,
       freight_gst_rate: 18,
       loading_packaging_charges: 0,
@@ -937,6 +942,7 @@ export default function PurchaseOrderApprovalPage() {
         advance_bg_required: Boolean(poForm.advance_bg_required),
         advance_bg_details: poForm.advance_bg_details.trim(),
         ld_clause: poForm.ld_clause.trim(),
+        terms_and_conditions: poForm.terms_and_conditions.trim() || null,
         freight_charges: Number(poForm.freight_charges || 0),
         freight_gst_rate: Number(poForm.freight_gst_rate || 0),
         loading_packaging_charges: Number(poForm.loading_packaging_charges || 0),
@@ -1467,7 +1473,7 @@ export default function PurchaseOrderApprovalPage() {
                   Issue New Purchase Order — UNIVERSAL ENGICON PVT LTD
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Mandatory Approved MR/Indent + Auto GST/HSN + Freight/Loading GST + Payment Split + Advance BG + Split Delivery Lots
+                  Mandatory Approved MR/Indent + Auto GST/HSN + Freight/Loading GST + Payment Split + Advance BG + Terms Checklist
                 </p>
               </div>
               <button
@@ -2045,6 +2051,14 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
               </div>
 
+              {/* STANDARD TERMS & CONDITIONS PRESET + CHECKLIST BUILDER */}
+              <PoTermsBuilder
+                value={poForm.terms_and_conditions}
+                onChange={(formatted) =>
+                  setPoForm((prev) => ({ ...prev, terms_and_conditions: formatted }))
+                }
+              />
+
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
                 <button
                   type="button"
@@ -2090,6 +2104,18 @@ export default function PurchaseOrderApprovalPage() {
                 <div><strong>LD Clause:</strong> {reviewPO.ld_clause}</div>
                 <div><strong>QC / Tolerance:</strong> {reviewPO.mtc_required ? 'MTC Mandatory' : 'Standard'} • ±{reviewPO.tolerance_pct}%</div>
               </div>
+
+              {reviewPO.terms_and_conditions && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <div className="font-bold uppercase text-slate-700 mb-1">
+                    Selected Terms &amp; Conditions
+                  </div>
+                  <div className="whitespace-pre-line text-[11px] text-slate-700 leading-relaxed">
+                    {reviewPO.terms_and_conditions}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block font-bold text-slate-700 uppercase mb-1">Approver Remarks</label>
                 <textarea
@@ -2299,14 +2325,20 @@ export default function PurchaseOrderApprovalPage() {
                 </div>
               </div>
 
-              {/* FULL STANDARD EPC TERMS & CONDITIONS BLOCK */}
+              {/* TERMS & CONDITIONS BLOCK (PO-SPECIFIC CHECKLIST OR FALLBACK) */}
               <div className="border border-slate-300 rounded p-3 text-[10px] leading-relaxed text-slate-700 space-y-1">
-                <div className="font-extrabold uppercase text-slate-900">Standard EPC Terms &amp; Conditions</div>
-                <p><strong>1. Quality &amp; Inspection:</strong> All supplies must conform to {printPO.is_code_spec || 'applicable IS Codes'}. {printPO.mtc_required ? 'Valid Mill Test Certificate (MTC) and third-party lab clearance are mandatory prior to GRN acceptance.' : 'Material is subject to site inspection.'} Quantity tolerance: ±{printPO.tolerance_pct}%.</p>
-                <p><strong>2. Payment &amp; Advance BG:</strong> {printPO.payment_advance_pct}% Advance / {printPO.payment_delivery_pct}% on GRN / {printPO.payment_final_pct}% Final. {printPO.advance_bg_required ? `Advance Bank Guarantee mandatory (${printPO.advance_bg_details || 'to be submitted prior to release'}).` : ''}</p>
-                <p><strong>3. Liquidated Damages (LD):</strong> Delay beyond the committed delivery schedule attracts LD of {printPO.ld_clause}. Time is of the essence of this Purchase Order.</p>
-                <p><strong>4. Indemnity &amp; Statutory Compliance:</strong> The Supplier shall indemnify Universal Engicon Pvt. Ltd. against all third-party claims, statutory defaults (GST, E-Way Bill, PF/ESIC), and defective material losses during transit and warranty period.</p>
-                <p><strong>5. Arbitration &amp; Jurisdiction:</strong> Any dispute arising out of this PO shall be referred to a sole arbitrator appointed in accordance with the Arbitration and Conciliation Act, 1996. Subject strictly to the exclusive jurisdiction of the courts at <strong>Patna, Bihar</strong>.</p>
+                <div className="font-extrabold uppercase text-slate-900">Terms &amp; Conditions</div>
+                {printPO.terms_and_conditions ? (
+                  <div className="whitespace-pre-line">{printPO.terms_and_conditions}</div>
+                ) : (
+                  <>
+                    <p><strong>1. Quality &amp; Inspection:</strong> All supplies must conform to {printPO.is_code_spec || 'applicable IS Codes'}. {printPO.mtc_required ? 'Valid Mill Test Certificate (MTC) and third-party lab clearance are mandatory prior to GRN acceptance.' : 'Material is subject to site inspection.'} Quantity tolerance: ±{printPO.tolerance_pct}%.</p>
+                    <p><strong>2. Payment &amp; Advance BG:</strong> {printPO.payment_advance_pct}% Advance / {printPO.payment_delivery_pct}% on GRN / {printPO.payment_final_pct}% Final. {printPO.advance_bg_required ? `Advance Bank Guarantee mandatory (${printPO.advance_bg_details || 'to be submitted prior to release'}).` : ''}</p>
+                    <p><strong>3. Liquidated Damages (LD):</strong> Delay beyond the committed delivery schedule attracts LD of {printPO.ld_clause}. Time is of the essence of this Purchase Order.</p>
+                    <p><strong>4. Indemnity &amp; Statutory Compliance:</strong> The Supplier shall indemnify Universal Engicon Pvt. Ltd. against all third-party claims, statutory defaults (GST, E-Way Bill, PF/ESIC), and defective material losses during transit and warranty period.</p>
+                    <p><strong>5. Arbitration &amp; Jurisdiction:</strong> Any dispute arising out of this PO shall be referred to a sole arbitrator appointed in accordance with the Arbitration and Conciliation Act, 1996. Subject strictly to the exclusive jurisdiction of the courts at <strong>Patna, Bihar</strong>.</p>
+                  </>
+                )}
               </div>
 
               <div className="pt-4 border-t border-slate-300 flex items-end justify-between gap-4 text-[11px]">
