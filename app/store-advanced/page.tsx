@@ -90,4 +90,13 @@ function computeAging(rows: LedgerEntry[]): AgingRow[] {
         bucket,
       };
     });
+}export default function StoreAdvancedPage() {
+  return (
+    <div className="p-6">
+      <h1 className="text-2xl font-bold">Store Advanced</h1>
+      <p className="text-sm text-gray-500 mt-2">
+        P&amp;L and Aging analytics module.
+      </p>
+    </div>
+  );
 }
