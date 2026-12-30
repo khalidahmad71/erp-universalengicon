@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import React, { useEffect, useState, Suspense } from 'react';
+import React, { useEffect, useMemo, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -33,94 +33,94 @@ import {
 const HR_APPROVER_ROLES: ErpRole[] = ['HR_MANAGER', 'MD', 'ADMIN'];
 const FINANCE_POST_ROLES: ErpRole[] = ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'];
 
-const CONSTRUCTION_DESIGNATIONS = [
-  // Top Management
+const FALLBACK_DESIGNATIONS = [
+  // Management
   'Managing Director (MD)',
   'Director',
   'Chief Executive Officer (CEO)',
   'Chief Operating Officer (COO)',
+  // Accounts & Finance
   'Chief Financial Officer (CFO)',
-  'General Manager (GM) - Projects',
-  'General Manager (GM) - Operations',
-  // Projects & Civil Site Execution
-  'VP - Projects',
-  'Project Director',
-  'Construction Manager',
-  'Project Manager (Civil)',
-  'Deputy Project Manager',
-  'Assistant Project Manager (APM)',
-  'Senior Civil Site Engineer',
-  'Civil Site Engineer',
-  'Junior Civil Site Engineer',
-  'Structural Engineer',
-  'Surveyor / Land Surveyor',
-  'Site Supervisor',
-  'General Foreman',
-  'Bar Bending / Shuttering Foreman',
-  // Architecture, Design & MEP
-  'Chief Architect',
-  'Senior Architect',
-  'Architect',
-  'CAD / AutoCAD Draftsman',
-  'Electrical Engineer',
-  'MEP / Plumbing & HVAC Engineer',
-  // Planning, QS, Billing & Contracts
-  'Planning Manager',
-  'Planning Engineer',
-  'Contracts Manager',
-  'Senior QS / Billing Engineer',
-  'QS / Billing Engineer',
-  'Estimator / Tendering Engineer',
-  // QA / QC & EHS Safety
-  'QA / QC Manager',
-  'QA / QC Engineer',
-  'Lab Technician (Concrete & Material)',
-  'EHS / Safety Manager',
-  'Safety Officer (EHS)',
-  'Safety Supervisor',
-  // Procurement, Purchase & Stores
-  'VP - Procurement',
-  'Purchase Manager',
-  'Assistant Purchase Manager',
-  'Purchase Officer',
-  'Material Engineer',
-  'Store Manager',
-  'Central Store Keeper',
-  'Store Assistant',
-  // Real Estate Sales, CRM & Land/RERA
-  'VP - Sales & Marketing',
-  'Real Estate Sales Manager',
-  'Senior Sales Executive',
-  'Sales Executive',
-  'CRM Manager / Executive',
-  'Land & RERA Liaison Officer',
-  // Finance, Accounts & Compliance
-  'Finance Head / Finance Manager',
-  'Senior GST & Project Accountant',
+  'Vice President - Finance (VP Finance)',
+  'General Manager - Finance & Accounts',
+  'Finance Controller',
+  'Finance Manager',
+  'Assistant Finance Manager (AFM)',
+  'Senior Accounts Manager',
+  'Accounts Manager',
+  'Senior Accountant',
   'Accountant',
   'Accounts Executive',
-  'Legal / Compliance Officer',
-  'Company Secretary (CS)',
-  // HR, Admin & IT / ERP
+  'Junior Accountant / Accounts Assistant',
+  'Tax & GST Manager (GST / TDS / ITR)',
+  'GST & Tax Compliance Executive',
+  'Internal Auditor / Audit Officer',
+  'Billing & Costing Manager (RA Bills / BOQ)',
+  'Billing Executive (Contractor & Client Billing)',
+  'RERA & Escrow Compliance Officer',
+  'Accounts Payable (AP) Executive (Vendor Payments)',
+  'Accounts Receivable (AR) Executive (Collections)',
+  'Payroll & Statutory Executive (PF / ESIC / Salary)',
+  'Cashier / Site Petty Cash Officer',
+  // Engineering & Projects
+  'VP - Projects & Construction',
+  'General Manager - Projects (GM Projects)',
+  'Project Director / Head of Engineering',
+  'Senior Project Manager (SPM)',
+  'Project Manager (PM)',
+  'Construction Manager / Site In-Charge',
+  'Senior Site Engineer (Civil / Infra)',
+  'Site Engineer (Civil / Execution)',
+  'Junior Engineer (JE) / Site Supervisor',
+  'Planning & Scheduling Manager (MSP / Primavera)',
+  'QS & Billing Engineer (BOQ / MB / RA Bills)',
+  'QA / QC Manager (Quality Control)',
+  'QA / QC Engineer & Lab Technician',
+  'MEP Manager (Electrical / Plumbing / Fire / HVAC)',
+  'MEP Site Engineer',
+  'Safety Manager / EHS Officer',
+  'Architect / AutoCAD Draftsman',
+  'Land Surveyor',
+  'Plant & Machinery (P&M) In-Charge',
+  // Procurement & Store
+  'VP - Procurement & Contracts',
+  'General Manager - Procurement',
+  'Contracts & Tendering Manager',
+  'Purchase Manager',
+  'Assistant Purchase Manager',
+  'Purchase Officer / Material Engineer',
+  'Purchase Executive',
+  'Central Store Manager',
+  'Site Storekeeper / Store Assistant',
+  // HR & Admin
+  'Head of HR & Administration',
   'HR Manager',
-  'HR & Admin Executive',
-  'Admin Manager',
-  'IT Manager',
-  'ERP / Systems Administrator',
-  'Receptionist / Front Desk Executive',
+  'HR Executive (Onboarding & Attendance)',
+  'Admin & Facility Manager',
+  'Admin Executive / Site Timekeeper',
+  'Legal & Liaison Officer (RERA / Govt Approvals)',
+  // Sales & CRM
+  'VP - Sales & Marketing',
+  'Sales Head / GM Sales',
+  'Sales Manager',
+  'CRM Manager (Allotment / Demand / Handover)',
+  'CRM Executive',
+  'Sales Executive / Relationship Manager',
+  'Channel Partner / Marketing Manager',
+  // IT & Systems
+  'IT Head / Systems Manager',
+  'ERP Administrator / IT Provisioning',
+  'IT Support Executive',
 ];
 
-const DEPARTMENTS = [
-  'Top Management',
-  'Civil Execution',
-  'Architecture, Design & MEP',
-  'Electrical & MEP',
-  'Planning, QS & Contracts',
-  'QA / QC & Safety',
-  'Stores & Procurement',
-  'Real Estate Sales, CRM & Land',
-  'Finance, Accounts & Compliance',
-  'HR, Admin & IT',
+const FALLBACK_DEPARTMENTS = [
+  'Management',
+  'Accounts & Finance',
+  'Engineering & Projects',
+  'Procurement & Store',
+  'HR & Admin',
+  'Sales & CRM',
+  'IT & Systems',
 ];
 
 const LABOR_CATEGORIES = [
@@ -131,6 +131,17 @@ const LABOR_CATEGORIES = [
   'Unskilled Helper / Beldar',
   'Machine Operator',
 ] as const;
+
+interface DesignationMasterRecord {
+  id: number;
+  code: string;
+  title: string;
+  department: string;
+  role_code: string;
+  level_rank: number;
+  approval_limit: number;
+  is_active: boolean;
+}
 
 interface EmployeeRecord {
   id?: string;
@@ -210,6 +221,7 @@ function UnifiedHRModulePageContent() {
   const [role, setRole] = useState<ErpRole | null>(null);
   const [activeTab, setActiveTab] = useState<HrTabType>('MASTER');
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
+  const [designationsMaster, setDesignationsMaster] = useState<DesignationMasterRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -248,8 +260,8 @@ function UnifiedHRModulePageContent() {
   const [newEmp, setNewEmp] = useState<EmployeeRecord>({
     employee_code: 'UEPL-EMP-001',
     full_name: '',
-    designation: 'Senior Civil Site Engineer',
-    department: 'Civil Execution',
+    designation: 'Senior Site Engineer (Civil / Infra)',
+    department: 'Engineering & Projects',
     project_site: 'PAT-SITE-01',
     joining_date: new Date().toISOString().slice(0, 10),
     mobile: '',
@@ -273,6 +285,35 @@ function UnifiedHRModulePageContent() {
     el_balance: 15,
     status: 'PENDING_HR_APPROVAL',
   });
+
+  // Dynamic Department & Designation Lists from public.designations
+  const availableDepartments = useMemo(() => {
+    if (designationsMaster.length === 0) return FALLBACK_DEPARTMENTS;
+    const uniqueDepts = Array.from(new Set(designationsMaster.map((d) => d.department)));
+    return uniqueDepts.length > 0 ? uniqueDepts : FALLBACK_DEPARTMENTS;
+  }, [designationsMaster]);
+
+  const filteredDesignations = useMemo(() => {
+    if (designationsMaster.length === 0) return FALLBACK_DESIGNATIONS;
+    const byDept = designationsMaster
+      .filter((d) => d.department === newEmp.department)
+      .map((d) => d.title);
+    if (byDept.length > 0) return byDept;
+    return designationsMaster.map((d) => d.title);
+  }, [designationsMaster, newEmp.department]);
+
+  const handleDepartmentChange = (selectedDept: string) => {
+    if (designationsMaster.length > 0) {
+      const firstMatch = designationsMaster.find((d) => d.department === selectedDept);
+      setNewEmp((prev) => ({
+        ...prev,
+        department: selectedDept,
+        designation: firstMatch ? firstMatch.title : prev.designation,
+      }));
+    } else {
+      setNewEmp((prev) => ({ ...prev, department: selectedDept }));
+    }
+  };
 
   // Labor Muster Roll State
   const [musterDate, setMusterDate] = useState(new Date().toISOString().slice(0, 10));
@@ -327,6 +368,32 @@ function UnifiedHRModulePageContent() {
   const [payrollHrApproved, setPayrollHrApproved] = useState(false);
   const [payrollLoading, setPayrollLoading] = useState(false);
 
+  const loadDesignations = async () => {
+    const { data, error } = await supabase
+      .from('designations')
+      .select('*')
+      .eq('is_active', true)
+      .order('department', { ascending: true })
+      .order('level_rank', { ascending: true })
+      .order('title', { ascending: true });
+
+    if (!error && data && data.length > 0) {
+      const list = data as DesignationMasterRecord[];
+      setDesignationsMaster(list);
+      setNewEmp((prev) => {
+        const hasCurrentDept = list.some((d) => d.department === prev.department);
+        const targetDept = hasCurrentDept ? prev.department : list[0].department;
+        const deptRows = list.filter((d) => d.department === targetDept);
+        const hasCurrentDesig = deptRows.some((d) => d.title === prev.designation);
+        return {
+          ...prev,
+          department: targetDept,
+          designation: hasCurrentDesig ? prev.designation : deptRows[0].title,
+        };
+      });
+    }
+  };
+
   const loadEmployees = async () => {
     setLoading(true);
     const { data, error } = await supabase
@@ -380,6 +447,7 @@ function UnifiedHRModulePageContent() {
   };
 
   useEffect(() => {
+    loadDesignations();
     loadEmployees();
     loadLeaves();
     loadAdvances();
@@ -1036,18 +1104,28 @@ function UnifiedHRModulePageContent() {
               <input required type="text" placeholder="e.g. Er. Amitabh Sinha" value={newEmp.full_name} onChange={(e) => setNewEmp({ ...newEmp, full_name: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold" />
             </div>
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">Designation *</label>
-              <select value={newEmp.designation} onChange={(e) => setNewEmp({ ...newEmp, designation: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold">
-                {CONSTRUCTION_DESIGNATIONS.map((d) => (
-                  <option key={d} value={d}>{d}</option>
+              <label className="block font-bold uppercase text-slate-700 mb-1">Department *</label>
+              <select
+                value={newEmp.department}
+                onChange={(e) => handleDepartmentChange(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold"
+              >
+                {availableDepartments.map((dept) => (
+                  <option key={dept} value={dept}>{dept}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block font-bold uppercase text-slate-700 mb-1">Department *</label>
-              <select value={newEmp.department} onChange={(e) => setNewEmp({ ...newEmp, department: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                {DEPARTMENTS.map((dept) => (
-                  <option key={dept} value={dept}>{dept}</option>
+              <label className="block font-bold uppercase text-slate-700 mb-1">
+                Designation * {designationsMaster.length > 0 && `(${filteredDesignations.length})`}
+              </label>
+              <select
+                value={newEmp.designation}
+                onChange={(e) => setNewEmp({ ...newEmp, designation: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold"
+              >
+                {filteredDesignations.map((d) => (
+                  <option key={d} value={d}>{d}</option>
                 ))}
               </select>
             </div>
