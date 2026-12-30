@@ -1,8 +1,8 @@
 ﻿'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import {
   Activity,
@@ -213,7 +213,7 @@ const CORPORATE_FINANCE_NAV: NavItem[] = [
 
 const HR_SUB_ITEMS: NavItem[] = [
   { label: 'Staff Onboarding & Code', href: '/hr?tab=onboarding', icon: UserPlus, roles: ['MD', 'ADMIN', 'HR_MANAGER'] },
-  { label: 'Employee Master Data', href: '/hr?tab=employees', icon: IdCard, roles: ['MD', 'ADMIN', 'HR_MANAGER'] },
+  { label: 'Employee Master Data', href: '/hr?tab=master', icon: IdCard, roles: ['MD', 'ADMIN', 'HR_MANAGER'] },
   { label: 'Leave & Attendance', href: '/hr-attendance', icon: CalendarCheck, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER'] },
   { label: 'Site Deployment Roster', href: '/hr-roster', icon: UsersRound, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'EPC_PROJECT_MANAGER'] },
   { label: 'Labor Muster Roll', href: '/hr?tab=muster', icon: UsersRound, roles: ['MD', 'ADMIN', 'HR_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER'] },
@@ -245,14 +245,43 @@ function getCookie(name: string): string | null {
   return match ? decodeURIComponent(match[2]) : null;
 }
 
-function isRouteMatch(pathname: string, href: string): boolean {
-  const baseHref = href.split('?')[0];
-  if (baseHref === '/') return pathname === '/';
+function isRouteMatch(
+  pathname: string,
+  currentTab: string | null,
+  href: string
+): boolean {
+  const [baseHref, queryString] = href.split('?');
+
+  if (queryString) {
+    if (pathname !== baseHref) return false;
+    const linkParams = new URLSearchParams(queryString);
+    const expectedTab = (linkParams.get('tab') || '').toLowerCase();
+    const activeTab = (currentTab || '').toLowerCase();
+
+    if (!activeTab) {
+      return expectedTab === 'master';
+    }
+    if (activeTab === 'employees' && expectedTab === 'master') {
+      return true;
+    }
+    if (activeTab === 'add_staff' && expectedTab === 'onboarding') {
+      return true;
+    }
+    return activeTab === expectedTab;
+  }
+
+  if (baseHref === '/' || baseHref === '/finance') {
+    return pathname === baseHref;
+  }
+
   return pathname === baseHref || pathname.startsWith(baseHref + '/');
 }
 
-export default function Sidebar() {
+function SidebarContent() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const currentTab = searchParams.get('tab');
+
   const [role, setRole] = useState<RoleKey | null>(null);
   const [openSection, setOpenSection] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -333,7 +362,7 @@ export default function Sidebar() {
     isPinned = false
   ) => {
     const Icon = item.icon;
-    const isActive = isRouteMatch(pathname, item.href);
+    const isActive = isRouteMatch(pathname, currentTab, item.href);
 
     const activeClasses =
       accent === 'teal'
@@ -399,7 +428,7 @@ export default function Sidebar() {
         <nav className="flex flex-1 flex-col items-center gap-2 overflow-y-auto px-1">
           {visibleExecNav.map((item) => {
             const Icon = item.icon;
-            const isActive = isRouteMatch(pathname, item.href);
+            const isActive = isRouteMatch(pathname, currentTab, item.href);
             return (
               <Link
                 key={item.href}
@@ -420,7 +449,9 @@ export default function Sidebar() {
 
           {sections.map((section) => {
             const SectionIcon = section.icon;
-            const hasActiveChild = section.items.some((i) => isRouteMatch(pathname, i.href));
+            const hasActiveChild = section.items.some((i) =>
+              isRouteMatch(pathname, currentTab, i.href)
+            );
             return (
               <button
                 key={section.id}
@@ -566,7 +597,9 @@ export default function Sidebar() {
               {sections.map((section) => {
                 const SectionIcon = section.icon;
                 const isOpen = openSection === section.id;
-                const hasActiveChild = section.items.some((i) => isRouteMatch(pathname, i.href));
+                const hasActiveChild = section.items.some((i) =>
+                  isRouteMatch(pathname, currentTab, i.href)
+                );
                 const isHighlighted = hasActiveChild || isOpen;
                 const isTeal = section.headerStyle === 'teal';
 
@@ -657,5 +690,17 @@ export default function Sidebar() {
         </button>
       </div>
     </aside>
+  );
+}
+
+export default function Sidebar() {
+  return (
+    <Suspense
+      fallback={
+        <aside className="h-screen w-72 shrink-0 border-r border-slate-200/90 bg-slate-50/80" />
+      }
+    >
+      <SidebarContent />
+    </Suspense>
   );
 }
