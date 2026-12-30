@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import DashboardAlerts from '@/components/DashboardAlerts';
+import DashboardUserDirectory from '@/components/DashboardUserDirectory';
 import { createClient } from '@/lib/supabase/client';
 import {
   Building2,
@@ -168,7 +169,12 @@ export default function CommandCenterPage() {
         </div>
       </div>
 
-      {/* 4. Quick Access Module Grid */}
+      {/* 4. Active ERP Users Directory (User ID, Phone, Department & Designation) */}
+      <div className="mb-6">
+        <DashboardUserDirectory />
+      </div>
+
+      {/* 5. Quick Access Module Grid */}
       <div>
         <h2 className="mb-3 text-sm font-bold uppercase tracking-wider text-slate-600">
           Quick Module Access
