@@ -82,28 +82,21 @@ const MD_EMAILS = ['md@universalengicon.com', 'khalidahmad@universalengicon.com'
 const FALLBACK_ERP_ROLES = [
   { value: 'CFO', label: 'Chief Financial Officer (CFO — Full Finance, Billing, BG & Audit)' },
   { value: 'FINANCE_HEAD', label: 'Finance Head / VP Finance (All Finance, Billing, BG & Audit)' },
-  { value: 'FINANCE_MANAGER', label: 'Finance Manager (RA Bills, Cash Flow, Tax & Compliance)' },
-  { value: 'ACCOUNTS_MANAGER', label: 'Accounts Manager (Ledgers, GST, TDS & Vendor Bills)' },
-  { value: 'ACCOUNTANT', label: 'Finance & GST Accountant (RA Bills, RERA 70/30, GST & TDS)' },
-  { value: 'PROJECT_DIRECTOR', label: 'Project Director (Multi-Project Execution, BOQ & High-Value Sign-off)' },
-  { value: 'CONSTRUCTION_MANAGER', label: 'Construction / Project Manager (Site Execution, DPR, MR & MB Verify)' },
-  { value: 'ASST_PROJECT_MANAGER', label: 'Assistant Project Manager (APM — Site Coordination, DPR & MR)' },
-  { value: 'SITE_ENGINEER', label: 'Civil Site Engineer (DPR, MR, GRN — PO Creation Locked)' },
-  { value: 'ELECTRICAL_ENGINEER', label: 'Electrical Engineer (MEP Execution, Electrical DPR & Material Indent)' },
-  { value: 'MEP_ENGINEER', label: 'MEP / Plumbing & HVAC Engineer (Services Execution & MR)' },
-  { value: 'QS_BILLING_ENGINEER', label: 'QS / Billing Engineer (BOQ, Measurement Book & Contractor RA Bills)' },
-  { value: 'QA_QC_ENGINEER', label: 'QA / QC Engineer (Material Testing, Cube Test & Quality Check)' },
-  { value: 'SAFETY_OFFICER', label: 'EHS / Safety Officer (Site Safety Compliance & Labour Induction)' },
-  { value: 'SITE_SUPERVISOR', label: 'Site Supervisor (Daily Labour Muster, Work Execution & DPR)' },
-  { value: 'FOREMAN', label: 'General Foreman (Gang Supervision & Daily Measurement Entry)' },
+  { value: 'ACCOUNTS_MANAGER', label: 'Accounts Manager (Ledgers, GST, TDS, RA Bills & Vendor Bills)' },
+  { value: 'ACCOUNT_ANALYST', label: 'Account Analyst / Internal Auditor (Reconciliation, Variance & Audit)' },
+  { value: 'ACCOUNTANT', label: 'Finance & GST Accountant (Daily Vouchers, RERA 70/30, GST & TDS)' },
+  { value: 'EPC_PROJECT_MANAGER', label: 'Project Manager / Construction Manager (Site Execution, DPR, MR & MB)' },
+  { value: 'EPC_SITE_ENGINEER', label: 'EPC Site Engineer (Civil Execution, DPR, MR & GRN)' },
+  { value: 'SITE_ENGINEER', label: 'Site Engineer (DPR, MR, GRN — PO Creation Locked)' },
+  { value: 'RE_SITE_ENGINEER', label: 'Real Estate Site Engineer (DPR, MR, GRN for RE projects)' },
   { value: 'STORE_MANAGER', label: 'Central Store Manager (GRN, Inventory & Site Material Issue)' },
+  { value: 'MATERIAL_ENGINEER', label: 'Material Engineer (MR, RFQ, GRN & Inventory)' },
   { value: 'PURCHASE_OFFICER', label: 'Purchase Officer (Create PO & Approve ≤ ₹20,000)' },
   { value: 'PURCHASE_MANAGER', label: 'Purchase Manager (Create PO & Approve ₹20k – ₹5L)' },
   { value: 'VP_PROCUREMENT', label: 'VP Procurement (Approval Only > ₹5,00,000)' },
-  { value: 'SALES_MANAGER', label: 'Real Estate Sales & CRM Manager (Unit Matrix, Bookings & Receipts)' },
-  { value: 'LAND_LIAISON_OFFICER', label: 'Land & RERA Liaison Officer (Land Bank, Approvals & Compliance)' },
+  { value: 'RE_SALES_MANAGER', label: 'Real Estate Sales & CRM Manager (Unit Matrix, Bookings & Receipts)' },
   { value: 'HR_MANAGER', label: 'HR Manager (Recruitment, Payroll & Login Initiation)' },
-  { value: 'RE_SITE_ENGINEER', label: 'Real Estate Site Engineer (DPR, MR, GRN for RE projects)' },
+  { value: 'IT_HEAD', label: 'IT Head / Systems Manager (ERP Systems & Access Governance)' },
   { value: 'IT_ADMIN', label: 'IT Department Admin (User Login & Password Activation)' },
 ];
 
@@ -119,46 +112,47 @@ function mapDesignationToRole(
   designation: string,
   designationsMaster: DesignationMasterRecord[] = []
 ): string {
+  // 1. Primary mapping via lib/rbac.ts (includes CFO, ACCOUNTS_MANAGER, ACCOUNT_ANALYST, ACCOUNTANT)
+  const parsed = parseErpRole(designation);
+  if (parsed && parsed !== 'PENDING') {
+    return parsed;
+  }
+
   const cleanTitle = designation.trim().toLowerCase();
 
-  // 1. Exact match from public.designations table
+  // 2. Exact match from public.designations table
   const exactMatch = designationsMaster.find(
     (d) =>
       d.title.trim().toLowerCase() === cleanTitle ||
       d.role_code.trim().toLowerCase() === cleanTitle
   );
   if (exactMatch) {
-    return exactMatch.role_code.trim().toUpperCase();
-  }
-
-  // 2. Smart fallback via lib/rbac.ts
-  const parsed = parseErpRole(designation);
-  if (parsed && parsed !== 'PENDING') {
-    return parsed;
+    const normalizedFromMaster = parseErpRole(exactMatch.role_code);
+    return normalizedFromMaster || exactMatch.role_code.trim().toUpperCase();
   }
 
   // 3. Keyword fallback
-  if (cleanTitle.includes('cfo') || cleanTitle.includes('chief financial')) return 'CFO';
-  if (cleanTitle.includes('finance manager') || cleanTitle.includes('finance head')) return 'FINANCE_MANAGER';
-  if (cleanTitle.includes('accounts manager') || cleanTitle.includes('tax') || cleanTitle.includes('auditor')) return 'FINANCE_HEAD';
+  if (cleanTitle.includes('cfo') || cleanTitle.includes('chief financial') || cleanTitle.includes('vp finance')) return 'CFO';
+  if (cleanTitle.includes('auditor') || cleanTitle.includes('analyst')) return 'ACCOUNT_ANALYST';
+  if (
+    cleanTitle.includes('finance manager') ||
+    cleanTitle.includes('accounts manager') ||
+    cleanTitle.includes('finance controller') ||
+    cleanTitle.includes('tax & gst manager') ||
+    cleanTitle.includes('rera')
+  ) {
+    return 'ACCOUNTS_MANAGER';
+  }
+  if (cleanTitle.includes('finance head')) return 'FINANCE_HEAD';
   if (cleanTitle.includes('accountant') || cleanTitle.includes('accounts') || cleanTitle.includes('cashier')) return 'ACCOUNTANT';
-  if (cleanTitle.includes('project director')) return 'PROJECT_DIRECTOR';
-  if (cleanTitle.includes('construction manager') || cleanTitle.includes('project manager')) return 'CONSTRUCTION_MANAGER';
-  if (cleanTitle.includes('assistant project manager')) return 'ASST_PROJECT_MANAGER';
-  if (cleanTitle.includes('electrical')) return 'ELECTRICAL_ENGINEER';
-  if (cleanTitle.includes('mep') || cleanTitle.includes('plumbing')) return 'MEP_ENGINEER';
-  if (cleanTitle.includes('qs') || cleanTitle.includes('billing')) return 'QS_BILLING_ENGINEER';
-  if (cleanTitle.includes('qa') || cleanTitle.includes('qc')) return 'QA_QC_ENGINEER';
-  if (cleanTitle.includes('safety')) return 'SAFETY_OFFICER';
-  if (cleanTitle.includes('supervisor')) return 'SITE_SUPERVISOR';
-  if (cleanTitle.includes('foreman')) return 'FOREMAN';
+  if (cleanTitle.includes('project director') || cleanTitle.includes('construction manager') || cleanTitle.includes('project manager')) return 'EPC_PROJECT_MANAGER';
   if (cleanTitle.includes('store')) return 'STORE_MANAGER';
   if (cleanTitle.includes('vp') && cleanTitle.includes('procurement')) return 'VP_PROCUREMENT';
   if (cleanTitle.includes('purchase manager')) return 'PURCHASE_MANAGER';
   if (cleanTitle.includes('purchase')) return 'PURCHASE_OFFICER';
-  if (cleanTitle.includes('sales') || cleanTitle.includes('crm')) return 'SALES_MANAGER';
-  if (cleanTitle.includes('land') || cleanTitle.includes('rera')) return 'LAND_LIAISON_OFFICER';
+  if (cleanTitle.includes('sales') || cleanTitle.includes('crm') || cleanTitle.includes('land')) return 'RE_SALES_MANAGER';
   if (cleanTitle.includes('hr') || cleanTitle.includes('admin')) return 'HR_MANAGER';
+  if (cleanTitle.includes('it head') || cleanTitle.includes('it manager')) return 'IT_HEAD';
   if (cleanTitle.includes('it') || cleanTitle.includes('erp')) return 'IT_ADMIN';
   return 'SITE_ENGINEER';
 }
@@ -238,7 +232,8 @@ function HRITProvisioningDeskPageContent() {
 
   const fillFormFromMasterEmployee = (
     emp: MasterEmployee,
-    desigList: DesignationMasterRecord[] = designationsMaster
+    desigList: DesignationMasterRecord[] = designationsMaster,
+    overrideRole?: string | null
   ) => {
     setSelectedEmpCode(emp.employee_code);
     const autoEmail =
@@ -247,6 +242,7 @@ function HRITProvisioningDeskPageContent() {
         : `${emp.full_name.toLowerCase().replace(/[^a-z0-9]/g, '.').replace(/\.+/g, '.')}@universalengicon.com`;
 
     const autoRemarks = `Emp Code: ${emp.employee_code} | Desig: ${emp.designation} | Site: ${emp.project_site} | DOJ: ${emp.joining_date} | Mob: ${emp.mobile || 'N/A'} | PAN: ${emp.pan_no || 'N/A'}`;
+    const parsedOverride = overrideRole ? parseErpRole(overrideRole) : null;
 
     setHrForm((prev) => ({
       ...prev,
@@ -259,7 +255,7 @@ function HRITProvisioningDeskPageContent() {
       mobile: emp.mobile || '',
       joining_date: emp.joining_date || '',
       pan_no: emp.pan_no || '',
-      assigned_role: mapDesignationToRole(emp.designation || '', desigList),
+      assigned_role: parsedOverride || mapDesignationToRole(emp.designation || '', desigList),
       branch_code: mapSiteToBranch(emp.project_site || ''),
       hr_remarks: autoRemarks,
     }));
@@ -363,10 +359,11 @@ function HRITProvisioningDeskPageContent() {
       setMasterEmployees(empList);
 
       const preselectCode = searchParams.get('empCode');
+      const preselectRole = searchParams.get('role');
       if (preselectCode) {
         const matched = empList.find((e) => e.employee_code === preselectCode);
         if (matched) {
-          fillFormFromMasterEmployee(matched, loadedDesignations);
+          fillFormFromMasterEmployee(matched, loadedDesignations, preselectRole);
           setShowHRModal(true);
         }
       }
@@ -381,7 +378,7 @@ function HRITProvisioningDeskPageContent() {
   }, [authChecking, activeDeskRole]);
 
   const canHRRaise = activeDeskRole === 'HR_MANAGER' || activeDeskRole === 'ADMIN' || activeDeskRole === 'MD';
-  const canITProvision = activeDeskRole === 'IT_ADMIN' || activeDeskRole === 'ADMIN';
+  const canITProvision = activeDeskRole === 'IT_ADMIN' || activeDeskRole === 'IT_HEAD' || activeDeskRole === 'ADMIN';
   const isExecutiveReadOnly = activeDeskRole === 'VP_PROCUREMENT';
 
   const handleOpenResetModal = (target?: { id?: string; email: string; name: string }) => {
@@ -466,11 +463,11 @@ function HRITProvisioningDeskPageContent() {
     let newRole: string | undefined;
     if (action === 'UPDATE_ROLE') {
       const input = window.prompt(
-        `${target.full_name || target.email} ke liye naya ERP Role enter karein (e.g. CFO, FINANCE_MANAGER, ACCOUNTANT, SITE_ENGINEER, EPC_PROJECT_MANAGER, PURCHASE_MANAGER):`,
+        `${target.full_name || target.email} ke liye naya ERP Role enter karein (e.g. CFO, ACCOUNTS_MANAGER, ACCOUNT_ANALYST, ACCOUNTANT, SITE_ENGINEER, EPC_PROJECT_MANAGER, PURCHASE_MANAGER):`,
         target.role || 'SITE_ENGINEER'
       );
       if (!input || !input.trim()) return;
-      newRole = input.trim().toUpperCase();
+      newRole = parseErpRole(input) || input.trim().toUpperCase();
     } else if (action === 'LOCK') {
       if (!window.confirm(`Kya aap ${target.email} ka account LOCK (suspend) karna chahte hain?`)) return;
     } else if (action === 'UNLOCK') {
@@ -533,6 +530,7 @@ function HRITProvisioningDeskPageContent() {
       100 + Math.random() * 899
     )}`;
     const initialStatus: ProvisionStatus = hrForm.auto_approve_hr ? 'APPROVED' : 'PENDING';
+    const normalizedRole = parseErpRole(hrForm.assigned_role) || hrForm.assigned_role;
 
     const { error } = await supabase.from('hr_provisioning_requests').insert([
       {
@@ -540,7 +538,7 @@ function HRITProvisioningDeskPageContent() {
         employee_name: cleanName,
         employee_email: cleanEmail,
         department: hrForm.department.trim(),
-        assigned_role: hrForm.assigned_role,
+        assigned_role: normalizedRole,
         branch_code: hrForm.branch_code,
         requested_by_hr: hrForm.requested_by_hr.trim() || `${actorName} (${actorEmail})`,
         status: initialStatus,
@@ -563,7 +561,7 @@ function HRITProvisioningDeskPageContent() {
           employee_name: cleanName,
           employee_email: cleanEmail,
           department: hrForm.department,
-          assigned_role: hrForm.assigned_role,
+          assigned_role: normalizedRole,
           raised_by: actorEmail,
           status: initialStatus,
         },
@@ -588,7 +586,7 @@ function HRITProvisioningDeskPageContent() {
         auto_approve_hr: true,
       });
       showToast(
-        `${reqNo} (${cleanName}) submit ho gaya. Ab IT Admin apne login se is employee ka ERP account activate kar sakta hai.`
+        `${reqNo} (${cleanName} • Role: ${normalizedRole}) submit ho gaya. Ab IT Admin apne login se is employee ka ERP account activate kar sakta hai.`
       );
       fetchRequests();
     }
@@ -1391,7 +1389,7 @@ function HRITProvisioningDeskPageContent() {
                     Object.entries(groupedDesignations).map(([dept, list]) => (
                       <optgroup key={dept} label={dept}>
                         {list.map((d) => {
-                          const code = d.role_code.trim().toUpperCase();
+                          const code = parseErpRole(d.title) || d.role_code.trim().toUpperCase();
                           return (
                             <option key={d.code} value={code}>
                               {d.title} ({code})

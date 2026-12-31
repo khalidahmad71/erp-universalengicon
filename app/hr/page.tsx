@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { getClientErpRole } from '@/lib/erp-session';
-import type { ErpRole } from '@/lib/rbac';
+import { parseErpRole, type ErpRole } from '@/lib/rbac';
 import {
   Users,
   UserPlus,
@@ -31,7 +31,14 @@ import {
 } from 'lucide-react';
 
 const HR_APPROVER_ROLES: ErpRole[] = ['HR_MANAGER', 'MD', 'ADMIN'];
-const FINANCE_POST_ROLES: ErpRole[] = ['MD', 'ADMIN', 'FINANCE_HEAD', 'ACCOUNTANT'];
+const FINANCE_POST_ROLES: ErpRole[] = [
+  'MD',
+  'ADMIN',
+  'CFO',
+  'FINANCE_HEAD',
+  'ACCOUNTS_MANAGER',
+  'ACCOUNTANT',
+];
 
 const FALLBACK_DESIGNATIONS = [
   // Management
@@ -48,6 +55,7 @@ const FALLBACK_DESIGNATIONS = [
   'Assistant Finance Manager (AFM)',
   'Senior Accounts Manager',
   'Accounts Manager',
+  'Account Analyst',
   'Senior Accountant',
   'Accountant',
   'Accounts Executive',
@@ -286,6 +294,25 @@ function UnifiedHRModulePageContent() {
     status: 'PENDING_HR_APPROVAL',
   });
 
+  // Resolve ERP Role automatically from Designation (using lib/rbac.ts + designations master fallback)
+  const resolveEmployeeRole = (designationTitle: string): ErpRole => {
+    const parsedFromTitle = parseErpRole(designationTitle);
+    if (parsedFromTitle) return parsedFromTitle;
+
+    const matchedMaster = designationsMaster.find(
+      (d) => d.title.toLowerCase() === designationTitle.trim().toLowerCase()
+    );
+    if (matchedMaster?.role_code) {
+      return parseErpRole(matchedMaster.role_code) || 'PENDING';
+    }
+    return 'PENDING';
+  };
+
+  const mappedNewEmpRole = useMemo(
+    () => resolveEmployeeRole(newEmp.designation),
+    [newEmp.designation, designationsMaster]
+  );
+
   // Dynamic Department & Designation Lists from public.designations
   const availableDepartments = useMemo(() => {
     if (designationsMaster.length === 0) return FALLBACK_DEPARTMENTS;
@@ -489,7 +516,7 @@ function UnifiedHRModulePageContent() {
       setErrorMsg(`Staff Save Error: ${error.message}`);
     } else {
       setSuccessMsg(
-        `Staff ${newEmp.full_name} (${newEmp.employee_code}) save ho gaya hai aur ab HR Manager approval ke liye PENDING hai.`
+        `Staff ${newEmp.full_name} (${newEmp.employee_code} • Auto Role: ${mappedNewEmpRole}) save ho gaya hai aur ab HR Manager approval ke liye PENDING hai.`
       );
       setNewEmp({
         ...newEmp,
@@ -718,7 +745,7 @@ function UnifiedHRModulePageContent() {
         return;
       }
       if (!canPostPayrollGl) {
-        setErrorMsg('Sirf MD, Admin, Finance Head, ya Accountant payroll JV post kar sakte hain.');
+        setErrorMsg('Sirf MD, Admin, CFO, Finance Head, Accounts Manager, ya Accountant payroll JV post kar sakte hain.');
         return;
       }
     }
@@ -956,7 +983,7 @@ function UnifiedHRModulePageContent() {
                   <tr className="bg-slate-100 border-b border-slate-200 font-bold uppercase text-slate-600">
                     <th className="py-3 px-4">Emp Code</th>
                     <th className="py-3 px-4">Name, Docs &amp; Address</th>
-                    <th className="py-3 px-4">Designation &amp; Site</th>
+                    <th className="py-3 px-4">Designation, Role &amp; Site</th>
                     <th className="py-3 px-4">Leave Bal (CL/SL/EL)</th>
                     <th className="py-3 px-4">Monthly Gross</th>
                     <th className="py-3 px-4">HR Status</th>
@@ -971,6 +998,7 @@ function UnifiedHRModulePageContent() {
                       Number(emp.monthly_site_allowance);
                     const isPending = emp.status === 'PENDING_HR_APPROVAL';
                     const isRejected = emp.status === 'REJECTED';
+                    const empMappedRole = resolveEmployeeRole(emp.designation);
                     return (
                       <tr key={emp.employee_code} className="hover:bg-slate-50">
                         <td className="py-3 px-4 font-mono font-extrabold text-sky-800">
@@ -994,8 +1022,13 @@ function UnifiedHRModulePageContent() {
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-bold text-slate-800">{emp.designation}</div>
-                          <div className="text-[11px] text-slate-500">
-                            {emp.project_site} • DOJ: {emp.joining_date}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-mono text-[10px] font-bold">
+                              {empMappedRole}
+                            </span>
+                            <span>
+                              {emp.project_site} • DOJ: {emp.joining_date}
+                            </span>
                           </div>
                         </td>
                         <td className="py-3 px-4 font-mono font-semibold text-indigo-800">
@@ -1054,7 +1087,9 @@ function UnifiedHRModulePageContent() {
                                   Appt.
                                 </button>
                                 <Link
-                                  href={`/hr-provisioning?empCode=${encodeURIComponent(emp.employee_code)}`}
+                                  href={`/hr-provisioning?empCode=${encodeURIComponent(
+                                    emp.employee_code
+                                  )}&role=${encodeURIComponent(empMappedRole)}`}
                                   className="inline-flex items-center gap-1 px-2 py-1 bg-indigo-700 text-white rounded font-bold hover:bg-indigo-800"
                                 >
                                   <KeyRound className="w-3 h-3" />
@@ -1080,7 +1115,7 @@ function UnifiedHRModulePageContent() {
           onSubmit={handleSaveNewStaff}
           className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-5 text-xs"
         >
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
                 Add New Staff Member (With Docs &amp; Auto Employee Code)
@@ -1089,9 +1124,14 @@ function UnifiedHRModulePageContent() {
                 Save karte hi record HR Manager approval ke liye Pending jayega.
               </p>
             </div>
-            <span className="px-3 py-1.5 bg-sky-50 border border-sky-300 text-sky-900 font-mono font-extrabold rounded-lg text-sm">
-              Auto Code: {newEmp.employee_code}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-3 py-1.5 bg-indigo-50 border border-indigo-300 text-indigo-900 font-mono font-extrabold rounded-lg text-xs">
+                Auto ERP Role: {mappedNewEmpRole}
+              </span>
+              <span className="px-3 py-1.5 bg-sky-50 border border-sky-300 text-sky-900 font-mono font-extrabold rounded-lg text-sm">
+                Auto Code: {newEmp.employee_code}
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -1128,6 +1168,12 @@ function UnifiedHRModulePageContent() {
                   <option key={d} value={d}>{d}</option>
                 ))}
               </select>
+              <div className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Mapped ERP Role: <span className="font-mono font-bold">{mappedNewEmpRole}</span>
+                </span>
+              </div>
             </div>
           </div>
 
