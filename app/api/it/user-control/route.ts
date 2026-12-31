@@ -1,5 +1,6 @@
 ﻿import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { parseErpRole } from '@/lib/rbac';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -45,20 +46,30 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
+
+      const normalizedRole = parseErpRole(newRole);
+      if (!normalizedRole || normalizedRole === 'PENDING') {
+        return NextResponse.json(
+          { success: false, error: `Invalid ERP Role: "${newRole}". Valid role code enter karein.` },
+          { status: 400 }
+        );
+      }
+
       const { error: authErr } = await supabaseAdmin.auth.admin.updateUserById(userId, {
-        user_metadata: { role: newRole },
+        user_metadata: { role: normalizedRole },
       });
       if (authErr) throw authErr;
 
       const { error: profErr } = await supabaseAdmin
         .from('profiles')
-        .update({ role: newRole })
+        .update({ role: normalizedRole })
         .eq('id', userId);
       if (profErr) throw profErr;
 
       return NextResponse.json({
         success: true,
-        message: `Role updated to ${newRole}.`,
+        role: normalizedRole,
+        message: `Role updated to ${normalizedRole}.`,
       });
     }
 

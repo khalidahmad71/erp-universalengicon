@@ -1,17 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { supabase } from '../../../lib/supabaseClient';type Role =
-  | 'MD'
-  | 'VP_PROCUREMENT'
-  | 'PURCHASE_MANAGER'
-  | 'PURCHASE_OFFICER'
-  | 'HR_IT_ADMIN'
-  | 'SITE_ENGINEER'
-  | 'ACCOUNTS_GST';
+import { supabase } from '../../../lib/supabaseClient';
+import { parseErpRole, type ErpRole } from '@/lib/rbac';
+
+const RERA_APPROVER_ROLES: ErpRole[] = ['MD', 'ADMIN', 'CFO'];
 
 export default function AccountingApprovalCenterPage() {
-  const [role, setRole] = useState<Role | null>(null);
+  const [role, setRole] = useState<ErpRole | null>(null);
   const [userId, setUserId] = useState('');
   const [raBills, setRaBills] = useState<any[]>([]);
   const [reraRequests, setReraRequests] = useState<any[]>([]);
@@ -27,7 +23,10 @@ export default function AccountingApprovalCenterPage() {
       .select('role')
       .eq('id', auth.user.id)
       .single();
-    if (prof?.role) setRole(prof.role as Role);
+
+    if (prof?.role) {
+      setRole(parseErpRole(prof.role) || 'PENDING');
+    }
 
     const [{ data: raData }, { data: reraData }] = await Promise.all([
       supabase
@@ -67,11 +66,32 @@ export default function AccountingApprovalCenterPage() {
   }
 
   function canAdvanceRa(stage: string): boolean {
-    if (role === 'MD') return true;
-    if (stage === 'SITE_ENGINEER_PENDING' && role === 'SITE_ENGINEER') return true;
-    if (stage === 'PURCHASE_MANAGER_PENDING' && role === 'PURCHASE_MANAGER') return true;
-    if (stage === 'ACCOUNTS_GST_PENDING' && role === 'ACCOUNTS_GST') return true;
-    if (stage === 'MD_VP_FINAL_PENDING' && role === 'VP_PROCUREMENT') return true;
+    if (!role) return false;
+    if (role === 'MD' || role === 'ADMIN') return true;
+    if (
+      stage === 'SITE_ENGINEER_PENDING' &&
+      ['SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'BILLING_ENGINEER', 'EPC_PROJECT_MANAGER'].includes(role)
+    ) {
+      return true;
+    }
+    if (
+      stage === 'PURCHASE_MANAGER_PENDING' &&
+      ['PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER'].includes(role)
+    ) {
+      return true;
+    }
+    if (
+      stage === 'ACCOUNTS_GST_PENDING' &&
+      ['ACCOUNTS_MANAGER', 'FINANCE_HEAD', 'CFO'].includes(role)
+    ) {
+      return true;
+    }
+    if (
+      stage === 'MD_VP_FINAL_PENDING' &&
+      ['VP_PROCUREMENT', 'CFO', 'FINANCE_HEAD'].includes(role)
+    ) {
+      return true;
+    }
     return false;
   }
 
@@ -104,7 +124,7 @@ export default function AccountingApprovalCenterPage() {
   }
 
   async function approveReraWithdrawal(id: string) {
-    if (role !== 'MD') return;
+    if (!role || !RERA_APPROVER_ROLES.includes(role)) return;
     const { error } = await supabase
       .from('rera_escrow_withdrawals')
       .update({
@@ -122,16 +142,18 @@ export default function AccountingApprovalCenterPage() {
     fetchQueues();
   }
 
+  const canApproveRera = role ? RERA_APPROVER_ROLES.includes(role) : false;
+
   return (
     <div className="min-h-screen bg-slate-100 p-6 text-slate-900">
       <div className="max-w-7xl mx-auto space-y-6">
         <div className="bg-white border-2 border-slate-900 p-5 flex justify-between items-center shadow-sm">
           <div>
             <h1 className="text-xl font-bold uppercase tracking-tight">
-              UNIVERSAL ENGICON PVT LTD — Accounting & Compliance Approval Hub
+              UNIVERSAL ENGICON PVT LTD — Accounting &amp; Compliance Approval Hub
             </h1>
             <p className="text-xs text-slate-600 mt-1">
-              Ind AS 115 • RERA 70% Escrow • GST ITC/RCM Lock • TDS & Retention Engine | Role:{' '}
+              Ind AS 115 • RERA 70% Escrow • GST ITC/RCM Lock • TDS &amp; Retention Engine | Role:{' '}
               <span className="font-bold text-slate-900">{role || '...'}</span>
             </p>
           </div>
@@ -145,13 +167,13 @@ export default function AccountingApprovalCenterPage() {
 
         <div className="bg-white border-2 border-slate-900 shadow-sm overflow-x-auto">
           <div className="bg-slate-900 text-white px-4 py-3 text-xs font-bold uppercase tracking-wider">
-            Contractor RA Bills — MB, Retention, TDS & GST ITC Validation Queue
+            Contractor RA Bills — MB, Retention, TDS &amp; GST ITC Validation Queue
           </div>
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-200 border-b-2 border-slate-900 uppercase">
                 <th className="p-3">RA Bill / MB</th>
-                <th className="p-3">Project & Tax Rule</th>
+                <th className="p-3">Project &amp; Tax Rule</th>
                 <th className="p-3 text-right">Gross (₹)</th>
                 <th className="p-3 text-right">Retention</th>
                 <th className="p-3 text-right">TDS</th>
@@ -193,9 +215,9 @@ export default function AccountingApprovalCenterPage() {
                     {canAdvanceRa(b.approval_stage) ? (
                       <button
                         onClick={() => advanceRaBill(b)}
-                        className="bg-slate-900 text-white px-3 py-1.5 font-bold uppercase hover:bg-slate-800"
+                        className="bg-slate-900 text-white px-3 py-1.5 font-bold uppercase hover:bg-slate-800 cursor-pointer"
                       >
-                        Verify & Advance
+                        Verify &amp; Advance
                       </button>
                     ) : (
                       <span className="text-slate-400">Awaiting {b.approval_stage}</span>
@@ -218,7 +240,7 @@ export default function AccountingApprovalCenterPage() {
                 <th className="p-3">Purpose</th>
                 <th className="p-3">Certificates (Arch / Engg / CA)</th>
                 <th className="p-3 text-right">Amount (₹)</th>
-                <th className="p-3">MD Approval</th>
+                <th className="p-3">MD / CFO Approval</th>
               </tr>
             </thead>
             <tbody>
@@ -243,15 +265,15 @@ export default function AccountingApprovalCenterPage() {
                     {Number(r.withdrawal_amount).toLocaleString('en-IN')}
                   </td>
                   <td className="p-3">
-                    {role === 'MD' ? (
+                    {canApproveRera ? (
                       <button
                         onClick={() => approveReraWithdrawal(r.id)}
-                        className="bg-emerald-700 text-white px-3 py-1.5 font-bold uppercase hover:bg-emerald-800"
+                        className="bg-emerald-700 text-white px-3 py-1.5 font-bold uppercase hover:bg-emerald-800 cursor-pointer"
                       >
                         Authorize Release
                       </button>
                     ) : (
-                      <span className="text-slate-400">MD Only</span>
+                      <span className="text-slate-400">MD / CFO Only</span>
                     )}
                   </td>
                 </tr>
