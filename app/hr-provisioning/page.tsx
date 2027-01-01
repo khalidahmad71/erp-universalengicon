@@ -83,19 +83,31 @@ const FALLBACK_ERP_ROLES = [
   { value: 'CFO', label: 'Chief Financial Officer (CFO — Full Finance, Billing, BG & Audit)' },
   { value: 'FINANCE_HEAD', label: 'Finance Head / VP Finance (All Finance, Billing, BG & Audit)' },
   { value: 'ACCOUNTS_MANAGER', label: 'Accounts Manager (Ledgers, GST, TDS, RA Bills & Vendor Bills)' },
-  { value: 'ACCOUNT_ANALYST', label: 'Account Analyst / Internal Auditor (Reconciliation, Variance & Audit)' },
+  { value: 'ACCOUNT_ANALYST', label: 'Account Analyst (Reconciliation, Variance & MIS)' },
+  { value: 'INTERNAL_AUDITOR', label: 'Internal Auditor / CA Review (Audit Logs, Tax & Stock Audit)' },
   { value: 'ACCOUNTANT', label: 'Finance & GST Accountant (Daily Vouchers, RERA 70/30, GST & TDS)' },
+  { value: 'SITE_CASHIER', label: 'Site Cashier (Site Daily Payments & Petty Cash Only)' },
   { value: 'EPC_PROJECT_MANAGER', label: 'Project Manager / Construction Manager (Site Execution, DPR, MR & MB)' },
+  { value: 'PLANNING_ENGINEER', label: 'Planning & Tendering Engineer (Tenders, WBS, BOQ & Variations)' },
+  { value: 'PM_MANAGER', label: 'Plant & Machinery (P&M) Manager (Machinery, Maintenance & Tools)' },
   { value: 'EPC_SITE_ENGINEER', label: 'EPC Site Engineer (Civil Execution, DPR, MR & GRN)' },
+  { value: 'BILLING_ENGINEER', label: 'QS / Billing Engineer (MB, Contractor & Client RA Billing)' },
+  { value: 'QC_ENGINEER', label: 'QA / QC Engineer (Lab Tests, Batch Tracking & Compliance)' },
+  { value: 'SAFETY_OFFICER', label: 'Safety / EHS Officer (PTW, HSE Register & Site Compliance)' },
   { value: 'SITE_ENGINEER', label: 'Site Engineer (DPR, MR, GRN — PO Creation Locked)' },
-  { value: 'RE_SITE_ENGINEER', label: 'Real Estate Site Engineer (DPR, MR, GRN for RE projects)' },
-  { value: 'STORE_MANAGER', label: 'Central Store Manager (GRN, Inventory & Site Material Issue)' },
+  { value: 'RE_SITE_ENGINEER', label: 'Real Estate Site Engineer (DPR, MR, GRN & Handover for RE projects)' },
+  { value: 'STORE_MANAGER', label: 'Central Store Manager (GRN, Audit, Valuation & Scrap)' },
+  { value: 'STORE_KEEPER', label: 'Store Keeper (Gate Entry, Daily GRN, Material Issue & Tools)' },
   { value: 'MATERIAL_ENGINEER', label: 'Material Engineer (MR, RFQ, GRN & Inventory)' },
   { value: 'PURCHASE_OFFICER', label: 'Purchase Officer (Create PO & Approve ≤ ₹20,000)' },
   { value: 'PURCHASE_MANAGER', label: 'Purchase Manager (Create PO & Approve ₹20k – ₹5L)' },
   { value: 'VP_PROCUREMENT', label: 'VP Procurement (Approval Only > ₹5,00,000)' },
   { value: 'RE_SALES_MANAGER', label: 'Real Estate Sales & CRM Manager (Unit Matrix, Bookings & Receipts)' },
+  { value: 'RE_SALES_EXECUTIVE', label: 'Real Estate Sales Executive (Leads, Bookings & Cost Sheets)' },
+  { value: 'RE_CRM_EXECUTIVE', label: 'Real Estate CRM Executive (Post-Sales Receipts, Ledger & Handover)' },
+  { value: 'LEGAL_LIAISON', label: 'Legal & RERA Liaison Officer (Land Bank, Legal Cases & RERA)' },
   { value: 'HR_MANAGER', label: 'HR Manager (Recruitment, Payroll & Login Initiation)' },
+  { value: 'HR_EXECUTIVE', label: 'HR Executive (Onboarding, Attendance & Letters)' },
   { value: 'IT_HEAD', label: 'IT Head / Systems Manager (ERP Systems & Access Governance)' },
   { value: 'IT_ADMIN', label: 'IT Department Admin (User Login & Password Activation)' },
 ];
@@ -133,7 +145,8 @@ function mapDesignationToRole(
 
   // 3. Keyword fallback
   if (cleanTitle.includes('cfo') || cleanTitle.includes('chief financial') || cleanTitle.includes('vp finance')) return 'CFO';
-  if (cleanTitle.includes('auditor') || cleanTitle.includes('analyst')) return 'ACCOUNT_ANALYST';
+  if (cleanTitle.includes('auditor')) return 'INTERNAL_AUDITOR';
+  if (cleanTitle.includes('analyst')) return 'ACCOUNT_ANALYST';
   if (
     cleanTitle.includes('finance manager') ||
     cleanTitle.includes('accounts manager') ||
@@ -144,9 +157,14 @@ function mapDesignationToRole(
     return 'ACCOUNTS_MANAGER';
   }
   if (cleanTitle.includes('finance head')) return 'FINANCE_HEAD';
-  if (cleanTitle.includes('accountant') || cleanTitle.includes('accounts') || cleanTitle.includes('cashier')) return 'ACCOUNTANT';
+  if (cleanTitle.includes('cashier') || cleanTitle.includes('petty cash')) return 'SITE_CASHIER';
+  if (cleanTitle.includes('accountant') || cleanTitle.includes('accounts')) return 'ACCOUNTANT';
   if (cleanTitle.includes('project director') || cleanTitle.includes('construction manager') || cleanTitle.includes('project manager')) return 'EPC_PROJECT_MANAGER';
+  if (cleanTitle.includes('store keeper') || cleanTitle.includes('storekeeper') || cleanTitle.includes('store assistant')) return 'STORE_KEEPER';
   if (cleanTitle.includes('store')) return 'STORE_MANAGER';
+  if (cleanTitle.includes('planning')) return 'PLANNING_ENGINEER';
+  if (cleanTitle.includes('machinery') || cleanTitle.includes('p&m')) return 'PM_MANAGER';
+  if (cleanTitle.includes('crm executive')) return 'RE_CRM_EXECUTIVE';
   if (cleanTitle.includes('vp') && cleanTitle.includes('procurement')) return 'VP_PROCUREMENT';
   if (cleanTitle.includes('purchase manager')) return 'PURCHASE_MANAGER';
   if (cleanTitle.includes('purchase')) return 'PURCHASE_OFFICER';
