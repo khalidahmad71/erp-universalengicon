@@ -16,11 +16,15 @@ import {
   HardHat,
   ArrowRight,
   RefreshCw,
+  Users,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
 export default function CommandCenterPage() {
   const supabase = createClient();
   const [role, setRole] = useState<string>('');
+  const [showUserDirectory, setShowUserDirectory] = useState(false);
   const [stats, setStats] = useState({
     projects: 0,
     purchaseOrders: 0,
@@ -172,9 +176,58 @@ export default function CommandCenterPage() {
         </div>
       </div>
 
-      {/* 4. Active ERP Users Directory (User ID, Phone, Department & Designation) */}
+      {/* 4. Collapsible Sub-Menu: Active ERP Users Directory */}
       <div className="mb-6">
-        <DashboardUserDirectory />
+        <button
+          type="button"
+          onClick={() => setShowUserDirectory((prev) => !prev)}
+          className={`group flex w-full cursor-pointer items-center justify-between rounded-xl border px-4 py-3.5 text-left transition-all duration-200 ${
+            showUserDirectory
+              ? 'border-indigo-400 border-b-[3px] border-b-indigo-900 bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 text-white shadow-[0_7px_16px_-3px_rgba(79,70,229,0.4)]'
+              : 'border-slate-200 border-b-[3px] border-b-slate-300 bg-white text-slate-800 shadow-sm hover:-translate-y-0.5 hover:border-indigo-400 hover:border-b-indigo-800 hover:bg-gradient-to-r hover:from-indigo-600 hover:to-violet-600 hover:text-white hover:shadow-md'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                showUserDirectory
+                  ? 'bg-white/20 text-white'
+                  : 'bg-indigo-50 text-indigo-600 group-hover:bg-white/20 group-hover:text-white'
+              }`}
+            >
+              <Users className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="text-sm font-bold tracking-wide">
+                Active ERP Users Directory
+              </h2>
+              <p
+                className={`text-xs transition-colors ${
+                  showUserDirectory
+                    ? 'text-indigo-100'
+                    : 'text-slate-500 group-hover:text-indigo-100'
+                }`}
+              >
+                Click to {showUserDirectory ? 'hide' : 'view'} User ID, Phone, Department &amp; Designation
+              </p>
+            </div>
+          </div>
+
+          <span className="flex items-center gap-1.5 text-xs font-semibold">
+            <span>{showUserDirectory ? 'Hide List' : 'Open List'}</span>
+            {showUserDirectory ? (
+              <ChevronDown className="h-4 w-4" />
+            ) : (
+              <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            )}
+          </span>
+        </button>
+
+        {showUserDirectory && (
+          <div className="mt-2.5 rounded-xl border-l-4 border-indigo-500 bg-white/60 pl-3 pt-1">
+            <DashboardUserDirectory />
+          </div>
+        )}
       </div>
 
       {/* 5. Quick Access Module Grid */}
