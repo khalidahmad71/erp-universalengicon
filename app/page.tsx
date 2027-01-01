@@ -1,5 +1,5 @@
 ﻿'use client';
-
+import { ResumeWorkButton } from "@/components/ResumeWorkButton";
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import DashboardAlerts from '@/components/DashboardAlerts';
@@ -114,13 +114,16 @@ export default function CommandCenterPage() {
             Active Role: <strong className="text-white">{role || 'EXECUTIVE'}</strong>
           </p>
         </div>
-        <button
-          onClick={loadSummary}
-          className="inline-flex w-fit items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          Refresh Stats
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <ResumeWorkButton />
+          <button
+            onClick={loadSummary}
+            className="inline-flex w-fit items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh Stats
+          </button>
+        </div>
       </div>
 
       {/* 2. Live Executive Alert Cards */}
