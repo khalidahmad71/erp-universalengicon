@@ -102,6 +102,7 @@ const FINANCE_FULL_ROUTES: string[] = [
   '/facility-billing',
   '/compliance-calendar',
   '/finance',
+  '/finance/approvals',
   '/vendor-bills',
   '/cost-centers',
   '/cash-flow',
@@ -169,6 +170,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/facility-billing',
     '/compliance-calendar',
     '/finance',
+    '/finance/approvals',
     '/vendor-bills',
     '/cost-centers',
     '/cash-flow',
@@ -216,6 +218,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/cost-sheet',
     '/compliance-calendar',
     '/finance',
+    '/finance/approvals',
     '/vendor-bills',
     '/cost-centers',
     '/cash-flow',
@@ -266,6 +269,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/facility-billing',
     '/compliance-calendar',
     '/finance',
+    '/finance/approvals',
     '/vendor-bills',
     '/cost-centers',
     '/cash-flow',
@@ -468,11 +472,13 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/tools-rgp',
     '/inventory',
     '/material-reconciliation',
+    '/contractor-billing',
     '/site-payments',
     '/petty-cash',
     '/hr',
     '/hr-attendance',
     '/mb-bills',
+    '/machinery',
     '/maintenance',
     '/qm',
     '/safety',
@@ -555,6 +561,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/hr',
     '/hr-attendance',
     '/mb-bills',
+    '/machinery',
     '/maintenance',
     '/qm',
     '/safety',
@@ -600,6 +607,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   RE_SITE_ENGINEER: [
     '/',
     '/documents',
+    '/projects',
     '/drawings',
     '/estimation',
     '/dpr',
@@ -612,6 +620,7 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/store-advanced',
     '/inventory',
     '/material-reconciliation',
+    '/mb-bills',
     '/site-payments',
     '/petty-cash',
     '/re-handover',
@@ -683,6 +692,126 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
   ],
   PENDING: [],
 };
+
+// Routes that require exact match (so /finance doesn't leak /finance/approvals to RE_SALES_MANAGER)
+const EXACT_MATCH_ONLY_ROUTES = new Set<string>(['/finance']);
+
+// ============================================================================
+// MAKER / CHECKER / APPROVER MATRIX & PO APPROVAL TIERS
+// ============================================================================
+
+export type WorkflowModule =
+  | 'PURCHASE_ORDER'
+  | 'STORE_GRN'
+  | 'CONTRACTOR_RA_BILL'
+  | 'RERA_ESCROW'
+  | 'FINANCE_PAYMENT'
+  | 'HR_PAYROLL'
+  | 'IT_PROVISIONING';
+
+export interface WorkflowRoleRule {
+  makers: ErpRole[];
+  checkers: ErpRole[];
+  approvers: ErpRole[];
+}
+
+export const PO_APPROVAL_LIMITS = {
+  PURCHASE_OFFICER: 20000,    // Up to Rs. 20,000
+  PURCHASE_MANAGER: 500000,   // Rs. 20,001 to Rs. 5,00,000
+  VP_PROCUREMENT: Infinity,   // Above Rs. 5,00,000
+  MD: Infinity,               // Executive Override
+  ADMIN: Infinity,
+} as const;
+
+export const WORKFLOW_ROLE_MATRIX: Record<WorkflowModule, WorkflowRoleRule> = {
+  PURCHASE_ORDER: {
+    // MD & VP_PROCUREMENT approve only (Segregation of Duties: PO creation up to Purchase Manager)
+    makers: ['PURCHASE_OFFICER', 'PURCHASE_MANAGER'],
+    checkers: ['PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER'],
+    approvers: ['PURCHASE_OFFICER', 'PURCHASE_MANAGER', 'VP_PROCUREMENT', 'MD', 'ADMIN'],
+  },
+  STORE_GRN: {
+    makers: ['STORE_MANAGER'],
+    checkers: ['MATERIAL_ENGINEER', 'QC_ENGINEER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER'],
+    approvers: ['EPC_PROJECT_MANAGER', 'ACCOUNTS_MANAGER', 'CFO', 'MD', 'ADMIN'],
+  },
+  CONTRACTOR_RA_BILL: {
+    makers: ['BILLING_ENGINEER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER'],
+    checkers: ['EPC_PROJECT_MANAGER', 'ACCOUNTS_MANAGER'],
+    approvers: ['FINANCE_HEAD', 'CFO', 'MD', 'ADMIN'],
+  },
+  RERA_ESCROW: {
+    makers: ['RE_SALES_MANAGER', 'ACCOUNTANT'],
+    checkers: ['ACCOUNTS_MANAGER', 'FINANCE_HEAD'],
+    approvers: ['CFO', 'MD', 'ADMIN'],
+  },
+  FINANCE_PAYMENT: {
+    makers: ['ACCOUNTANT', 'ACCOUNT_ANALYST'],
+    checkers: ['ACCOUNTS_MANAGER', 'FINANCE_HEAD'],
+    approvers: ['CFO', 'MD', 'ADMIN'],
+  },
+  HR_PAYROLL: {
+    makers: ['HR_EXECUTIVE', 'HR_MANAGER'],
+    checkers: ['HR_MANAGER', 'ACCOUNTS_MANAGER'],
+    approvers: ['FINANCE_HEAD', 'CFO', 'MD', 'ADMIN'],
+  },
+  IT_PROVISIONING: {
+    makers: ['HR_MANAGER', 'IT_ADMIN'],
+    checkers: ['IT_HEAD'],
+    approvers: ['IT_HEAD', 'MD', 'ADMIN'],
+  },
+};
+
+export function canCreatePO(role: string | null | undefined): boolean {
+  const normalized = normalizeErpRole(role);
+  return WORKFLOW_ROLE_MATRIX.PURCHASE_ORDER.makers.includes(normalized);
+}
+
+export function canApprovePO(
+  role: string | null | undefined,
+  amount: number
+): boolean {
+  const normalized = normalizeErpRole(role);
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+
+  if (normalized === 'MD' || normalized === 'ADMIN' || normalized === 'VP_PROCUREMENT') {
+    return true;
+  }
+  if (normalized === 'PURCHASE_MANAGER') {
+    return safeAmount <= PO_APPROVAL_LIMITS.PURCHASE_MANAGER;
+  }
+  if (normalized === 'PURCHASE_OFFICER') {
+    return safeAmount <= PO_APPROVAL_LIMITS.PURCHASE_OFFICER;
+  }
+  return false;
+}
+
+export function getRequiredPOApproverLabel(amount: number): string {
+  if (amount <= PO_APPROVAL_LIMITS.PURCHASE_OFFICER) {
+    return 'Purchase Officer (Up to ₹20,000)';
+  }
+  if (amount <= PO_APPROVAL_LIMITS.PURCHASE_MANAGER) {
+    return 'Purchase Manager (₹20,001 – ₹5,00,000)';
+  }
+  return 'VP Procurement / MD (Above ₹5,00,000)';
+}
+
+export function getWorkflowPermissions(
+  role: string | null | undefined,
+  module: WorkflowModule
+): { canCreate: boolean; canVerify: boolean; canApprove: boolean } {
+  const normalized = normalizeErpRole(role);
+  const rule = WORKFLOW_ROLE_MATRIX[module];
+  return {
+    canCreate: rule.makers.includes(normalized),
+    canVerify: rule.checkers.includes(normalized),
+    canApprove: rule.approvers.includes(normalized),
+  };
+}
+
+// ============================================================================
+// ROLE PARSING & ROUTE ACCESS
+// ============================================================================
 
 const VALID_ROLES = new Set<string>(
   Object.keys(ROLE_ALLOWED_ROUTES).filter((r) => r !== 'PENDING')
@@ -889,10 +1018,13 @@ export function canAccessRoute(
   if (allowed.includes('*')) return true;
   if (pathname === '/') return true;
 
-  return allowed.some(
-    (route) =>
-      route !== '/' && (pathname === route || pathname.startsWith(`${route}/`))
-  );
+  return allowed.some((route) => {
+    if (route === '/') return false;
+    if (EXACT_MATCH_ONLY_ROUTES.has(route)) {
+      return pathname === route;
+    }
+    return pathname === route || pathname.startsWith(`${route}/`);
+  });
 }
 
 export function setErpRoleCookieClient(role: string | null | undefined): ErpRole {
