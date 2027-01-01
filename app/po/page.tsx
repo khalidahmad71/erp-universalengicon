@@ -281,30 +281,6 @@ function canRoleApprovePO(currentRole: ErpRole, grandTotal: number): {
     allowed: false,
     reason: `PO value ₹${grandTotal.toLocaleString('en-IN')} ke liye ${policy.requiredRole} (ya higher) approval zaroori hai. Aapka logged-in role (${currentRole}) is limit se niche hai.`,
   };
-} {
-  if (
-    !['PURCHASE_OFFICER', 'PURCHASE_MANAGER', 'VP_PROCUREMENT', 'MD', 'ADMIN'].includes(
-      currentRole
-    )
-  ) {
-    return {
-      allowed: false,
-      reason: `Aapke logged-in role (${currentRole}) ko PO approve karne ki authority nahi hai.`,
-    };
-  }
-
-  const policy = evaluateApprovalPolicy(grandTotal);
-  const userRank = ROLE_RANK[currentRole] ?? 0;
-  const requiredRank = ROLE_RANK[policy.requiredRole] ?? 99;
-
-  if (userRank >= requiredRank) {
-    return { allowed: true, reason: 'Authorized under Procurement Policy' };
-  }
-
-  return {
-    allowed: false,
-    reason: `PO value ₹${grandTotal.toLocaleString('en-IN')} ke liye ${policy.requiredRole} (ya higher) approval zaroori hai. Aapka logged-in role (${currentRole}) is limit se niche hai.`,
-  };
 }
 
 function canRoleCreatePO(currentRole: ErpRole): boolean {
