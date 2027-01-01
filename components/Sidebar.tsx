@@ -386,14 +386,14 @@ function SidebarContent() {
 
     const activeClasses =
       accent === 'teal'
-        ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-600/20 border border-teal-500/40'
-        : 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/20 border border-indigo-500/40';
+        ? 'bg-gradient-to-r from-teal-500 via-emerald-600 to-teal-600 text-white border border-teal-400/80 border-b-[3px] border-b-teal-800 shadow-[0_6px_16px_-3px_rgba(13,148,136,0.45)] -translate-y-[1px]'
+        : 'bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 text-white border border-indigo-400/80 border-b-[3px] border-b-indigo-900 shadow-[0_6px_16px_-3px_rgba(79,70,229,0.45)] -translate-y-[1px]';
 
     const inactiveClasses = isPinned
-      ? 'bg-white text-slate-700 border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700'
+      ? 'bg-white text-slate-700 border border-slate-200/90 border-b-[3px] border-b-slate-300 shadow-[0_3px_8px_-2px_rgba(15,23,42,0.08)] hover:-translate-y-0.5 hover:bg-gradient-to-r hover:from-indigo-600 hover:to-violet-600 hover:text-white hover:border-indigo-500 hover:border-b-indigo-800 hover:shadow-[0_8px_18px_-4px_rgba(79,70,229,0.45)] active:translate-y-[1px] active:border-b-[1px]'
       : accent === 'teal'
-      ? 'bg-transparent text-slate-600 border border-transparent hover:bg-teal-50/80 hover:text-teal-800 hover:border-teal-200/70'
-      : 'bg-transparent text-slate-600 border border-transparent hover:bg-indigo-50/80 hover:text-indigo-800 hover:border-indigo-200/70';
+      ? 'bg-white/90 text-slate-700 border border-slate-200/80 border-b-[2px] border-b-slate-300/80 shadow-[0_2px_5px_-1px_rgba(15,23,42,0.05)] hover:-translate-y-0.5 hover:bg-gradient-to-r hover:from-teal-500 hover:to-emerald-600 hover:text-white hover:border-teal-400 hover:border-b-teal-800 hover:shadow-[0_6px_14px_-3px_rgba(13,148,136,0.4)] active:translate-y-[1px] active:border-b-[1px]'
+      : 'bg-white/90 text-slate-700 border border-slate-200/80 border-b-[2px] border-b-slate-300/80 shadow-[0_2px_5px_-1px_rgba(15,23,42,0.05)] hover:-translate-y-0.5 hover:bg-gradient-to-r hover:from-indigo-600 hover:to-violet-600 hover:text-white hover:border-indigo-400 hover:border-b-indigo-800 hover:shadow-[0_6px_14px_-3px_rgba(79,70,229,0.4)] active:translate-y-[1px] active:border-b-[1px]';
 
     return (
       <Link
@@ -401,27 +401,29 @@ function SidebarContent() {
         href={item.href}
         onClick={() => setSearchQuery('')}
         title={item.label}
-        className={`group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13px] font-medium transition-all duration-150 ${
+        className={`group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13px] font-medium transition-all duration-200 ease-out ${
           isActive ? activeClasses : inactiveClasses
         }`}
       >
-        <Icon
-          className={`h-[18px] w-[18px] shrink-0 transition-colors ${
+        <span
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${
             isActive
-              ? 'text-white'
+              ? 'bg-white/20 text-white shadow-inner'
               : accent === 'teal'
-              ? 'text-teal-600/80 group-hover:text-teal-700'
-              : 'text-slate-400 group-hover:text-indigo-600'
+              ? 'bg-teal-50 text-teal-600 group-hover:bg-white/20 group-hover:text-white group-hover:scale-105'
+              : 'bg-indigo-50 text-indigo-600 group-hover:bg-white/20 group-hover:text-white group-hover:scale-105'
           }`}
-        />
+        >
+          <Icon className="h-[16px] w-[16px]" />
+        </span>
         <div className="min-w-0 flex-1">
-          <div className={`truncate ${isActive ? 'font-semibold' : 'font-medium'}`}>
+          <div className={`truncate ${isActive ? 'font-bold tracking-wide' : 'font-semibold'}`}>
             {item.label}
           </div>
           {subtitle && (
             <div
-              className={`truncate text-[11px] font-medium ${
-                isActive ? 'text-indigo-100' : 'text-slate-400'
+              className={`truncate text-[11px] font-medium transition-colors ${
+                isActive ? 'text-white/80' : 'text-slate-400 group-hover:text-white/80'
               }`}
             >
               {subtitle}
@@ -446,17 +448,17 @@ function SidebarContent() {
   // Slim Collapsed Sidebar Mode
   if (collapsed) {
     return (
-      <aside className="flex h-screen w-[72px] shrink-0 flex-col items-center border-r border-slate-200 bg-slate-950 py-4 text-white select-none">
+      <aside className="flex h-screen w-[76px] shrink-0 flex-col items-center border-r border-slate-800 bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-950 py-4 text-white shadow-xl select-none">
         <button
           type="button"
           onClick={() => setCollapsed(false)}
           title="Expand Sidebar"
-          className="mb-5 flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-white/10 text-indigo-200 ring-1 ring-white/15 transition hover:bg-white/20 hover:text-white"
+          className="mb-5 flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-white/15 border-b-[3px] border-b-black/50 bg-white/10 text-indigo-200 shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-indigo-600 hover:text-white hover:shadow-indigo-600/40 active:translate-y-[1px]"
         >
           <PanelLeftOpen className="h-5 w-5" />
         </button>
 
-        <nav className="flex flex-1 flex-col items-center gap-2 overflow-y-auto px-1">
+        <nav className="flex flex-1 flex-col items-center gap-2.5 overflow-y-auto px-1">
           {visibleExecNav.map((item) => {
             const Icon = item.icon;
             const isActive = isRouteMatch(pathname, currentTab, item.href);
@@ -465,10 +467,10 @@ function SidebarContent() {
                 key={item.href}
                 href={item.href}
                 title={item.label}
-                className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                className={`flex h-10 w-10 items-center justify-center rounded-xl border border-b-[3px] transition-all duration-200 ${
                   isActive
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                    ? 'border-indigo-400 border-b-indigo-900 bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-600/40'
+                    : 'border-white/10 border-b-black/40 bg-white/5 text-slate-300 hover:-translate-y-0.5 hover:border-indigo-400 hover:bg-indigo-600 hover:text-white hover:shadow-md hover:shadow-indigo-500/40'
                 }`}
               >
                 <Icon className="h-[18px] w-[18px]" />
@@ -492,12 +494,14 @@ function SidebarContent() {
                   setCollapsed(false);
                   setOpenSection(section.id);
                 }}
-                className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl transition ${
+                className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-b-[3px] transition-all duration-200 ${
                   hasActiveChild
                     ? section.headerStyle === 'teal'
-                      ? 'bg-teal-600 text-white shadow-md shadow-teal-600/30'
-                      : 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                      ? 'border-teal-400 border-b-teal-900 bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-lg shadow-teal-600/40'
+                      : 'border-indigo-400 border-b-indigo-900 bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-600/40'
+                    : section.headerStyle === 'teal'
+                    ? 'border-white/10 border-b-black/40 bg-white/5 text-slate-300 hover:-translate-y-0.5 hover:border-teal-400 hover:bg-teal-600 hover:text-white hover:shadow-md hover:shadow-teal-500/40'
+                    : 'border-white/10 border-b-black/40 bg-white/5 text-slate-300 hover:-translate-y-0.5 hover:border-indigo-400 hover:bg-indigo-600 hover:text-white hover:shadow-md hover:shadow-indigo-500/40'
                 }`}
               >
                 <SectionIcon className="h-[18px] w-[18px]" />
@@ -510,7 +514,7 @@ function SidebarContent() {
           type="button"
           onClick={handleSignOut}
           title="Sign Out"
-          className="mt-3 flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-rose-300 transition hover:bg-rose-500/20 hover:text-rose-200"
+          className="mt-3 flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-rose-500/30 border-b-[3px] border-b-rose-950 bg-rose-500/10 text-rose-300 transition-all duration-200 hover:-translate-y-0.5 hover:bg-rose-600 hover:text-white hover:shadow-lg hover:shadow-rose-600/40 active:translate-y-[1px]"
         >
           <LogOut className="h-[18px] w-[18px]" />
         </button>
@@ -519,19 +523,20 @@ function SidebarContent() {
   }
 
   return (
-    <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-slate-200/90 bg-slate-50/80 text-slate-900 shadow-sm select-none">
+    <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-slate-200/90 bg-gradient-to-b from-slate-100 via-slate-50 to-indigo-50/40 text-slate-900 shadow-lg select-none">
       {/* Modern Corporate Brand Header */}
-      <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 px-4 py-4 text-white">
-        <div className="flex items-center justify-between gap-2.5">
+      <div className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-indigo-950 to-violet-950 px-4 py-4 text-white shadow-md">
+        <div className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-indigo-500/20 blur-2xl" />
+        <div className="relative flex items-center justify-between gap-2.5">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-sm font-black tracking-tight text-white shadow-md shadow-indigo-950/40 ring-1 ring-white/25">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-indigo-400/50 border-b-[3px] border-b-indigo-900 bg-gradient-to-br from-indigo-500 via-violet-600 to-purple-600 text-sm font-black tracking-tight text-white shadow-lg shadow-indigo-600/40">
               UE
             </div>
             <div className="min-w-0">
-              <p className="text-[10px] font-semibold tracking-[0.16em] text-indigo-300 uppercase">
+              <p className="text-[10px] font-bold tracking-[0.18em] text-indigo-300 uppercase">
                 Enterprise ERP
               </p>
-              <h1 className="truncate text-[13px] font-bold tracking-wide text-white">
+              <h1 className="truncate text-[13px] font-extrabold tracking-wide text-white">
                 UNIVERSAL ENGICON
               </h1>
             </div>
@@ -541,38 +546,38 @@ function SidebarContent() {
             type="button"
             onClick={() => setCollapsed(true)}
             title="Minimize Sidebar"
-            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white/10 text-slate-200 transition hover:bg-white/20 hover:text-white"
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/15 border-b-2 border-b-black/40 bg-white/10 text-slate-200 transition-all duration-200 hover:-translate-y-0.5 hover:bg-indigo-600 hover:text-white active:translate-y-[1px]"
           >
             <PanelLeftClose className="h-4 w-4" />
           </button>
         </div>
 
         {/* Active Role Pill */}
-        <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-slate-100 backdrop-blur-sm">
+        <div className="relative mt-3 flex items-center justify-between rounded-xl border border-white/15 bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-slate-100 shadow-inner backdrop-blur-md">
           <span className="flex items-center gap-2 truncate">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-            <span className="truncate font-semibold">{role || 'Guest'}</span>
+            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.95)]" />
+            <span className="truncate font-bold tracking-wide">{role || 'Guest'}</span>
           </span>
-          <span className="rounded-md bg-indigo-500/30 px-2 py-0.5 text-[10px] font-bold tracking-wider text-indigo-200">
+          <span className="rounded-lg border border-indigo-400/30 bg-indigo-500/30 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-indigo-100 shadow-sm">
             {divisionBadge}
           </span>
         </div>
 
         {/* Quick Module Search */}
         <div className="relative mt-3">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-300" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-300" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search module..."
-            className="w-full rounded-xl border border-white/15 bg-white/10 py-2.5 pl-9 pr-8 text-[13px] text-white placeholder-slate-300/80 transition focus:border-indigo-400 focus:bg-white/15 focus:outline-none focus:ring-2 focus:ring-indigo-400/30"
+            className="w-full rounded-xl border border-white/15 bg-white/10 py-2.5 pl-9 pr-8 text-[13px] text-white placeholder-slate-300/80 shadow-inner transition focus:border-indigo-400 focus:bg-white/15 focus:outline-none focus:ring-2 focus:ring-indigo-400/40"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-300 hover:bg-white/10 hover:text-white"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-300 hover:bg-white/15 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -581,14 +586,14 @@ function SidebarContent() {
       </div>
 
       {/* Navigation List */}
-      <nav className="flex-1 space-y-2 overflow-y-auto px-3 py-3.5">
+      <nav className="flex-1 space-y-2.5 overflow-y-auto px-3 py-4">
         {searchQuery.trim() ? (
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <p className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
               Results ({searchResults.length})
             </p>
             {searchResults.length === 0 ? (
-              <div className="rounded-xl border border-slate-200 bg-white p-4 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 text-center text-xs text-slate-500 shadow-sm">
                 No module found.
               </div>
             ) : (
@@ -600,27 +605,27 @@ function SidebarContent() {
         ) : (
           <>
             {/* Executive Pinned Links */}
-            <div className="space-y-1.5 pb-1.5">
+            <div className="space-y-2 pb-1.5">
               {visibleExecNav.map((item) => renderNavLink(item, 'indigo', undefined, true))}
             </div>
 
             <div className="flex items-center justify-between px-1.5 pt-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
                 Modules &amp; Divisions
               </span>
               {openSection && (
                 <button
                   type="button"
                   onClick={() => setOpenSection(null)}
-                  className="cursor-pointer text-[11px] font-semibold text-indigo-600 hover:text-indigo-700"
+                  className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-bold text-indigo-600 transition hover:bg-indigo-100 hover:text-indigo-800"
                 >
                   Collapse All
                 </button>
               )}
             </div>
 
-            {/* Collapsible Divisions */}
-            <div className="space-y-2">
+            {/* Collapsible Divisions - 3D Protruding Buttons */}
+            <div className="space-y-2.5">
               {sections.map((section) => {
                 const SectionIcon = section.icon;
                 const isOpen = openSection === section.id;
@@ -632,34 +637,34 @@ function SidebarContent() {
 
                 const headerClasses = isTeal
                   ? isHighlighted
-                    ? 'border-teal-600 bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md shadow-teal-600/20'
-                    : 'border-slate-200/90 bg-white text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-teal-300 hover:bg-teal-50/50'
+                    ? 'border-teal-400 border-b-[3px] border-b-teal-800 bg-gradient-to-r from-teal-500 via-emerald-600 to-teal-600 text-white shadow-[0_7px_16px_-3px_rgba(13,148,136,0.45)] -translate-y-[1px]'
+                    : 'border-slate-200/90 border-b-[3px] border-b-slate-300 bg-white text-slate-800 shadow-[0_3px_8px_-2px_rgba(15,23,42,0.08)] hover:-translate-y-0.5 hover:border-teal-400 hover:border-b-teal-800 hover:bg-gradient-to-r hover:from-teal-500 hover:to-emerald-600 hover:text-white hover:shadow-[0_8px_18px_-4px_rgba(13,148,136,0.45)] active:translate-y-[1px] active:border-b-[1px]'
                   : isHighlighted
-                  ? 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'border-slate-200/90 bg-white text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-indigo-300 hover:bg-indigo-50/50';
+                  ? 'border-indigo-400 border-b-[3px] border-b-indigo-900 bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 text-white shadow-[0_7px_16px_-3px_rgba(79,70,229,0.45)] -translate-y-[1px]'
+                  : 'border-slate-200/90 border-b-[3px] border-b-slate-300 bg-white text-slate-800 shadow-[0_3px_8px_-2px_rgba(15,23,42,0.08)] hover:-translate-y-0.5 hover:border-indigo-400 hover:border-b-indigo-800 hover:bg-gradient-to-r hover:from-indigo-600 hover:to-violet-600 hover:text-white hover:shadow-[0_8px_18px_-4px_rgba(79,70,229,0.45)] active:translate-y-[1px] active:border-b-[1px]';
 
                 const iconBadgeClasses = isHighlighted
-                  ? 'bg-white/20 text-white'
+                  ? 'bg-white/20 text-white shadow-inner'
                   : isTeal
-                  ? 'bg-teal-50 text-teal-600 group-hover:bg-teal-100'
-                  : 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100';
+                  ? 'bg-teal-50 text-teal-600 group-hover:bg-white/20 group-hover:text-white group-hover:scale-105'
+                  : 'bg-indigo-50 text-indigo-600 group-hover:bg-white/20 group-hover:text-white group-hover:scale-105';
 
                 const countBadgeClasses = isHighlighted
                   ? 'bg-white/20 text-white'
                   : isTeal
-                  ? 'bg-teal-50 text-teal-700'
-                  : 'bg-slate-100 text-slate-600';
+                  ? 'bg-teal-50 text-teal-700 group-hover:bg-white/20 group-hover:text-white'
+                  : 'bg-slate-100 text-slate-600 group-hover:bg-white/20 group-hover:text-white';
 
                 return (
-                  <div key={section.id} className="space-y-1.5">
+                  <div key={section.id} className="space-y-2">
                     <button
                       type="button"
                       onClick={() => setOpenSection(isOpen ? null : section.id)}
-                      className={`group flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-[13px] font-semibold transition-all duration-150 ${headerClasses}`}
+                      className={`group flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-[13px] font-semibold transition-all duration-200 ease-out ${headerClasses}`}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
                         <span
-                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${iconBadgeClasses}`}
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ${iconBadgeClasses}`}
                         >
                           <SectionIcon className="h-4 w-4" />
                         </span>
@@ -668,20 +673,20 @@ function SidebarContent() {
 
                       <span className="flex shrink-0 items-center gap-1.5">
                         <span
-                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${countBadgeClasses}`}
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold transition-colors duration-200 ${countBadgeClasses}`}
                         >
                           {section.items.length}
                         </span>
                         {isOpen ? (
                           <ChevronDown
-                            className={`h-4 w-4 ${
-                              isHighlighted ? 'text-white' : 'text-slate-400'
+                            className={`h-4 w-4 transition-transform duration-200 ${
+                              isHighlighted ? 'text-white' : 'text-slate-400 group-hover:text-white'
                             }`}
                           />
                         ) : (
                           <ChevronRight
-                            className={`h-4 w-4 ${
-                              isHighlighted ? 'text-white' : 'text-slate-400'
+                            className={`h-4 w-4 transition-all duration-200 group-hover:translate-x-0.5 ${
+                              isHighlighted ? 'text-white' : 'text-slate-400 group-hover:text-white'
                             }`}
                           />
                         )}
@@ -690,8 +695,8 @@ function SidebarContent() {
 
                     {isOpen && (
                       <div
-                        className={`ml-3 space-y-1 border-l-2 py-1 pl-2.5 ${
-                          section.accent === 'teal' ? 'border-teal-200' : 'border-indigo-200'
+                        className={`ml-3 space-y-1.5 border-l-2 py-1 pl-2.5 ${
+                          section.accent === 'teal' ? 'border-teal-300' : 'border-indigo-300'
                         }`}
                       >
                         {section.items.map((item) => renderNavLink(item, section.accent))}
@@ -705,14 +710,14 @@ function SidebarContent() {
         )}
       </nav>
 
-      {/* Bottom Sign Out */}
-      <div className="border-t border-slate-200/90 bg-white p-3">
+      {/* Bottom Sign Out - 3D Protruding Button */}
+      <div className="border-t border-slate-200/90 bg-white/90 p-3 backdrop-blur-sm">
         <button
           type="button"
           onClick={handleSignOut}
-          className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-[13px] font-semibold text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+          className="group flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-slate-200 border-b-[3px] border-b-slate-300 bg-slate-50 px-4 py-2.5 text-[13px] font-bold text-slate-700 shadow-[0_3px_8px_-2px_rgba(15,23,42,0.08)] transition-all duration-200 hover:-translate-y-0.5 hover:border-rose-500 hover:border-b-rose-800 hover:bg-gradient-to-r hover:from-rose-600 hover:to-red-600 hover:text-white hover:shadow-[0_8px_18px_-4px_rgba(225,29,72,0.45)] active:translate-y-[1px] active:border-b-[1px]"
         >
-          <LogOut className="h-4 w-4" />
+          <LogOut className="h-4 w-4 transition-transform duration-200 group-hover:-translate-x-0.5" />
           <span>Sign Out</span>
         </button>
       </div>
@@ -724,7 +729,7 @@ export default function Sidebar() {
   return (
     <Suspense
       fallback={
-        <aside className="h-screen w-72 shrink-0 border-r border-slate-200/90 bg-slate-50/80" />
+        <aside className="h-screen w-72 shrink-0 border-r border-slate-200/90 bg-slate-100" />
       }
     >
       <SidebarContent />
