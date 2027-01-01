@@ -143,7 +143,7 @@ const EXECUTIVE_NAV: NavItem[] = [
 const EPC_PROJECTS_NAV: NavItem[] = [
   { label: 'Tenders & Bid Pipeline', href: '/tenders', icon: Trophy, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'EPC_PROJECT_MANAGER', 'CFO', 'FINANCE_HEAD'] },
   { label: 'BG & Tender EMD Register', href: '/bank-guarantees', icon: ShieldCheck, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'CFO', 'FINANCE_HEAD', 'ACCOUNTS_MANAGER', 'ACCOUNT_ANALYST', 'ACCOUNTANT'] },
-  { label: 'EPC Projects & Packages', href: '/projects', icon: Building2, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'BILLING_ENGINEER', 'QC_ENGINEER', 'SAFETY_OFFICER', 'RE_SALES_MANAGER', 'RE_SALES_EXECUTIVE', 'LEGAL_LIAISON', 'CFO', 'FINANCE_HEAD', 'ACCOUNTS_MANAGER', 'ACCOUNT_ANALYST'] },
+  { label: 'EPC Projects & Packages', href: '/projects', icon: Building2, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'BILLING_ENGINEER', 'QC_ENGINEER', 'SAFETY_OFFICER', 'RE_SALES_MANAGER', 'RE_SALES_EXECUTIVE', 'LEGAL_LIAISON', 'RE_SITE_ENGINEER', 'CFO', 'FINANCE_HEAD', 'ACCOUNTS_MANAGER', 'ACCOUNT_ANALYST'] },
   { label: 'WBS & Budget (PS)', href: '/wbs', icon: FolderTree, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'BILLING_ENGINEER', 'CFO', 'FINANCE_HEAD', 'ACCOUNTS_MANAGER', 'ACCOUNT_ANALYST', 'ACCOUNTANT'] },
   { label: 'Drawing & GFC Register', href: '/drawings', icon: FileSpreadsheet, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'QC_ENGINEER', 'RE_SITE_ENGINEER'] },
   { label: 'BOQ & Tender Estimates', href: '/boq', icon: FileSpreadsheet, roles: ['MD', 'ADMIN', 'VP_PROCUREMENT', 'PURCHASE_MANAGER', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'BILLING_ENGINEER', 'ACCOUNT_ANALYST'] },
@@ -184,13 +184,13 @@ const STORE_INVENTORY_NAV: NavItem[] = [
 const SITE_BILLING_HSE_NAV: NavItem[] = [
   { label: 'Site Daily Progress (DPR)', href: '/dpr', icon: ClipboardCheck, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'BILLING_ENGINEER', 'QC_ENGINEER', 'SAFETY_OFFICER', 'RE_SITE_ENGINEER'] },
   { label: 'Site Photo Gallery', href: '/site-gallery', icon: Camera, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'QC_ENGINEER', 'SAFETY_OFFICER', 'RE_SITE_ENGINEER'] },
-  { label: 'Measurement Book (MB)', href: '/mb-bills', icon: FileSpreadsheet, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'BILLING_ENGINEER'] },
-  { label: 'Contractor RA Billing', href: '/contractor-billing', icon: HardHat, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'BILLING_ENGINEER', 'CFO', 'FINANCE_HEAD', 'ACCOUNTS_MANAGER', 'ACCOUNT_ANALYST', 'ACCOUNTANT'] },
+  { label: 'Measurement Book (MB)', href: '/mb-bills', icon: FileSpreadsheet, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'BILLING_ENGINEER', 'RE_SITE_ENGINEER'] },
+  { label: 'Contractor RA Billing', href: '/contractor-billing', icon: HardHat, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'BILLING_ENGINEER', 'CFO', 'FINANCE_HEAD', 'ACCOUNTS_MANAGER', 'ACCOUNT_ANALYST', 'ACCOUNTANT'] },
   { label: 'DLP & Retention Tracker', href: '/dlp-retention', icon: ShieldCheck, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'BILLING_ENGINEER', 'CFO', 'FINANCE_HEAD', 'ACCOUNTS_MANAGER', 'ACCOUNT_ANALYST', 'ACCOUNTANT'] },
   { label: 'Client / Govt EPC RA Invoicing', href: '/client-billing', icon: Receipt, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'BILLING_ENGINEER', 'CFO', 'FINANCE_HEAD', 'ACCOUNTS_MANAGER', 'ACCOUNT_ANALYST', 'ACCOUNTANT'] },
   { label: 'Site Daily Payments', href: '/site-payments', icon: Wallet, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER', 'CFO', 'FINANCE_HEAD', 'ACCOUNTS_MANAGER', 'ACCOUNT_ANALYST', 'ACCOUNTANT'] },
   { label: 'Site Petty Cash & Imprest', href: '/petty-cash', icon: Coins, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'RE_SITE_ENGINEER', 'CFO', 'FINANCE_HEAD', 'ACCOUNTS_MANAGER', 'ACCOUNT_ANALYST', 'ACCOUNTANT'] },
-  { label: 'Plant, Machinery & Diesel', href: '/machinery', icon: HardHat, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER'] },
+  { label: 'Plant, Machinery & Diesel', href: '/machinery', icon: HardHat, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER'] },
   { label: 'Preventive Maintenance (PM)', href: '/maintenance', icon: Wrench, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER'] },
   { label: 'Quality & Lab Tests (QM)', href: '/qm', icon: ClipboardCheck, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'QC_ENGINEER', 'RE_SITE_ENGINEER'] },
   { label: 'Permit to Work (PTW)', href: '/ptw', icon: ShieldAlert, roles: ['MD', 'ADMIN', 'EPC_PROJECT_MANAGER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER', 'SAFETY_OFFICER', 'RE_SITE_ENGINEER'] },
@@ -736,3 +736,4 @@ export default function Sidebar() {
     </Suspense>
   );
 }
+
