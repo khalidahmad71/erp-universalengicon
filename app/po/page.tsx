@@ -4,9 +4,10 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { logAuditEvent } from '@/lib/auditLogger';
-import { normalizeErpRole, setErpRoleCookieClient, clearErpRoleCookieClient } from '@/lib/rbac';
+import { normalizeErpRole, setErpRoleCookieClient, clearErpRoleCookieClient, canCreatePO, canApprovePO, type ErpRole } from '@/lib/rbac';
 import PoExtrasPanel, { PoExtrasData, PoQrVerificationStamp } from '@/components/PoExtrasPanel';
 import PoTermsBuilder from '@/components/PoTermsBuilder';
+import { useWorkSession } from '@/hooks/useWorkSession';
 import {
   FileCheck2,
   Plus,
@@ -28,17 +29,6 @@ import {
   Ban,
 } from 'lucide-react';
 
-type ErpRole =
-  | 'MD'
-  | 'VP_PROCUREMENT'
-  | 'PURCHASE_MANAGER'
-  | 'PURCHASE_OFFICER'
-  | 'SITE_ENGINEER'
-  | 'STORE_MANAGER'
-  | 'ACCOUNTANT'
-  | 'HR_MANAGER'
-  | 'IT_ADMIN'
-  | 'ADMIN';
 
 type PoTypeOption =
   | 'Material PO'
@@ -153,18 +143,6 @@ interface MaterialMasterOption {
   unit: string;
 }
 
-const ROLE_RANK: Record<string, number> = {
-  SITE_ENGINEER: 0,
-  STORE_MANAGER: 1,
-  ACCOUNTANT: 1,
-  HR_MANAGER: 1,
-  IT_ADMIN: 1,
-  PURCHASE_OFFICER: 2,
-  PURCHASE_MANAGER: 3,
-  VP_PROCUREMENT: 4,
-  MD: 5,
-  ADMIN: 5,
-};
 
 const MD_EMAILS = ['md@universalengicon.com', 'khalidahmad@universalengicon.com'];
 const PO_TYPES: PoTypeOption[] = [
@@ -295,6 +273,15 @@ function canRoleApprovePO(currentRole: ErpRole, grandTotal: number): {
   allowed: boolean;
   reason: string;
 } {
+  if (canApprovePO(currentRole, grandTotal)) {
+    return { allowed: true, reason: 'Authorized under Procurement Policy' };
+  }
+  const policy = evaluateApprovalPolicy(grandTotal);
+  return {
+    allowed: false,
+    reason: `PO value ₹${grandTotal.toLocaleString('en-IN')} ke liye ${policy.requiredRole} (ya higher) approval zaroori hai. Aapka logged-in role (${currentRole}) is limit se niche hai.`,
+  };
+} {
   if (
     !['PURCHASE_OFFICER', 'PURCHASE_MANAGER', 'VP_PROCUREMENT', 'MD', 'ADMIN'].includes(
       currentRole
@@ -321,8 +308,40 @@ function canRoleApprovePO(currentRole: ErpRole, grandTotal: number): {
 }
 
 function canRoleCreatePO(currentRole: ErpRole): boolean {
-  return ['PURCHASE_MANAGER', 'PURCHASE_OFFICER'].includes(currentRole);
+  return canCreatePO(currentRole);
 }
+
+const INITIAL_PO_FORM = {
+  po_number: '',
+  po_type: 'Material PO' as PoTypeOption,
+  po_date: new Date().toISOString().split('T')[0],
+  mr_reference: '',
+  project_id: '',
+  project_name: '',
+  vendor_id: '',
+  vendor_name: '',
+  vendor_gstin: '',
+  vendor_address: '',
+  delivery_address: 'Site Store - Patna, Bihar',
+  payment_terms: '30 Days after GRN & QC Verification',
+  payment_advance_pct: 20,
+  payment_delivery_pct: 60,
+  payment_final_pct: 20,
+  advance_bg_required: false,
+  advance_bg_details: '',
+  ld_clause: '0.5% per week of delay, max 5%',
+  terms_and_conditions: '',
+  freight_charges: 0,
+  freight_gst_rate: 18,
+  loading_packaging_charges: 0,
+  loading_gst_rate: 18,
+  revision_no: 0,
+  revision_reason: '',
+  mtc_required: true,
+  is_code_spec: 'IS 1786 Fe-500D',
+  tolerance_pct: 2,
+  gst_type: 'CGST_SGST' as 'CGST_SGST' | 'IGST',
+};
 
 export default function PurchaseOrderApprovalPage() {
   const router = useRouter();
@@ -338,9 +357,19 @@ export default function PurchaseOrderApprovalPage() {
   const [loggedInName, setLoggedInName] = useState<string>('');
   const [authChecking, setAuthChecking] = useState<boolean>(true);
 
-  const [activeTab, setActiveTab] = useState<
-    'PENDING_APPROVAL' | 'APPROVED' | 'SHORT_CLOSED' | 'REJECTED' | 'ALL'
-  >('PENDING_APPROVAL');
+  const {
+    activeTab,
+    setActiveTab,
+    formData: poForm,
+    setFormData: setPoForm,
+    hasRestoredDraft,
+    clearDraft,
+  } = useWorkSession({
+    pageLabel: 'Purchase Orders (PO)',
+    draftKey: 'po_create_draft',
+    defaultTab: 'PENDING_APPROVAL',
+    initialForm: INITIAL_PO_FORM,
+  });
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -348,37 +377,7 @@ export default function PurchaseOrderApprovalPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
-  const [poForm, setPoForm] = useState({
-    po_number: '',
-    po_type: 'Material PO' as PoTypeOption,
-    po_date: new Date().toISOString().split('T')[0],
-    mr_reference: '',
-    project_id: '',
-    project_name: '',
-    vendor_id: '',
-    vendor_name: '',
-    vendor_gstin: '',
-    vendor_address: '',
-    delivery_address: 'Site Store - Patna, Bihar',
-    payment_terms: '30 Days after GRN & QC Verification',
-    payment_advance_pct: 20,
-    payment_delivery_pct: 60,
-    payment_final_pct: 20,
-    advance_bg_required: false,
-    advance_bg_details: '',
-    ld_clause: '0.5% per week of delay, max 5%',
-    terms_and_conditions: '',
-    freight_charges: 0,
-    freight_gst_rate: 18,
-    loading_packaging_charges: 0,
-    loading_gst_rate: 18,
-    revision_no: 0,
-    revision_reason: '',
-    mtc_required: true,
-    is_code_spec: 'IS 1786 Fe-500D',
-    tolerance_pct: 2,
-    gst_type: 'CGST_SGST' as 'CGST_SGST' | 'IGST',
-  });
+  
 
   const [lineItems, setLineItems] = useState<POLineItem[]>([
     {
@@ -631,7 +630,8 @@ export default function PurchaseOrderApprovalPage() {
       );
       return;
     }
-    setPoForm({
+    if (!hasRestoredDraft || !poForm.vendor_name) {
+      setPoForm({
       po_number: generateNextPONumber(),
       po_type: 'Material PO',
       po_date: new Date().toISOString().split('T')[0],
@@ -661,7 +661,10 @@ export default function PurchaseOrderApprovalPage() {
       is_code_spec: 'IS 1786 Fe-500D',
       tolerance_pct: 2,
       gst_type: 'CGST_SGST',
-    });
+      });
+    } else if (!poForm.po_number) {
+      setPoForm((prev) => ({ ...prev, po_number: generateNextPONumber() }));
+    }
     setLineItems([
       {
         id: crypto.randomUUID(),
@@ -988,6 +991,7 @@ export default function PurchaseOrderApprovalPage() {
           required_approver_role: totals.policy.requiredRole,
         },
       });
+      await clearDraft();
       setShowCreateModal(false);
       showToast(
         `${cleanPONumber} (MR: ${poForm.mr_reference.trim()}, Rev ${poForm.revision_no}) approval queue mein bhej diya gaya.`
@@ -1228,6 +1232,31 @@ export default function PurchaseOrderApprovalPage() {
           <div>
             <strong>Maker-Checker Policy ({currentRole}):</strong> Purchase Order sirf{' '}
             <strong>Purchase Officer</strong> ya <strong>Purchase Manager</strong> hi create kar sakte hain.
+          </div>
+        </div>
+      )}
+
+      {hasRestoredDraft && canRoleCreatePO(currentRole) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 bg-indigo-50 border border-indigo-200 text-indigo-950 px-4 py-3 rounded-xl text-xs sm:text-sm">
+          <div className="flex items-center gap-2 font-semibold">
+            <Clock className="w-4 h-4 text-indigo-600 shrink-0" />
+            <span>Saved PO Draft mila hai ({poForm.vendor_name || poForm.po_number || 'In Progress'}).</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="px-3 py-1.5 text-xs font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
+            >
+              Resume Draft
+            </button>
+            <button
+              type="button"
+              onClick={() => clearDraft()}
+              className="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg hover:bg-rose-50"
+            >
+              Discard
+            </button>
           </div>
         </div>
       )}
