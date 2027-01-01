@@ -27,6 +27,12 @@ export type ErpRole =
   | 'HR_EXECUTIVE'
   | 'IT_ADMIN'
   | 'IT_HEAD'
+  | 'STORE_KEEPER'
+  | 'PM_MANAGER'
+  | 'PLANNING_ENGINEER'
+  | 'RE_CRM_EXECUTIVE'
+  | 'SITE_CASHIER'
+  | 'INTERNAL_AUDITOR'
   | 'PENDING';
 
 export type UserRole = ErpRole;
@@ -60,6 +66,12 @@ export const ROLE_DIVISION_MAP: Record<ErpRole, ErpDivision> = {
   RE_SALES_EXECUTIVE: 'REAL_ESTATE',
   LEGAL_LIAISON: 'REAL_ESTATE',
   RE_SITE_ENGINEER: 'REAL_ESTATE',
+  RE_CRM_EXECUTIVE: 'REAL_ESTATE',
+  PM_MANAGER: 'EPC_INFRA',
+  PLANNING_ENGINEER: 'EPC_INFRA',
+  STORE_KEEPER: 'CORPORATE',
+  SITE_CASHIER: 'CORPORATE',
+  INTERNAL_AUDITOR: 'CORPORATE',
   PENDING: 'CORPORATE',
 };
 
@@ -690,6 +702,87 @@ export const ROLE_ALLOWED_ROUTES: Record<ErpRole, string[]> = {
     '/system-health',
     '/audit-logs',
   ],
+  STORE_KEEPER: ['/', '/documents', '/mr', '/grn', '/material-issue', '/store', '/gate-entry', '/batch-tracking', '/tools-rgp', '/inventory'],
+  PM_MANAGER: ['/', '/documents', '/projects', '/dpr', '/machinery', '/maintenance', '/tools-rgp', '/site-payments', '/petty-cash', '/safety', '/compliance'],
+  PLANNING_ENGINEER: ['/', '/documents', '/tenders', '/projects', '/wbs', '/drawings', '/boq', '/estimation', '/variations', '/dpr', '/reconciliation', '/material-reconciliation'],
+  RE_CRM_EXECUTIVE: ['/', '/documents', '/projects', '/sales', '/cost-sheet', '/customer-payments', '/customer-ledger', '/re-handover', '/facility-billing'],
+  SITE_CASHIER: ['/', '/documents', '/site-payments', '/petty-cash'],
+  INTERNAL_AUDITOR: ['/', '/dms', '/documents', '/finance', '/vendor-bills', '/cost-centers', '/cash-flow', '/tax-compliance', '/fixed-assets', '/stock-audit', '/valuation', '/reconciliation', '/material-reconciliation', '/analytics', '/reports', '/accounting-rules', '/audit-logs'],
+  STORE_KEEPER: [
+    '/',
+    '/documents',
+    '/mr',
+    '/grn',
+    '/material-issue',
+    '/store',
+    '/gate-entry',
+    '/batch-tracking',
+    '/tools-rgp',
+    '/inventory',
+  ],
+  PM_MANAGER: [
+    '/',
+    '/documents',
+    '/projects',
+    '/dpr',
+    '/machinery',
+    '/maintenance',
+    '/tools-rgp',
+    '/site-payments',
+    '/petty-cash',
+    '/safety',
+    '/compliance',
+  ],
+  PLANNING_ENGINEER: [
+    '/',
+    '/documents',
+    '/tenders',
+    '/projects',
+    '/wbs',
+    '/drawings',
+    '/boq',
+    '/estimation',
+    '/variations',
+    '/dpr',
+    '/reconciliation',
+    '/material-reconciliation',
+  ],
+  RE_CRM_EXECUTIVE: [
+    '/',
+    '/documents',
+    '/projects',
+    '/sales',
+    '/cost-sheet',
+    '/customer-payments',
+    '/customer-ledger',
+    '/re-handover',
+    '/facility-billing',
+  ],
+  SITE_CASHIER: [
+    '/',
+    '/documents',
+    '/site-payments',
+    '/petty-cash',
+  ],
+  INTERNAL_AUDITOR: [
+    '/',
+    '/dms',
+    '/documents',
+    '/finance',
+    '/vendor-bills',
+    '/cost-centers',
+    '/cash-flow',
+    '/tax-compliance',
+    '/fixed-assets',
+    '/stock-audit',
+    '/valuation',
+    '/reconciliation',
+    '/material-reconciliation',
+    '/analytics',
+    '/reports',
+    '/accounting-rules',
+    '/audit-logs',
+  ],
   PENDING: [],
 };
 
@@ -731,7 +824,7 @@ export const WORKFLOW_ROLE_MATRIX: Record<WorkflowModule, WorkflowRoleRule> = {
     approvers: ['PURCHASE_OFFICER', 'PURCHASE_MANAGER', 'VP_PROCUREMENT', 'MD', 'ADMIN'],
   },
   STORE_GRN: {
-    makers: ['STORE_MANAGER'],
+    makers: ['STORE_MANAGER', 'STORE_KEEPER'],
     checkers: ['MATERIAL_ENGINEER', 'QC_ENGINEER', 'SITE_ENGINEER', 'EPC_SITE_ENGINEER'],
     approvers: ['EPC_PROJECT_MANAGER', 'ACCOUNTS_MANAGER', 'CFO', 'MD', 'ADMIN'],
   },
@@ -856,8 +949,8 @@ export const DESIGNATION_ROLE_ALIASES: Record<string, ErpRole> = {
   RERA_ESCROW_COMPLIANCE_OFFICER: 'ACCOUNTS_MANAGER',
 
   // 2C. ACCOUNTS & FINANCE (AUDIT & ANALYSIS -> ACCOUNT_ANALYST)
-  INTERNAL_AUDITOR: 'ACCOUNT_ANALYST',
-  INTERNAL_AUDITOR_AUDIT_OFFICER: 'ACCOUNT_ANALYST',
+  INTERNAL_AUDITOR: 'INTERNAL_AUDITOR',
+  INTERNAL_AUDITOR_AUDIT_OFFICER: 'INTERNAL_AUDITOR',
   ACCOUNT_ANALYST: 'ACCOUNT_ANALYST',
   ACCOUNTS_ANALYST: 'ACCOUNT_ANALYST',
   FINANCIAL_ANALYST: 'ACCOUNT_ANALYST',
@@ -878,8 +971,8 @@ export const DESIGNATION_ROLE_ALIASES: Record<string, ErpRole> = {
   ACCOUNTS_RECEIVABLE_AR_EXECUTIVE_COLLECTIONS: 'ACCOUNTANT',
   PAYROLL_EXECUTIVE: 'ACCOUNTANT',
   PAYROLL_STATUTORY_EXECUTIVE_PF_ESIC_SALARY: 'ACCOUNTANT',
-  CASHIER: 'ACCOUNTANT',
-  CASHIER_SITE_PETTY_CASH_OFFICER: 'ACCOUNTANT',
+  CASHIER: 'SITE_CASHIER',
+  CASHIER_SITE_PETTY_CASH_OFFICER: 'SITE_CASHIER',
 
   // 4. ENGINEERING, PROJECTS & SITE EXECUTION
   VP_PROJECTS: 'EPC_PROJECT_MANAGER',
@@ -915,7 +1008,7 @@ export const DESIGNATION_ROLE_ALIASES: Record<string, ErpRole> = {
   ARCHITECT_AUTOCAD_DRAFTSMAN: 'EPC_SITE_ENGINEER',
   PLANNING_MANAGER: 'EPC_PROJECT_MANAGER',
   PLANNING_SCHEDULING_MANAGER_MSP_PRIMAVERA: 'EPC_PROJECT_MANAGER',
-  PLANNING_ENGINEER: 'SITE_ENGINEER',
+  PLANNING_ENGINEER: 'PLANNING_ENGINEER',
   CONTRACTS_MANAGER: 'EPC_PROJECT_MANAGER',
   CONTRACTS_TENDERING_MANAGER: 'EPC_PROJECT_MANAGER',
   QS_BILLING_ENGINEER: 'BILLING_ENGINEER',
@@ -932,8 +1025,8 @@ export const DESIGNATION_ROLE_ALIASES: Record<string, ErpRole> = {
   FOREMAN: 'SITE_ENGINEER',
   SURVEYOR: 'SITE_ENGINEER',
   LAND_SURVEYOR: 'SITE_ENGINEER',
-  PM_INCHARGE: 'EPC_PROJECT_MANAGER',
-  PLANT_MACHINERY_PM_IN_CHARGE: 'EPC_PROJECT_MANAGER',
+  PM_INCHARGE: 'PM_MANAGER',
+  PLANT_MACHINERY_PM_IN_CHARGE: 'PM_MANAGER',
 
   // 5. PROCUREMENT, PURCHASE & CENTRAL STORE
   GM_PROCUREMENT: 'VP_PROCUREMENT',
@@ -944,11 +1037,11 @@ export const DESIGNATION_ROLE_ALIASES: Record<string, ErpRole> = {
   PURCHASE_OFFICER_MATERIAL_ENGINEER: 'PURCHASE_OFFICER',
   PURCHASE_EXECUTIVE: 'PURCHASE_OFFICER',
   CENTRAL_STORE_MANAGER: 'STORE_MANAGER',
-  CENTRAL_STORE_KEEPER: 'STORE_MANAGER',
-  STORE_KEEPER: 'STORE_MANAGER',
-  STOREKEEPER: 'STORE_MANAGER',
-  SITE_STOREKEEPER_STORE_ASSISTANT: 'STORE_MANAGER',
-  STORE_ASSISTANT: 'STORE_MANAGER',
+  CENTRAL_STORE_KEEPER: 'STORE_KEEPER',
+  STORE_KEEPER: 'STORE_KEEPER',
+  STOREKEEPER: 'STORE_KEEPER',
+  SITE_STOREKEEPER_STORE_ASSISTANT: 'STORE_KEEPER',
+  STORE_ASSISTANT: 'STORE_KEEPER',
 
   // 6. HR & ADMINISTRATION
   HR_HEAD: 'HR_MANAGER',
@@ -975,7 +1068,7 @@ export const DESIGNATION_ROLE_ALIASES: Record<string, ErpRole> = {
   SENIOR_SALES_EXECUTIVE: 'RE_SALES_EXECUTIVE',
   SALES_EXECUTIVE: 'RE_SALES_EXECUTIVE',
   SALES_EXECUTIVE_RELATIONSHIP_MANAGER: 'RE_SALES_EXECUTIVE',
-  CRM_EXECUTIVE: 'RE_SALES_EXECUTIVE',
+  CRM_EXECUTIVE: 'RE_CRM_EXECUTIVE',
   LAND_LIAISON_OFFICER: 'LEGAL_LIAISON',
 
   // 8. IT & ERP SYSTEMS
@@ -1065,3 +1158,4 @@ export function getErpRoleCookieClient(): ErpRole {
   }
   return 'PENDING';
 }
+
