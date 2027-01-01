@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -28,11 +28,15 @@ const ROLES: { code: ErpRole; label: string; department: string }[] = [
   { code: 'CFO', label: 'Chief Financial Officer (CFO)', department: 'Finance & Accounts' },
   { code: 'FINANCE_HEAD', label: 'Finance Head / VP Finance', department: 'Finance & Accounts' },
   { code: 'ACCOUNTS_MANAGER', label: 'Accounts Manager', department: 'Finance & Accounts' },
-  { code: 'ACCOUNT_ANALYST', label: 'Account Analyst / Internal Auditor', department: 'Finance & Accounts' },
+  { code: 'ACCOUNT_ANALYST', label: 'Account Analyst', department: 'Finance & Accounts' },
+  { code: 'INTERNAL_AUDITOR', label: 'Internal Auditor / CA Review', department: 'Finance & Accounts' },
   { code: 'ACCOUNTANT', label: 'Accountant / Accounts Executive', department: 'Finance & Accounts' },
+  { code: 'SITE_CASHIER', label: 'Site Cashier / Petty Cash Officer', department: 'Finance & Accounts' },
 
   // EPC & Infra
   { code: 'EPC_PROJECT_MANAGER', label: 'EPC Project Manager', department: 'EPC & Infra' },
+  { code: 'PLANNING_ENGINEER', label: 'Planning & Tendering Engineer', department: 'EPC & Infra' },
+  { code: 'PM_MANAGER', label: 'Plant & Machinery (P&M) Manager', department: 'EPC & Infra' },
   { code: 'EPC_SITE_ENGINEER', label: 'EPC Site Engineer', department: 'EPC & Infra' },
   { code: 'BILLING_ENGINEER', label: 'QS / Billing Engineer', department: 'EPC & Infra' },
   { code: 'QC_ENGINEER', label: 'QA / QC Engineer', department: 'EPC & Infra' },
@@ -45,10 +49,12 @@ const ROLES: { code: ErpRole; label: string; department: string }[] = [
   { code: 'PURCHASE_OFFICER', label: 'Purchase Officer (PO up to ₹20K)', department: 'Procurement & Store' },
   { code: 'MATERIAL_ENGINEER', label: 'Material Engineer', department: 'Procurement & Store' },
   { code: 'STORE_MANAGER', label: 'Central Store Manager', department: 'Procurement & Store' },
+  { code: 'STORE_KEEPER', label: 'Store Keeper / Site Store Assistant', department: 'Procurement & Store' },
 
   // Real Estate & Legal
   { code: 'RE_SALES_MANAGER', label: 'Real Estate Sales Manager', department: 'Real Estate & Legal' },
   { code: 'RE_SALES_EXECUTIVE', label: 'Real Estate Sales Executive', department: 'Real Estate & Legal' },
+  { code: 'RE_CRM_EXECUTIVE', label: 'Real Estate CRM Executive (Post-Sales)', department: 'Real Estate & Legal' },
   { code: 'LEGAL_LIAISON', label: 'Legal & RERA Liaison Officer', department: 'Real Estate & Legal' },
   { code: 'RE_SITE_ENGINEER', label: 'Real Estate Site Engineer', department: 'Real Estate & Legal' },
 
@@ -151,9 +157,20 @@ const getRolePreset = (role: ErpRole): Record<string, ModulePermission> => {
       grant(['projects', 'boq', 'purchase_orders', 'grn_inventory', 'sales_receipts', 'material_reconciliation'], { view: true });
       break;
 
+    case 'INTERNAL_AUDITOR':
+      grant(
+        ['finance_ledger', 'vendor_payments', 'fixed_assets', 'grn_inventory', 'material_reconciliation', 'audit_logs', 'ra_billing', 'rera_escrow'],
+        { view: true, create: false, edit: false, approve: false }
+      );
+      break;
+
     case 'ACCOUNTANT':
       grant(['finance_ledger', 'site_petty_cash', 'sales_receipts', 'vendor_payments'], { view: true, create: true, edit: true, approve: false });
       grant(['ra_billing', 'purchase_orders', 'grn_inventory', 'fixed_assets'], { view: true });
+      break;
+
+    case 'SITE_CASHIER':
+      grant(['site_petty_cash'], { view: true, create: true, edit: true, approve: false });
       break;
 
     case 'EPC_PROJECT_MANAGER':
@@ -162,6 +179,16 @@ const getRolePreset = (role: ErpRole): Record<string, ModulePermission> => {
         { view: true, create: true, edit: true, approve: true }
       );
       grant(['material_requests', 'ra_billing', 'site_petty_cash'], { view: true, create: true, approve: true });
+      break;
+
+    case 'PLANNING_ENGINEER':
+      grant(['tenders', 'boq', 'variations_eot', 'material_reconciliation'], { view: true, create: true, edit: true, approve: false });
+      grant(['projects', 'dpr', 'work_orders'], { view: true });
+      break;
+
+    case 'PM_MANAGER':
+      grant(['dpr', 'quality_control', 'site_petty_cash'], { view: true, create: true, edit: true, approve: false });
+      grant(['projects', 'grn_inventory'], { view: true });
       break;
 
     case 'BILLING_ENGINEER':
@@ -200,6 +227,10 @@ const getRolePreset = (role: ErpRole): Record<string, ModulePermission> => {
       grant(['purchase_orders', 'material_requests', 'vendors'], { view: true });
       break;
 
+    case 'STORE_KEEPER':
+      grant(['grn_inventory', 'material_requests'], { view: true, create: true, edit: true, approve: false });
+      break;
+
     case 'RE_SALES_MANAGER':
       grant(['real_estate_units', 'sales_receipts'], { view: true, create: true, edit: true, approve: true });
       grant(['rera_escrow', 'projects'], { view: true });
@@ -207,6 +238,11 @@ const getRolePreset = (role: ErpRole): Record<string, ModulePermission> => {
 
     case 'RE_SALES_EXECUTIVE':
       grant(['real_estate_units', 'sales_receipts'], { view: true, create: true, edit: false, approve: false });
+      grant(['projects'], { view: true });
+      break;
+
+    case 'RE_CRM_EXECUTIVE':
+      grant(['sales_receipts', 'real_estate_units'], { view: true, create: true, edit: true, approve: false });
       grant(['projects'], { view: true });
       break;
 
@@ -345,7 +381,7 @@ export default function RoleManagementPage() {
               UNIVERSAL ENGICON PVT LTD — Role &amp; Module Access Form
             </h1>
             <p className="text-xs text-slate-300 mt-1">
-              Sabhi Designated Roles aur 25 ERP Modules ke liye granular View, Create, Edit &amp; Approve matrix.
+              Sabhi 32 Designated Roles aur 25 ERP Modules ke liye granular View, Create, Edit &amp; Approve matrix.
             </p>
           </div>
           <span className="rounded bg-sky-600 px-3 py-1 text-xs font-semibold uppercase tracking-wider">
