@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import { Printer, Save, Calculator, FileText, Plus, AlertTriangle } from 'lucide-react';
+import { Printer, Save, Calculator, FileText, Plus, AlertTriangle, Clock } from 'lucide-react';
+import { useWorkSession } from '@/hooks/useWorkSession';
 
-interface ContractorRABill {
+type ContractorRABill = {
   id?: string;
   ra_bill_no: string;
   project_name: string;
@@ -28,6 +29,31 @@ interface ContractorRABill {
   status: string;
 }
 
+const createInitialRAForm = (): ContractorRABill => ({
+  ra_bill_no: `RA-CON-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
+  project_name: 'Sahar Apartment',
+  contractor_name: '',
+  contractor_gstin: '',
+  contractor_pan: '',
+  work_order_no: '',
+  bill_date: new Date().toISOString().split('T')[0],
+  wo_total_value: 0,
+  previous_billed_amount: 0,
+  current_gross_amount: 0,
+  retention_percent: 5,
+  retention_amount: 0,
+  tds_percent: 2,
+  tds_amount: 0,
+  mobilization_recovery: 0,
+  material_recovery: 0,
+  gst_percent: 18,
+  gst_amount: 0,
+  net_payable_amount: 0,
+  status: 'POSTED_TO_LEDGER',
+});
+
+const INITIAL_RA_FORM: ContractorRABill = createInitialRAForm();
+
 export default function ContractorBillingPage() {
   const supabase = useMemo(() => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -40,27 +66,16 @@ export default function ContractorBillingPage() {
   const [saving, setSaving] = useState(false);
   const [printBill, setPrintBill] = useState<ContractorRABill | null>(null);
 
-  const [form, setForm] = useState<ContractorRABill>({
-    ra_bill_no: `RA-CON-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
-    project_name: 'Sahar Apartment',
-    contractor_name: '',
-    contractor_gstin: '',
-    contractor_pan: '',
-    work_order_no: '',
-    bill_date: new Date().toISOString().split('T')[0],
-    wo_total_value: 0,
-    previous_billed_amount: 0,
-    current_gross_amount: 0,
-    retention_percent: 5,
-    retention_amount: 0,
-    tds_percent: 2,
-    tds_amount: 0,
-    mobilization_recovery: 0,
-    material_recovery: 0,
-    gst_percent: 18,
-    gst_amount: 0,
-    net_payable_amount: 0,
-    status: 'POSTED_TO_LEDGER',
+  const {
+    formData: form,
+    setFormData: setForm,
+    hasRestoredDraft,
+    clearDraft,
+  } = useWorkSession<ContractorRABill>({
+    pageLabel: 'Contractor RA Billing',
+    draftKey: 'contractor_ra_bill_draft',
+    defaultTab: 'CREATE',
+    initialForm: INITIAL_RA_FORM,
   });
 
   useEffect(() => {
@@ -254,6 +269,7 @@ export default function ContractorBillingPage() {
       alert('Contractor RA Bill saved & Finance Ledger (Retention + 194C TDS + Net Payable) updated!');
     }
 
+    await clearDraft();
     setPrintBill(data);
     fetchContractorBills();
     setForm((prev) => ({
@@ -292,6 +308,22 @@ export default function ContractorBillingPage() {
             /billing
           </span>
         </div>
+
+        {hasRestoredDraft && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-3 text-xs sm:text-sm text-indigo-950">
+            <div className="flex items-center gap-2 font-semibold">
+              <Clock className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span>Saved RA Bill Draft restored ({form.contractor_name || form.ra_bill_no}).</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => clearDraft()}
+              className="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg hover:bg-rose-50 cursor-pointer"
+            >
+              Discard Draft
+            </button>
+          </div>
+        )}
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="bg-white border-2 border-slate-300 rounded-lg shadow-sm overflow-hidden">
