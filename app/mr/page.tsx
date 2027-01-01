@@ -10,7 +10,9 @@ import {
   AlertTriangle,
   Building2,
   Package,
+  Clock,
 } from 'lucide-react';
+import { useWorkSession } from '@/hooks/useWorkSession';
 import { supabase } from '@/lib/supabase';
 import { getClientErpRole } from '@/lib/erp-session';
 import type { ErpRole } from '@/lib/rbac';
@@ -180,6 +182,15 @@ function saveLocalProjects(rows: ProjectOption[]) {
   } catch {}
 }
 
+const INITIAL_MR_DRAFT = {
+  selectedProject: '',
+  materialName: '',
+  quantity: '',
+  unit: 'Bags',
+  neededBy: '',
+  remarks: '',
+};
+
 export default function MaterialRequestsPage() {
   const [role, setRole] = useState<ErpRole | null>(null);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -196,12 +207,25 @@ export default function MaterialRequestsPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [mrNo, setMrNo] = useState<string>('');
-  const [selectedProject, setSelectedProject] = useState<string>('');
-  const [materialName, setMaterialName] = useState<string>('');
-  const [quantity, setQuantity] = useState<string>('');
-  const [unit, setUnit] = useState<string>('Bags');
-  const [neededBy, setNeededBy] = useState<string>('');
-  const [remarks, setRemarks] = useState<string>('');
+  const {
+    formData: mrDraft,
+    setFormData: setMrDraft,
+    hasRestoredDraft,
+    clearDraft,
+  } = useWorkSession({
+    pageLabel: 'Material Requests (MR)',
+    draftKey: 'mr_create_draft',
+    defaultTab: 'CREATE',
+    initialForm: INITIAL_MR_DRAFT,
+  });
+
+  const { selectedProject, materialName, quantity, unit, neededBy, remarks } = mrDraft;
+  const setSelectedProject = (v: string) => setMrDraft((p) => ({ ...p, selectedProject: v }));
+  const setMaterialName = (v: string) => setMrDraft((p) => ({ ...p, materialName: v }));
+  const setQuantity = (v: string) => setMrDraft((p) => ({ ...p, quantity: v }));
+  const setUnit = (v: string) => setMrDraft((p) => ({ ...p, unit: v }));
+  const setNeededBy = (v: string) => setMrDraft((p) => ({ ...p, neededBy: v }));
+  const setRemarks = (v: string) => setMrDraft((p) => ({ ...p, remarks: v }));
 
   const [showQuickProjectBox, setShowQuickProjectBox] = useState<boolean>(false);
   const [quickProjectName, setQuickProjectName] = useState<string>('');
@@ -677,6 +701,7 @@ export default function MaterialRequestsPage() {
       await loadEmptyOrLiveData(realId);
 
       setSelectedProject(cleanProject);
+      await clearDraft();
       setStatusMsg(`Material Request ${mrNo} created for "${cleanProject}".`);
       setMaterialName('');
       setQuantity('');
@@ -777,6 +802,22 @@ export default function MaterialRequestsPage() {
           <h2 className="text-sm font-extrabold uppercase tracking-wider text-stone-800">
             Generate New Material Request
           </h2>
+
+          {hasRestoredDraft && (
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 shrink-0 text-amber-700" />
+                <span>Saved MR Draft restored ({materialName || selectedProject || 'In Progress'}).</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => clearDraft()}
+                className="px-3 py-1.5 rounded-lg bg-white border border-rose-300 text-rose-700 font-bold hover:bg-rose-50 cursor-pointer"
+              >
+                Discard Draft
+              </button>
+            </div>
+          )}
 
           {statusMsg && (
             <div className="flex items-center gap-2 p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold">
